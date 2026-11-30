@@ -61,19 +61,52 @@ class KaraokeLyrics extends StatelessWidget {
     return idx;
   }
 
-  /// Emotion-ish color: longer/exclamatory words get warmer tint.
+  /// Semantic highlight — meaningful words only, no noisy prefixes.
   Color _wordColor(String word, bool filled) {
     if (!filled) return Colors.white.withOpacity(0.28);
-    final lower = word.toLowerCase();
-    if (lower.contains('love') || lower.contains('heart') || lower.endsWith('!')) {
-      return const Color(0xFFFF6B8A);
-    }
-    if (lower.contains('cry') || lower.contains('sad') || lower.contains('tears')) {
-      return const Color(0xFF7EB6FF);
-    }
-    if (lower.contains('fire') || lower.contains('hot') || lower.contains('burn')) {
-      return const Color(0xFFFF9F43);
-    }
+    final lower = word.toLowerCase().replaceAll(RegExp(r"[^a-záéíóúüñ']"), '');
+    if (lower.length < 3) return Colors.white;
+
+    // Love / affection
+    const love = {
+      'love','loves','loved','loving','amor','amarte','amarte','heart','corazón',
+      'kiss','beso','darling','baby','babe','cariño','querido','querida'
+    };
+    // Pain / sadness
+    const pain = {
+      'cry','crying','tears','sad','sadness','pain','hurt','lonely','alone',
+      'broken','miss','missing','goodbye','adiós','llorar','triste','dolor',
+      'unhappy','misery','misery','empty','empty','void','die','death','morir'
+    };
+    // Desire / intensity
+    const fire = {
+      'fire','burn','burning','hot','desire','want','need','crave','passion',
+      'fuego','ardor','quiero','necesito','intense','wild'
+    };
+    // Hope / light
+    const hope = {
+      'hope','light','shine','dream','dreams','star','stars','heaven','sky',
+      'esperanza','luz','sueño','sueños','cielo','forever','siempre','eternity'
+    };
+    // Night / dark
+    const dark = {
+      'night','dark','shadow','black','rain','storm','cold','noche','oscuro',
+      'sombra','lluvia','storm','ghost','haunt'
+    };
+    // Joy
+    const joy = {
+      'happy','happiness','smile','laugh','joy','dance','sing','free',
+      'feliz','sonrisa','reír','bailar','cantar','libre','beautiful','pretty'
+    };
+
+    if (love.contains(lower)) return const Color(0xFFFF6B9A);
+    if (pain.contains(lower)) return const Color(0xFF7EB6FF);
+    if (fire.contains(lower)) return const Color(0xFFFF9F43);
+    if (hope.contains(lower)) return const Color(0xFFFFE066);
+    if (dark.contains(lower)) return const Color(0xFFB39DFF);
+    if (joy.contains(lower)) return const Color(0xFF5CFFB0);
+    // Emphatic punctuation on longer words
+    if (word.endsWith('!') && lower.length >= 4) return const Color(0xFFFF8A65);
     return Colors.white;
   }
 
