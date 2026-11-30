@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/native_player_bridge.dart';
@@ -28,6 +29,9 @@ class _MiniPlayerState extends State<MiniPlayer> {
   int _compactLevel = 0;
   String? _lyricsText;
   String? _lyricsSongKey;
+  /// Auto-collapse timer for title/controls (not lyrics).
+  Timer? _hideTimer;
+  DateTime? _lastDownSwipe;
 
   @override
   void initState() {
@@ -47,9 +51,27 @@ class _MiniPlayerState extends State<MiniPlayer> {
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
     PlayerController.instance.removeListener(_onPlayerChanged);
     super.dispose();
   }
+
+  void _bumpHideTimer() {
+    _hideTimer?.cancel();
+    // Lyrics mode (3) stays open; only title/controls auto-hide.
+    if (_compactLevel == 0 || _compactLevel == 3) return;
+    _hideTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      if (_compactLevel == 0 || _compactLevel == 3) return;
+      setState(() => _compactLevel = 0);
+    });
+  }
+
+  void _setLevel(int level) {
+    setState(() => _compactLevel = level);
+    _bumpHideTimer();
+  }
+
 
   void _onPlayerChanged() {
     final song = PlayerController.instance.current;
@@ -211,15 +233,19 @@ class _MiniPlayerState extends State<MiniPlayer> {
             if (!collapse) {
               targetWidth = (availableWidth - 32).clamp(58.0, 900.0).toDouble();
               targetHeight = height;
+            } else if (_compactLevel == 3) {
+              // Vertical karaoke strip
+              targetWidth = 72;
+              targetHeight = 220;
             } else if (_compactLevel < 0) {
               targetWidth = 64;
               targetHeight = 118;
             } else if (_compactLevel >= 2) {
-              targetWidth = 64;
-              targetHeight = 196;
+              targetWidth = 56;
+              targetHeight = 168; // tighter spacing for vertical controls
             } else if (_compactLevel == 1) {
-              targetWidth = 64;
-              targetHeight = 132;
+              targetWidth = 56;
+              targetHeight = 118;
             } else {
               targetWidth = 58;
               targetHeight = 58;
@@ -270,25 +296,32 @@ class _MiniPlayerState extends State<MiniPlayer> {
                       if (!collapse) return;
                       final dy = _dragDy;
                       _dragDy = 0;
-                      // Swipe UP → grow control stack; DOWN → title strip / collapse
+                      // UP → controls stack; DOWN → title → lyrics → double-down closes
                       if (dy < -16) {
-                        setState(() {
-                          if (_compactLevel < 0) {
-                            _compactLevel = 0;
-                          } else if (_compactLevel < 2) {
-                            _compactLevel += 1;
-                          }
-                        });
+                        if (_compactLevel == 3) {
+                          _setLevel(-1); // lyrics → title
+                        } else if (_compactLevel < 0) {
+                          _setLevel(0);
+                        } else if (_compactLevel < 2) {
+                          _setLevel(_compactLevel + 1);
+                        }
                       } else if (dy > 16) {
-                        setState(() {
-                          if (_compactLevel > 0) {
-                            _compactLevel -= 1;
-                          } else if (_compactLevel == 0) {
-                            _compactLevel = -1;
-                          } else {
-                            _compactLevel = 0;
-                          }
-                        });
+                        final now = DateTime.now();
+                        final doubleDown = _lastDownSwipe != null &&
+                            now.difference(_lastDownSwipe!).inMilliseconds < 420;
+                        _lastDownSwipe = now;
+                        if (_compactLevel == 3 && doubleDown) {
+                          _setLevel(0); // double pull closes
+                        } else if (_compactLevel > 0) {
+                          _setLevel(_compactLevel - 1);
+                        } else if (_compactLevel == 0) {
+                          _setLevel(-1); // title + artist
+                        } else if (_compactLevel == -1) {
+                          _setLevel(3); // vertical lyrics
+                          unawaited(_loadMiniLyrics());
+                        } else {
+                          _setLevel(0);
+                        }
                       }
                     },
                     child: LiquidGlass(
@@ -489,12 +522,46 @@ class _MiniPlayerState extends State<MiniPlayer> {
       );
     }
 
-    // Level 1/2: VERTICAL control stack growing upward from the cover
+    // Level 3: vertical synced lyric line above cover
+    if (_compactLevel == 3) {
+      final line = _lyricAt(pc.position) ?? '…';
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  child: Text(
+                    line,
+                    key: ValueKey(line),
+                    maxLines: 6,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            ClipOval(
+              child: SizedBox(width: 36, height: 36, child: coverWidget),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Level 1/2: VERTICAL control stack — tighter spacing
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
       child: Column(
         children: [
-          // Controls sit ABOVE the cover
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -502,27 +569,35 @@ class _MiniPlayerState extends State<MiniPlayer> {
                 if (_compactLevel >= 2)
                   _CompactIconBtn(
                     icon: Icons.skip_previous_rounded,
-                    onTap: pc.playPreviousInQueue,
+                    onTap: () {
+                      _bumpHideTimer();
+                      pc.playPreviousInQueue();
+                    },
                   ),
                 _CompactIconBtn(
                   icon: pc.isPlaying
                       ? Icons.pause_rounded
                       : Icons.play_arrow_rounded,
-                  onTap: pc.toggle,
+                  onTap: () {
+                    _bumpHideTimer();
+                    pc.toggle();
+                  },
                   emphasize: true,
                 ),
                 _CompactIconBtn(
                   icon: Icons.skip_next_rounded,
-                  onTap: pc.playNextInQueue,
+                  onTap: () {
+                    _bumpHideTimer();
+                    pc.playNextInQueue();
+                  },
                 ),
-                const SizedBox(height: 4),
               ],
             ),
           ),
           ClipOval(
             child: SizedBox(
-              width: _compactLevel >= 2 ? 44 : 48,
-              height: _compactLevel >= 2 ? 44 : 48,
+              width: _compactLevel >= 2 ? 40 : 44,
+              height: _compactLevel >= 2 ? 40 : 44,
               child: coverWidget,
             ),
           ),
