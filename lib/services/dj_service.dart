@@ -39,6 +39,18 @@ class DjService {
   String _placement = 'none'; // none | home | nav
   int _blobColor = 0xFF5CE1C5;
   double _voiceXfade = 3.5;
+  /// Per-event speak switches (welcome, pause, skip, …).
+  final Map<String, bool> _eventEnabled = {
+    eventWelcome: true,
+    eventPause: true,
+    eventSkip: true,
+    eventShuffle: true,
+    eventPlaylistEnd: true,
+    eventLowBattery: true,
+    eventBuilding: true,
+    eventFavorites: true,
+    eventTransitions: true,
+  };
   final _completeCtrl = StreamController<String>.broadcast();
   Stream<String> get onVoiceComplete => _completeCtrl.stream;
 
@@ -52,6 +64,14 @@ class DjService {
   String get placement => _placement;
   int get blobColor => _blobColor;
   double get voiceXfade => _voiceXfade;
+
+  bool isEventEnabled(String event) => _eventEnabled[event] ?? true;
+  Future<void> setEventEnabled(String event, bool on) async {
+    _eventEnabled[event] = on;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('dj_evt_$event', on);
+  }
+  Map<String, bool> get eventToggles => Map.unmodifiable(_eventEnabled);
 
   /// User-facing radio name based on active voice pack (not "MAI").
   String get displayName {
@@ -95,6 +115,9 @@ class DjService {
     _placement = prefs.getString(_prefPlacement) ?? 'none';
     _blobColor = prefs.getInt(_prefBlobColor) ?? 0xFF5CE1C5;
     _voiceXfade = prefs.getDouble(_prefXfade) ?? 3.5;
+    for (final e in _eventEnabled.keys.toList()) {
+      _eventEnabled[e] = prefs.getBool('dj_evt_$e') ?? true;
+    }
     try {
       await _voice.setReleaseMode(ReleaseMode.stop);
       await _voice.setPlayerMode(PlayerMode.mediaPlayer);
@@ -255,6 +278,12 @@ class DjService {
     await init();
     if (!_enabled) {
       debugPrint('DjService: disabled, skip $event');
+      return;
+    }
+    if (!(_eventEnabled[event] ?? true)) {
+      debugPrint('DjService: event $event muted by user');
+      _playingVoice = false;
+      _completeCtrl.add(event);
       return;
     }
     final path = _randomClip(event);
