@@ -9,8 +9,14 @@ class SupabaseService {
   static const String ukiyoUrl = 'https://esjoifsjljvymttinyhj.supabase.co';
   static const String ukiyoAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVzam9pZnNqbGp2eW10dGlueWhqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEwMzYyMTAsImV4cCI6MjEwNjYxMjIxMH0.GKA3KyoMElVwLUQlL2ad82IPjRmwKmMJEGPTUNwbuVQ';
 
+  /// Secondary music catalog (pokke server 2).
+  static const String pokkeUrl = 'https://zcsbmighlvwefvafpecm.supabase.co';
+  static const String pokkeAnonKey =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpjc2JtaWdobHZ3ZWZ2YWZwZWNtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1NDY1ODYsImV4cCI6MjEwOTEyMjU4Nn0.iICAbnk1CDUy7J-h8luMSjwtWr32BkmH4w2Ucl9yq3o';
+
   static late final SupabaseClient kokoro;
   static late final SupabaseClient ukiyo;
+  static late final SupabaseClient pokke;
 
   static const String reservedEmail = 'lunethos.dev@gmail.com';
   static const String ownerPin = '4049959'; // 4 0 4 9 9 5 9
@@ -22,6 +28,7 @@ class SupabaseService {
     );
     kokoro = Supabase.instance.client;
     ukiyo = SupabaseClient(ukiyoUrl, ukiyoAnonKey);
+    pokke = SupabaseClient(pokkeUrl, pokkeAnonKey);
   }
 
   static User? get currentUser => kokoro.auth.currentUser;
@@ -236,12 +243,42 @@ class SupabaseService {
   }
 
   static Future<List<Map<String, dynamic>>> getSongs({int limit = 50}) async {
-    final res = await ukiyo
-        .from('songs')
-        .select()
-        .order('created_at', ascending: false)
-        .limit(limit);
-    return List<Map<String, dynamic>>.from(res).map((row) => { ...row, 'provider': 'supabase', 'source': 'supabase' }).toList();
+    final half = (limit / 2).ceil();
+    final results = <Map<String, dynamic>>[];
+    try {
+      final res = await ukiyo
+          .from('songs')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(half);
+      results.addAll(List<Map<String, dynamic>>.from(res).map((row) => {
+            ...row,
+            'provider': 'supabase',
+            'source': 'ukiyo',
+          }));
+    } catch (_) {}
+    try {
+      final res = await pokke
+          .from('songs')
+          .select()
+          .order('created_at', ascending: false)
+          .limit(half);
+      results.addAll(List<Map<String, dynamic>>.from(res).map((row) => {
+            ...row,
+            'provider': 'pokke',
+            'source': 'pokke',
+          }));
+    } catch (_) {}
+    // Dedupe by id/title+artist
+    final seen = <String>{};
+    final out = <Map<String, dynamic>>[];
+    for (final r in results) {
+      final k = (r['id'] ?? '${r['title']}|${r['artist']}').toString();
+      if (seen.add(k)) out.add(r);
+    }
+    out.shuffle();
+    if (out.length > limit) return out.sublist(0, limit);
+    return out;
   }
 
   static Future<List<Map<String, dynamic>>> getAnnouncements() async {
