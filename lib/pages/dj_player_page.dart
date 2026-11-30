@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:nali/widgets/liquid_glass.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/dj_service.dart';
 import 'package:nali/services/player_controller.dart';
@@ -203,62 +204,125 @@ class _DjPlayerPageState extends State<DjPlayerPage>
 
   void _showOverflow() {
     final song = PlayerController.instance.currentSong;
+    final reduce = SettingsService.instance.effectiveReduceAnimations;
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF12161F),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      barrierColor: Colors.black.withOpacity(0.45),
+      transitionAnimationController: null,
+      builder: (ctx) {
+        return TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration:
+              reduce ? Duration.zero : const Duration(milliseconds: 420),
+          curve: const Cubic(0.34, 1.4, 0.64, 1.0),
+          builder: (_, v, child) => Transform.translate(
+            offset: Offset(0, (1 - v) * 40),
+            child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
+          ),
+          child: LiquidGlass(
+            blur: 30,
+            opacity: 0.14,
+            elevation: 12,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24)),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _overflowTile(
+                      Icons.share_rounded,
+                      t('Compartir', 'Share'),
+                      () {
+                        Navigator.pop(ctx);
+                        final title = (song?['title'] ?? '').toString();
+                        final artist = (song?['artist'] ?? '').toString();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              title.isEmpty
+                                  ? t('Nada que compartir', 'Nothing to share')
+                                  : t('Listo para compartir: $title',
+                                      'Ready to share: $title'),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    _overflowTile(
+                      Icons.radio_rounded,
+                      t('Reconstruir radio', 'Rebuild radio'),
+                      () {
+                        Navigator.pop(ctx);
+                        _buildAndPlay();
+                      },
+                    ),
+                    _overflowTile(
+                      Icons.tune_rounded,
+                      t('Ajustes de radio', 'Radio settings'),
+                      () {
+                        Navigator.pop(ctx);
+                        setState(() => _showSettings = true);
+                      },
+                    ),
+                    if (song != null)
+                      _overflowTile(
+                        Icons.person_outline_rounded,
+                        t('Ir al artista', 'Go to artist'),
+                        () {
+                          Navigator.pop(ctx);
+                          Navigator.pushNamed(context, '/artist',
+                              arguments: song['artist']);
+                        },
+                      ),
+                    const SizedBox(height: 6),
+                  ],
+                ),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.share_rounded, color: Colors.white70),
-              title: Text(t('Compartir', 'Share'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () => Navigator.pop(ctx),
-            ),
-            ListTile(
-              leading: const Icon(Icons.radio_rounded, color: Colors.white70),
-              title: Text(t('Reconstruir radio', 'Rebuild radio'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _buildAndPlay();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.tune_rounded, color: Colors.white70),
-              title: Text(t('Ajustes de radio', 'Radio settings'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                setState(() => _showSettings = true);
-              },
-            ),
-            if (song != null)
-              ListTile(
-                leading: const Icon(Icons.person_outline, color: Colors.white70),
-                title: Text(t('Ir al artista', 'Go to artist'),
-                    style: const TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  Navigator.pushNamed(context, '/artist',
-                      arguments: song['artist']);
-                },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _overflowTile(IconData icon, String label, VoidCallback onTap) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          child: Row(
+            children: [
+              Icon(icon, color: Colors.white70, size: 22),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
-            const SizedBox(height: 12),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -801,35 +865,46 @@ class _DjPlayerPageState extends State<DjPlayerPage>
       0xFF4FC3F7,
       0xFFFF6BCB,
     ];
+    final reduce = SettingsService.instance.effectiveReduceAnimations;
     return GestureDetector(
       onTap: () => setState(() => _showSettings = false),
       child: Container(
-        color: Colors.black54,
+        color: Colors.black.withOpacity(0.5),
         alignment: Alignment.bottomCenter,
-        child: GestureDetector(
-          onTap: () {},
-          child: Container(
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-            decoration: BoxDecoration(
-              color: const Color(0xFF141418),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: Colors.white12),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration:
+              reduce ? Duration.zero : const Duration(milliseconds: 460),
+          curve: const Cubic(0.34, 1.45, 0.64, 1.0),
+          builder: (_, v, child) => Transform.translate(
+            offset: Offset(0, (1 - v) * 56),
+            child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
+          ),
+          child: GestureDetector(
+            onTap: () {},
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: LiquidGlass(
+                blur: 32,
+                opacity: 0.16,
+                elevation: 16,
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
                 const SizedBox(height: 14),
                 Text(
                   t('Configuración', 'Settings'),
@@ -978,7 +1053,10 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                     ),
                   ],
                 ),
-              ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
