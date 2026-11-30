@@ -136,19 +136,26 @@ class _DjPlayerPageState extends State<DjPlayerPage>
       _building = true;
     });
     try {
-      // Start first track
+      // Start track muted, ramp up over voiceXfade while voice ends
       await pc.playPlaylist(pc.queue, startIndex: pc.queueIndex);
-      // Soft volume ramp on music for voiceXfade seconds
-      final steps = 16;
+      try {
+        await pc.setVolume(0);
+      } catch (_) {}
+      final steps = 20;
       final stepMs = (xfade * 1000 / steps).round().clamp(40, 400);
       for (var i = 1; i <= steps; i++) {
         if (!mounted) return;
         final tNorm = i / steps;
-        // voice fades if still speaking
-        await dj.setVoiceVolume(1.0 - tNorm);
+        await dj.setVoiceVolume((1.0 - tNorm).clamp(0.0, 1.0));
+        try {
+          await pc.setVolume(tNorm);
+        } catch (_) {}
         await Future.delayed(Duration(milliseconds: stepMs));
       }
       await dj.setVoiceVolume(0);
+      try {
+        await pc.setVolume(1);
+      } catch (_) {}
     } finally {
       if (mounted) setState(() => _building = false);
     }
@@ -200,6 +207,35 @@ class _DjPlayerPageState extends State<DjPlayerPage>
     final song = PlayerController.instance.currentSong;
     if (song == null) return;
     PlaylistActions.showAddToPlaylistSheet(context, song: song);
+  }
+
+
+  Future<void> _onSkipPressed() async {
+    final dj = DjService.instance;
+    final pc = PlayerController.instance;
+    if (dj.isSpeaking) return; // already talking
+    if (dj.isEventEnabled(DjService.eventSkip)) {
+      setState(() => _voicePhase = true);
+      // Mute music while skip VO plays
+      try {
+        await pc.pause();
+      } catch (_) {}
+      await dj.onSkip();
+      // onVoiceComplete for skip → advance + crossfade
+      // handled via one-shot listener below
+      _voiceSub?.cancel();
+      _voiceSub = dj.onVoiceComplete.listen((event) {
+        if (event != DjService.eventSkip) return;
+        unawaited(() async {
+          try {
+            await pc.playNextInQueue();
+          } catch (_) {}
+          await _crossfadeIntoMusic();
+        }());
+      });
+    } else {
+      await pc.playNextInQueue();
+    }
   }
 
   void _showOverflow() {
@@ -1015,6 +1051,38 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                     DjService.instance.setGenreFocus(v);
                   },
                 ),
+                const SizedBox(height: 10),
+                Text(t('Cuándo habla el DJ', 'When the DJ speaks'),
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                ...[
+                  MapEntry(DjService.eventWelcome, t('Bienvenida', 'Welcome')),
+                  MapEntry(DjService.eventPause, t('Pausar', 'Pause')),
+                  MapEntry(DjService.eventSkip, t('Skip', 'Skip')),
+                  MapEntry(DjService.eventShuffle, t('Aleatorio', 'Shuffle')),
+                  MapEntry(DjService.eventFavorites, t('Favoritos', 'Favorites')),
+                  MapEntry(DjService.eventPlaylistEnd, t('Fin de playlist', 'Playlist end')),
+                  MapEntry(DjService.eventBuilding, t('Crear playlist', 'Building playlist')),
+                  MapEntry(DjService.eventLowBattery, t('Batería baja', 'Low battery')),
+                ].map((e) {
+                  final key = e.key;
+                  final label = e.value;
+                  final on = DjService.instance.isEventEnabled(key);
+                  return SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(label,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 13)),
+                    value: on,
+                    activeColor: _blobColor,
+                    onChanged: (v) async {
+                      await DjService.instance.setEventEnabled(key, v);
+                      setState(() {});
+                    },
+                  );
+                }),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -1135,7 +1203,7 @@ class _DjBlobPainter extends CustomPainter {
     final glow = Paint()
       ..shader = RadialGradient(
         colors: [
-          color.withOpacity(0.45 + speak * 0.25),
+          color.withOpacity(0.22 + speak * 0.12),
           color.withOpacity(0.0),
         ],
       ).createShader(Rect.fromCircle(center: c, radius: base * 2.4));
@@ -1146,7 +1214,7 @@ class _DjBlobPainter extends CustomPainter {
     final core = Paint()
       ..shader = RadialGradient(
         colors: [
-          Color.lerp(color, Colors.white, 0.22)!,
+          Color.lerp(color, Colors.white, 0.12)!,
           color,
           color.withOpacity(0.55),
         ],
