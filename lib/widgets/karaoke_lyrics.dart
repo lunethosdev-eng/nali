@@ -69,14 +69,14 @@ class KaraokeLyrics extends StatelessWidget {
 
     // Love / affection
     const love = {
-      'love','loves','loved','loving','amor','amarte','amarte','heart','corazón',
+      'love','loves','loved','loving','amor','amarte','heart','corazón',
       'kiss','beso','darling','baby','babe','cariño','querido','querida'
     };
     // Pain / sadness
     const pain = {
       'cry','crying','tears','sad','sadness','pain','hurt','lonely','alone',
       'broken','miss','missing','goodbye','adiós','llorar','triste','dolor',
-      'unhappy','misery','misery','empty','empty','void','die','death','morir'
+      'unhappy','misery','empty','void','die','death','morir'
     };
     // Desire / intensity
     const fire = {
@@ -91,7 +91,7 @@ class KaraokeLyrics extends StatelessWidget {
     // Night / dark
     const dark = {
       'night','dark','shadow','black','rain','storm','cold','noche','oscuro',
-      'sombra','lluvia','storm','ghost','haunt'
+      'sombra','lluvia','ghost','haunt'
     };
     // Joy
     const joy = {
