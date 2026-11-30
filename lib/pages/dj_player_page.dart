@@ -526,12 +526,11 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                       ),
                     ),
                     const SizedBox(height: 18),
-                    // Progress
+                    // Progress — thin capsule, no neon glow
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
                       child: Column(
                         children: [
-                          // Custom glowing progress
                           LayoutBuilder(builder: (context, box) {
                             final w = box.maxWidth;
                             return GestureDetector(
@@ -541,9 +540,8 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                                       final v = (d.localPosition.dx / w)
                                           .clamp(0.0, 1.0);
                                       pc.seekTo(Duration(
-                                          milliseconds: (v *
-                                                  dur.inMilliseconds)
-                                              .round()));
+                                          milliseconds:
+                                              (v * dur.inMilliseconds).round()));
                                     },
                               onHorizontalDragUpdate: _voicePhase
                                   ? null
@@ -551,69 +549,47 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                                       final v = (d.localPosition.dx / w)
                                           .clamp(0.0, 1.0);
                                       pc.seekTo(Duration(
-                                          milliseconds: (v *
-                                                  dur.inMilliseconds)
-                                              .round()));
+                                          milliseconds:
+                                              (v * dur.inMilliseconds).round()));
                                     },
                               child: SizedBox(
-                                height: 28,
+                                height: 24,
                                 child: Stack(
                                   alignment: Alignment.centerLeft,
                                   children: [
                                     // Track
                                     Container(
-                                      height: 6,
+                                      height: 3,
                                       decoration: BoxDecoration(
-                                        borderRadius:
-                                            BorderRadius.circular(4),
-                                        color: Colors.white.withOpacity(0.12),
+                                        borderRadius: BorderRadius.circular(99),
+                                        color: Colors.white.withOpacity(0.14),
                                       ),
                                     ),
-                                    // Active fill with gradient glow
+                                    // Fill
                                     AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 80),
-                                      width: w *
-                                          (_voicePhase ? 0 : progress),
-                                      height: 6,
+                                      duration: const Duration(milliseconds: 80),
+                                      width: w * (_voicePhase ? 0 : progress),
+                                      height: 3,
                                       decoration: BoxDecoration(
-                                        borderRadius:
-                                            BorderRadius.circular(4),
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            _blobColor.withOpacity(0.55),
-                                            _blobColor,
-                                            Colors.white.withOpacity(0.9),
-                                          ],
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: _blobColor
-                                                .withOpacity(0.55),
-                                            blurRadius: 10,
-                                            spreadRadius: 0.5,
-                                          ),
-                                        ],
+                                        borderRadius: BorderRadius.circular(99),
+                                        color: Colors.white.withOpacity(0.92),
                                       ),
                                     ),
-                                    // Thumb
+                                    // Minimal thumb
                                     if (!_voicePhase)
                                       Positioned(
-                                        left: (w * progress - 8)
-                                            .clamp(0.0, w - 16),
+                                        left: (w * progress - 5)
+                                            .clamp(0.0, w - 10),
                                         child: Container(
-                                          width: 16,
-                                          height: 16,
+                                          width: 10,
+                                          height: 10,
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
                                             color: Colors.white,
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: _blobColor
-                                                    .withOpacity(0.6),
-                                                blurRadius: 12,
-                                              ),
-                                            ],
+                                            border: Border.all(
+                                              color: Colors.white.withOpacity(0.3),
+                                              width: 0.5,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -622,20 +598,22 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                               ),
                             );
                           }),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Row(
                             children: [
                               Text(
                                   _voicePhase ? '0:00' : _fmt(pos),
                                   style: const TextStyle(
-                                      color: Colors.white54, fontSize: 11)),
+                                      color: Colors.white38,
+                                      fontSize: 11)),
                               const Spacer(),
                               Text(
                                   _voicePhase
                                       ? t('voz', 'voice')
                                       : _fmt(dur),
                                   style: const TextStyle(
-                                      color: Colors.white54, fontSize: 11)),
+                                      color: Colors.white38,
+                                      fontSize: 11)),
                             ],
                           ),
                         ],
