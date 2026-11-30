@@ -6,9 +6,7 @@ import 'package:nali/services/settings_service.dart';
 /// Apple-style Liquid Glass.
 ///
 /// Chromatic dispersion lives **only on the inner perimeter** of the glass
-/// (not the outer outline, not the content area). The fringe reacts to
-/// pointer position and a slow continuous phase so it feels like light
-/// bending through the rim when bright content shows behind the blur.
+/// (strictly inside the border, never on the outer outline or content area).
 class LiquidGlass extends StatefulWidget {
   final Widget child;
   final double blur;
@@ -123,14 +121,14 @@ class _LiquidGlassState extends State<LiquidGlass>
       decoration: BoxDecoration(
         borderRadius: radius,
         color: tint.withOpacity(effectiveOpacity),
-        // Soft neutral fill — no full-surface RGB wash
+        // Relleno neutral y sutil (sin lavado de color plano ni manchas extrañas)
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Colors.white.withOpacity(effectiveOpacity * 1.15),
-            tint.withOpacity(effectiveOpacity * 0.55),
-            Colors.white.withOpacity(effectiveOpacity * 0.85),
+            Colors.white.withOpacity(effectiveOpacity * 0.9),
+            tint.withOpacity(effectiveOpacity * 0.4),
+            Colors.white.withOpacity(effectiveOpacity * 0.6),
           ],
           stops: const [0.0, 0.5, 1.0],
         ),
@@ -142,12 +140,13 @@ class _LiquidGlassState extends State<LiquidGlass>
       child: Stack(
         fit: StackFit.passthrough,
         children: [
+          // Brillo especular superior muy sutil (evita iluminaciones indeseadas en fondo negro)
           if (specularOn)
             Positioned(
               top: 0,
               left: 0,
               right: 0,
-              height: 1.2,
+              height: 1.0,
               child: IgnorePointer(
                 child: Container(
                   decoration: BoxDecoration(
@@ -158,15 +157,16 @@ class _LiquidGlassState extends State<LiquidGlass>
                     gradient: LinearGradient(
                       colors: [
                         Colors.white.withOpacity(0.0),
-                        Colors.white.withOpacity(0.32),
+                        Colors.white.withOpacity(0.20),
                         Colors.white.withOpacity(0.0),
                       ],
-                      stops: const [0.12, 0.5, 0.88],
+                      stops: const [0.15, 0.5, 0.85],
                     ),
                   ),
                 ),
               ),
             ),
+          // Radial specular muy atenuado para no generar manchas en negro
           if (specularOn)
             Positioned.fill(
               child: IgnorePointer(
@@ -177,7 +177,7 @@ class _LiquidGlassState extends State<LiquidGlass>
                       center: const Alignment(-0.55, -0.7),
                       radius: 1.15,
                       colors: [
-                        Colors.white.withOpacity(0.10),
+                        Colors.white.withOpacity(0.04),
                         Colors.white.withOpacity(0.0),
                       ],
                     ),
@@ -185,7 +185,7 @@ class _LiquidGlassState extends State<LiquidGlass>
                 ),
               ),
             ),
-          // Inner-edge chromatic fringe only (content stays clean)
+          // Efecto Cromático de Prisma (Estrictamente en el borde interior, dinámico en tiempo real)
           if (chromaticOn)
             Positioned.fill(
               child: IgnorePointer(
@@ -263,8 +263,7 @@ class _LiquidGlassState extends State<LiquidGlass>
   }
 }
 
-/// Paints a thin prism fringe **inset** from the edge so only the inner
-/// perimeter shows cyan / magenta / yellow split — center content untouched.
+/// Dibuja el prisma óptico exclusivamente en el perímetro interno (fringe real de refracción).
 class _InnerChromaticRimPainter extends CustomPainter {
   _InnerChromaticRimPainter({
     required this.radius,
@@ -284,64 +283,65 @@ class _InnerChromaticRimPainter extends CustomPainter {
 
     final outer = radius.toRRect(Offset.zero & size);
     
-    // Exact inset so it sits strictly inside the border outline, 
-    // glowing on the inner rim without spilling outside.
-    final strokeWidth = 1.15;
-    final inset = borderWidth + (strokeWidth * 0.5);
+    // Recortamos el canvas al área interior para asegurarnos de que NADA salga al outline exterior
+    canvas.saveContext(); // o save() estándar de Flutter
+    canvas.clipRRect(outer);
+
+    // Inset estricto: comienza justo después del borde exterior
+    final strokeWidth = 1.25;
+    final inset = borderWidth + 0.2;
     final rim = outer.deflate(inset);
 
-    // Angle driven by slow phase + pointer (reactive refraction)
+    // Ángulo reactivo guiado por fase continua y la posición del cursor/pointer en tiempo real
     final angle = phase * math.pi * 2 +
-        (pointer.dx - 0.5) * 1.2 +
-        (pointer.dy - 0.5) * 0.8;
+        (pointer.dx - 0.5) * 1.5 +
+        (pointer.dy - 0.5) * 1.0;
 
-    // Three micro-offset strokes = RGB channel split along the rim
     void strokeRim(Color color, double dx, double dy, double width, double a) {
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = width
         ..color = color.withOpacity(a)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.55)
-        ..blendMode = BlendMode.plus;
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.6)
+        ..blendMode = BlendMode.screen;
+      
       canvas.save();
       canvas.translate(dx, dy);
-      canvas.drawRRect(rim, paint);
+      canvas.drawRRect(rim.deflate(width * 0.5), paint);
       canvas.restore();
     }
 
-    final strength = 0.22; // keep subtle — visible over bright bg, quiet on black
+    final strength = 0.35; // Nítido sobre fondos oscuros y brillantes
     final c = math.cos(angle);
     final s = math.sin(angle);
 
-    // Cyan
-    strokeRim(const Color(0xFF40E8FF), c * 0.55, s * 0.35, 1.15, strength);
-    // Magenta
-    strokeRim(
-        const Color(0xFFFF4D9A), -c * 0.55, -s * 0.35, 1.05, strength * 0.95);
-    // Soft yellow / warm
-    strokeRim(
-        const Color(0xFFFFE066), s * 0.4, -c * 0.3, 0.9, strength * 0.55);
+    // Descomposición espectral real (Cian, Magenta y Amarillo/Naranja de prisma)
+    strokeRim(const Color(0xFF00F2FE), c * 0.7, s * 0.5, 1.2, strength);
+    strokeRim(const Color(0xFFFF007F), -c * 0.7, -s * 0.5, 1.1, strength * 0.9);
+    strokeRim(const Color(0xFFFFD600), s * 0.5, -c * 0.5, 1.0, strength * 0.5);
 
-    // Neutral inner specular (white) for glass edge catch
+    // Brillo sutil blanco en el borde interno simulando el reflejo de la luz
     final gloss = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
+      ..strokeWidth = 0.8
       ..shader = SweepGradient(
         center: Alignment(
-          (pointer.dx - 0.5) * 1.4,
-          (pointer.dy - 0.5) * 1.4,
+          (pointer.dx - 0.5) * 1.6,
+          (pointer.dy - 0.5) * 1.6,
         ),
         colors: [
           Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.28),
+          Colors.white.withOpacity(0.35),
           Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.12),
+          Colors.white.withOpacity(0.15),
           Colors.white.withOpacity(0.0),
         ],
-        stops: const [0.0, 0.18, 0.42, 0.7, 1.0],
+        stops: const [0.0, 0.2, 0.45, 0.75, 1.0],
         transform: GradientRotation(angle * 0.5),
       ).createShader(Offset.zero & size);
+    
     canvas.drawRRect(rim, gloss);
+    canvas.restore();
   }
 
   @override
