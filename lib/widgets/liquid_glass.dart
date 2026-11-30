@@ -201,6 +201,7 @@ class _LiquidGlassState extends State<LiquidGlass>
                     return CustomPaint(
                       painter: _InnerChromaticRimPainter(
                         radius: radius,
+                        borderWidth: widget.borderWidth,
                         phase: _phase.value,
                         pointer: Offset(nx, ny),
                       ),
@@ -267,11 +268,13 @@ class _LiquidGlassState extends State<LiquidGlass>
 class _InnerChromaticRimPainter extends CustomPainter {
   _InnerChromaticRimPainter({
     required this.radius,
+    required this.borderWidth,
     required this.phase,
     required this.pointer,
   });
 
   final BorderRadius radius;
+  final double borderWidth;
   final double phase;
   final Offset pointer; // 0..1 normalized
 
@@ -280,8 +283,11 @@ class _InnerChromaticRimPainter extends CustomPainter {
     if (size.width < 8 || size.height < 8) return;
 
     final outer = radius.toRRect(Offset.zero & size);
-    // Strictly inside: ~1.6–2.4 px inset so fringe is on the inner edge only
-    final inset = 1.8;
+    
+    // Exact inset so it sits strictly inside the border outline, 
+    // glowing on the inner rim without spilling outside.
+    final strokeWidth = 1.15;
+    final inset = borderWidth + (strokeWidth * 0.5);
     final rim = outer.deflate(inset);
 
     // Angle driven by slow phase + pointer (reactive refraction)
@@ -342,7 +348,8 @@ class _InnerChromaticRimPainter extends CustomPainter {
   bool shouldRepaint(covariant _InnerChromaticRimPainter old) =>
       old.phase != phase ||
       old.pointer != pointer ||
-      old.radius != radius;
+      old.radius != radius ||
+      old.borderWidth != borderWidth;
 }
 
 class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
