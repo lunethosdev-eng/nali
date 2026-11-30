@@ -131,6 +131,17 @@ class PlayerController extends ChangeNotifier {
   AudioPlayer get _active => _usingB ? _playerB : _playerA;
   AudioPlayer get _idle => _usingB ? _playerA : _playerB;
 
+  /// Public volume for both decks (DJ crossfade, fades, etc.).
+  Future<void> setVolume(double v) async {
+    final vol = v.clamp(0.0, 1.0);
+    try {
+      await _playerA.setVolume(vol);
+    } catch (_) {}
+    try {
+      await _playerB.setVolume(vol);
+    } catch (_) {}
+  }
+
   String _songKey(Map<String, dynamic> s) =>
       (s['id'] ?? s['audio_url'] ?? s['title']).toString();
 
