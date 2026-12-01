@@ -496,33 +496,37 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                             ),
                     ),
                     const Spacer(),
-                    // Title row
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
+                    // Title row — hidden while DJ speaks (orb only)
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 280),
+                      opacity: _voicePhase ? 0.0 : 1.0,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            artist,
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.6),
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
+                            const SizedBox(height: 4),
+                            Text(
+                              artist,
+                              style: TextStyle(
+                                color: Colors.white.withOpacity(0.6),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -732,14 +736,14 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                       ],
                     ),
                     const SizedBox(height: 28),
-                  ],
-                ),
-              ),
+                          ], // IgnorePointer Column children
+                        ), // Column
+                      ), // AnimatedOpacity
+                    ), // IgnorePointer
+                  ], // SafeArea Column children
+                ), // SafeArea Column
+              ), // SafeArea
               if (_lyricsOpen) _lyricsOverlay(title, artist),
-                          ],
-                        ),
-                      ),
-                    ),
               if (_showSettings) _settingsSheet(),
             ],
           ),
