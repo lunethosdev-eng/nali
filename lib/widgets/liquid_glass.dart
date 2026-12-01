@@ -50,7 +50,7 @@ class _LiquidGlassState extends State<LiquidGlass>
     super.initState();
     _phase = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 8),
+      duration: const Duration(milliseconds: 2800),
     )..repeat();
   }
 
@@ -135,8 +135,8 @@ class _LiquidGlassState extends State<LiquidGlass>
           stops: const [0.0, 0.5, 1.0],
         ),
         border: Border.all(
-          color: Colors.white.withOpacity(0.12),
-          width: widget.borderWidth,
+          color: Colors.white.withOpacity(chromaticOn ? 0.04 : 0.12),
+          width: chromaticOn ? 0.4 : widget.borderWidth,
         ),
       ),
       child: Stack(
@@ -304,7 +304,7 @@ class _InnerChromaticRimPainter extends CustomPainter {
       canvas.restore();
     }
 
-    final strength = 0.38; // keep subtle — visible over bright bg, quiet on black
+    final strength = 0.55 + 0.25 * (0.5 + 0.5 * math.sin(phase * math.pi * 2));
     final c = math.cos(angle);
     final s = math.sin(angle);
 
