@@ -59,6 +59,8 @@ class SettingsService extends ChangeNotifier {
   bool miniPlayerShowLyrics = false;
   bool amoled = false;
   String? homeBackgroundPath;
+  /// Web: base64 data URL or raw base64 of home background image.
+  String? homeBackgroundDataUrl;
   String locale = 'es';
   String playerFont = 'default';
   String selectedFontId = 'nothing-font-5x7.otf';
@@ -180,6 +182,7 @@ class SettingsService extends ChangeNotifier {
     miniPlayerShowLyrics = p.getBool('mini_player_show_lyrics') ?? false;
     amoled = p.getBool('amoled') ?? false;
     homeBackgroundPath = p.getString('home_background_path');
+    homeBackgroundDataUrl = p.getString('home_background_data');
     locale = p.getString('locale') ?? 'es';
     playerFont = p.getString('player_font') ?? 'default';
     selectedFontId = p.getString('selected_font_id') ?? 'nothing-font-5x7.otf';
@@ -423,6 +426,21 @@ class SettingsService extends ChangeNotifier {
       await p.remove('home_background_path');
     } else {
       await p.setString('home_background_path', path);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setHomeBackgroundDataUrl(String? dataUrl) async {
+    homeBackgroundDataUrl = dataUrl;
+    final p = await SharedPreferences.getInstance();
+    if (dataUrl == null || dataUrl.isEmpty) {
+      await p.remove('home_background_data');
+    } else {
+      // Cap ~1.5MB in prefs
+      if (dataUrl.length > 2000000) {
+        // still store but notify
+      }
+      await p.setString('home_background_data', dataUrl);
     }
     notifyListeners();
   }
