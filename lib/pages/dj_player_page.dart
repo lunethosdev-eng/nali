@@ -526,6 +526,15 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                       ),
                     ),
                     const SizedBox(height: 18),
+                    // Hide transport while DJ is speaking — orb only
+                    IgnorePointer(
+                      ignoring: _voicePhase,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 280),
+                        opacity: _voicePhase ? 0.0 : 1.0,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                     // Progress — thin capsule, no neon glow
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -727,6 +736,10 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                 ),
               ),
               if (_lyricsOpen) _lyricsOverlay(title, artist),
+                          ],
+                        ),
+                      ),
+                    ),
               if (_showSettings) _settingsSheet(),
             ],
           ),
@@ -880,56 +893,85 @@ class _DjPlayerPageState extends State<DjPlayerPage>
       0xFFFF6BCB,
     ];
     final reduce = SettingsService.instance.effectiveReduceAnimations;
+    final maxH = MediaQuery.of(context).size.height * 0.62;
     return GestureDetector(
       onTap: () => setState(() => _showSettings = false),
+      behavior: HitTestBehavior.opaque,
       child: Container(
-        color: Colors.black.withOpacity(0.5),
+        color: Colors.black.withOpacity(0.55),
         alignment: Alignment.bottomCenter,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
           duration:
-              reduce ? Duration.zero : const Duration(milliseconds: 460),
+              reduce ? Duration.zero : const Duration(milliseconds: 380),
           curve: const Cubic(0.34, 1.45, 0.64, 1.0),
           builder: (_, v, child) => Transform.translate(
-            offset: Offset(0, (1 - v) * 56),
+            offset: Offset(0, (1 - v) * 48),
             child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
           ),
           child: GestureDetector(
             onTap: () {},
+            onVerticalDragUpdate: (d) {
+              if (d.primaryDelta != null && d.primaryDelta! > 8) {
+                setState(() => _showSettings = false);
+              }
+            },
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: LiquidGlass(
                 blur: 32,
                 opacity: 0.16,
                 elevation: 16,
-                borderRadius: BorderRadius.circular(24),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 36,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: Colors.white24,
-                            borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(22),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxH),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const SizedBox(width: 36),
+                            Expanded(
+                              child: Center(
+                                child: Container(
+                                  width: 36,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white24,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  setState(() => _showSettings = false),
+                              icon: const Icon(Icons.close_rounded,
+                                  color: Colors.white70, size: 22),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          t('Configuración', 'Settings'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ),
-                const SizedBox(height: 14),
-                Text(
-                  t('Configuración', 'Settings'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 16),
+                        const SizedBox(height: 10),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                const SizedBox(height: 6),
                 Text(t('Color del orb', 'Orb color'),
                     style: const TextStyle(
                         color: Colors.white70, fontWeight: FontWeight.w600)),
@@ -1099,7 +1141,12 @@ class _DjPlayerPageState extends State<DjPlayerPage>
                     ),
                   ],
                 ),
-                    ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
