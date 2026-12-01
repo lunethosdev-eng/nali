@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -421,6 +422,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
                 if (!kIsWeb && s.homeBackgroundPath != null && File(s.homeBackgroundPath!).existsSync())
                   ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(s.homeBackgroundPath!), height: 110, width: double.infinity, fit: BoxFit.cover)),
+                if (kIsWeb && s.homeBackgroundDataUrl != null && s.homeBackgroundDataUrl!.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      base64Decode(s.homeBackgroundDataUrl!.contains(',')
+                          ? s.homeBackgroundDataUrl!.split(',').last
+                          : s.homeBackgroundDataUrl!),
+                      height: 110,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
                 ListTile(leading: const Icon(Icons.wallpaper_rounded, color: Colors.white70), title: Text(t('Seleccionar imagen', 'Choose image'), style: const TextStyle(color: Colors.white)), onTap: _pickHomeBackground),
                 if (s.homeBackgroundPath != null)
                   ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Colors.white70), title: Text(t('Quitar fondo', 'Remove background'), style: const TextStyle(color: Colors.white)), onTap: _clearHomeBackground),
@@ -901,19 +914,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _pickHomeBackground() async {
-    if (kIsWeb) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('El fondo local está disponible en Android e iOS.', 'Local backgrounds are available on Android and iOS.'))));
-      return;
-    }
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 75);
       if (picked == null) return;
-      final directory = await getApplicationDocumentsDirectory();
-      final extension = picked.path.split('.').last.toLowerCase();
-      final safeExtension = const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension) ? extension : 'jpg';
-      final destination = File('${directory.path}/nali_home_background.$safeExtension');
-      await File(picked.path).copy(destination.path);
-      await SettingsService.instance.setHomeBackgroundPath(destination.path);
+      if (kIsWeb) {
+        final bytes = await picked.readAsBytes();
+        // Prefer JPEG-ish data URL; keep under prefs size
+        final b64 = base64Encode(bytes);
+        final mime = (picked.mimeType ?? 'image/jpeg');
+        final dataUrl = 'data:$mime;base64,$b64';
+        await SettingsService.instance.setHomeBackgroundDataUrl(dataUrl);
+        await SettingsService.instance.setHomeBackgroundPath(null);
+      } else {
+        final directory = await getApplicationDocumentsDirectory();
+        final extension = picked.path.split('.').last.toLowerCase();
+        final safeExtension = const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension) ? extension : 'jpg';
+        final destination = File('${directory.path}/nali_home_background.$safeExtension');
+        await File(picked.path).copy(destination.path);
+        await SettingsService.instance.setHomeBackgroundPath(destination.path);
+        await SettingsService.instance.setHomeBackgroundDataUrl(null);
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Fondo de Home actualizado.', 'Home background updated.'))));
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
@@ -923,6 +943,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _clearHomeBackground() async {
     final oldPath = SettingsService.instance.homeBackgroundPath;
     await SettingsService.instance.setHomeBackgroundPath(null);
+    await SettingsService.instance.setHomeBackgroundDataUrl(null);
     if (oldPath != null) {
       try {
         final directory = await getApplicationDocumentsDirectory();
