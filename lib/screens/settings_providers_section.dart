@@ -12,7 +12,7 @@ import 'package:nali/services/discord_connector_service.dart';
 /// - Supabase is always on (primary backend). Switch is disabled.
 /// - YouTube Music starts OFF. Only the user can turn it on.
 /// - Spotify shows connection status from SpotifyService + enable toggle.
-/// - SoundCloud no-key mode accepts public permalinks through official oEmbed; global search can be supplied by a custom provider.
+/// - SoundCloud resolves full tracks and MP3 download via the Edge Function.
 class SettingsProvidersSection extends StatelessWidget {
   const SettingsProvidersSection({super.key});
 
@@ -22,11 +22,7 @@ class SettingsProvidersSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge([
-        ProviderService.instance,
-        // SpotifyService is not a ChangeNotifier in all versions,
-        // so we rebuild when ProviderService changes (toggle).
-      ]),
+      animation: Listenable.merge([ProviderService.instance]),
       builder: (context, _) {
         final ps = ProviderService.instance;
         final spotify = SpotifyService.instance;
@@ -53,7 +49,7 @@ class SettingsProvidersSection extends StatelessWidget {
               title: 'Supabase',
               subtitle: ps.statusText('supabase', locale: locale),
               value: true,
-              onChanged: null, // cannot disable
+              onChanged: null,
               trailingLabel: t('Principal', 'Primary'),
             ),
             const SizedBox(height: 10),
@@ -153,8 +149,12 @@ class SettingsProvidersSection extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              t('Los enlaces públicos se abren con el reproductor oficial. La búsqueda global de SoundCloud requiere un Client ID oficial; puedes añadirlo mediante un proveedor personalizado.',
-                'Public links open in the official player. Global SoundCloud search requires an official Client ID; add it through a custom provider.'),
+              t(
+                'Canciones completas y descarga MP3 sin Client ID ni servidor extra. '
+                'Pega un enlace de soundcloud.com en la búsqueda para cargar la pista.',
+                'Full tracks and MP3 download without Client ID or extra server. '
+                'Paste a soundcloud.com link into search to load a track.',
+              ),
               style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12, height: 1.4),
             ),
             const SizedBox(height: 18),
@@ -224,11 +224,11 @@ class SettingsProvidersSection extends StatelessWidget {
             _infoBox(
               t(
                 'YouTube Music, SoundCloud e Internet Archive solo se consultan cuando están activados. '
-                'Supabase sigue siendo la fuente principal. Las descargas MP3 de Nali '
-                'solo están disponibles para canciones alojadas en Supabase.',
+                'Supabase sigue siendo la fuente principal. Las descargas MP3 de SoundCloud se generan '
+                'en el propio dispositivo a partir del stream progresivo que devuelve la Edge Function.',
                 'YouTube Music, SoundCloud and Internet Archive are queried only when enabled. '
-                'Supabase remains the primary source. Nali MP3 downloads are '
-                'available only for songs hosted in Supabase.',
+                'Supabase remains the primary source. SoundCloud MP3 downloads are generated '
+                'on the device from the progressive stream returned by the Edge Function.',
               ),
             ),
           ],
