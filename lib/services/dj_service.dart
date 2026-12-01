@@ -29,6 +29,8 @@ class DjService {
   static const eventTransitions = 'transitions';
 
   final AudioPlayer _voice = AudioPlayer();
+  int _songsSinceTransition = 0;
+  static const int _transitionEvery = 4; // 4–5 tracks
   final _rng = Random();
   bool _enabled = false;
   String _activeId = 'nugget_dj';
@@ -337,6 +339,17 @@ class DjService {
   Future<void> onLowBattery() => playEvent(eventLowBattery);
   Future<void> onFavorite() => playEvent(eventFavorites);
   Future<void> onTransition() => playEvent(eventTransitions);
+
+  /// Every 4–5 tracks in radio mode, play a short transition VO.
+  Future<void> maybePlayTransition() async {
+    if (!_enabled) return;
+    if (!(_eventEnabled[eventTransitions] ?? true)) return;
+    _songsSinceTransition++;
+    final threshold = 4 + (_songsSinceTransition % 2); // 4 or 5
+    if (_songsSinceTransition < threshold) return;
+    _songsSinceTransition = 0;
+    await playEvent(eventTransitions);
+  }
 
   Map<String, int> get blockWeights {
     final discover = (_balance * 50).round();
