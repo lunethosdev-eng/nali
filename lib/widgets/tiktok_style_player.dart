@@ -1,14 +1,15 @@
 import 'dart:math' as math;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/lyrics_service.dart';
-import 'package:nali/widgets/karaoke_lyrics.dart';
 
-/// TikTok / multi-card full player:
-/// horizontal cards with circular "clock" progress ring, live karaoke
-/// over the art, and compact bottom controls.
+/// Full-bleed TikTok-style player (matches reference video):
+/// - Cover fills the whole screen (no 3D carousel cards)
+/// - Clock-tick progress arc over the art
+/// - Large centered karaoke lyrics
+/// - Vertical controls on the RIGHT
+/// - Title / artist bottom-left
 class TikTokStylePlayer extends StatefulWidget {
   final VoidCallback? onClose;
   final VoidCallback? onOpenMenu;
@@ -30,7 +31,6 @@ class TikTokStylePlayer extends StatefulWidget {
 }
 
 class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
-  late final PageController _page;
   String? _lyrics;
   bool _loadingLyrics = false;
   String? _lyricsSongId;
@@ -38,32 +38,15 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
   @override
   void initState() {
     super.initState();
-    final pc = PlayerController.instance;
-    final idx = pc.queueIndex.clamp(0, math.max(0, pc.queue.length - 1)).toInt();
-    _page = PageController(viewportFraction: 0.78, initialPage: idx);
     _loadLyrics();
-    pc.addListener(_onPlayer);
+    PlayerController.instance.addListener(_onPlayer);
   }
 
   void _onPlayer() {
     if (!mounted) return;
     final pc = PlayerController.instance;
     final id = '${pc.current?['id'] ?? pc.current?['title']}';
-    if (id != _lyricsSongId) {
-      _loadLyrics();
-    }
-    // Keep page roughly in sync
-    final q = pc.queueIndex;
-    if (_page.hasClients) {
-      final cur = _page.page?.round() ?? 0;
-      if ((cur - q).abs() > 0 && q >= 0 && q < pc.queue.length) {
-        _page.animateToPage(
-          q,
-          duration: const Duration(milliseconds: 380),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    }
+    if (id != _lyricsSongId) _loadLyrics();
     setState(() {});
   }
 
@@ -82,11 +65,12 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
         artist: (song['artist'] ?? '').toString(),
         album: song['album']?.toString(),
         durationSeconds: (song['duration_seconds'] as num?)?.toInt(),
-        videoId: song['video_id']?.toString() ?? song['youtube_id']?.toString(),
+        videoId:
+            song['video_id']?.toString() ?? song['youtube_id']?.toString(),
       );
       if (!mounted || _lyricsSongId != id) return;
       setState(() {
-        _lyrics = text;
+        _lyrics = text == null ? null : _fixMojibake(text);
         _loadingLyrics = false;
       });
     } catch (_) {
@@ -94,180 +78,269 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
     }
   }
 
+  /// Fix common UTF-8 interpreted as Latin-1 mojibake (Ã¡ → á).
+  static String _fixMojibake(String s) {
+    if (!s.contains('Ã') && !s.contains('Â')) return s;
+    try {
+      return String.fromCharCodes(s.codeUnits);
+    } catch (_) {
+      return s
+          .replaceAll('Ã¡', 'á')
+          .replaceAll('Ã©', 'é')
+          .replaceAll('Ã­', 'í')
+          .replaceAll('Ã³', 'ó')
+          .replaceAll('Ãº', 'ú')
+          .replaceAll('Ã±', 'ñ')
+          .replaceAll('Ã', 'Á')
+          .replaceAll('Ã‰', 'É')
+          .replaceAll('Ã“', 'Ó')
+          .replaceAll('Â¿', '¿')
+          .replaceAll('Â¡', '¡')
+          .replaceAll('Ã¼', 'ü');
+    }
+  }
+
   @override
   void dispose() {
     PlayerController.instance.removeListener(_onPlayer);
-    _page.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final pc = PlayerController.instance;
-    final queue = pc.queue.isNotEmpty
-        ? pc.queue
-        : (pc.current != null ? [pc.current!] : <Map<String, dynamic>>[]);
+    final song = pc.current;
+    final title = (song?['title'] ?? 'Unknown').toString();
+    final artist = (song?['artist'] ?? '').toString();
+    final cover =
+        (song?['cover_url'] ?? song?['animated_cover_url'] ?? '').toString();
     final pos = pc.position;
-    final dur = pc.duration.inMilliseconds > 0
-        ? pc.duration
-        : const Duration(seconds: 1);
-    final progress =
-        (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+    final durMs = pc.duration.inMilliseconds > 0
+        ? pc.duration.inMilliseconds
+        : 1;
+    final progress = (pos.inMilliseconds / durMs).clamp(0.0, 1.0);
 
-    if (queue.isEmpty) {
-      return const Center(
-        child: Text('Sin cola', style: TextStyle(color: Colors.white54)),
-      );
-    }
-
-    return Column(
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        // Top bar
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: widget.onClose ?? () => Navigator.maybePop(context),
-                icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white, size: 32),
-              ),
-              const Spacer(),
-              Text(
-                'NALI',
-                style: TextStyle(
-                  color: Colors.white.withOpacity(0.5),
-                  fontSize: 11,
-                  letterSpacing: 2.2,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: widget.onOpenMenu,
-                icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
-              ),
-            ],
+        // Full-bleed cover
+        if (cover.isNotEmpty)
+          Image.network(
+            cover,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) =>
+                Container(color: const Color(0xFF0C0C0E)),
+          )
+        else
+          Container(color: const Color(0xFF0C0C0E)),
+        // Soft vignette so lyrics stay readable
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0x33000000),
+                Color(0x22000000),
+                Color(0x99000000),
+                Color(0xE6000000),
+              ],
+              stops: [0.0, 0.35, 0.7, 1.0],
+            ),
           ),
         ),
-        // Card carousel
-        Expanded(
-          child: PageView.builder(
-            controller: _page,
-            itemCount: queue.length,
-            onPageChanged: (i) {
-              HapticFeedback.selectionClick();
-              if (i != pc.queueIndex && i >= 0 && i < queue.length) {
-                pc.playSong(queue[i], forceRestart: true);
-              }
-            },
-            itemBuilder: (ctx, i) {
-              final song = queue[i];
-              final isActive = i == pc.queueIndex;
-              final cover =
-                  (song['cover_url'] ?? song['animated_cover_url'] ?? '')
-                      .toString();
-              final title = (song['title'] ?? 'Unknown').toString();
-              final artist = (song['artist'] ?? '').toString();
-              return AnimatedBuilder(
-                animation: _page,
-                builder: (_, __) {
-                  double scale = 0.9;
-                  double opacity = 0.55;
-                  if (_page.position.haveDimensions) {
-                    final page = _page.page ?? pc.queueIndex.toDouble();
-                    final dist = (page - i).abs();
-                    scale = (1.0 - (dist * 0.08).clamp(0.0, 0.15));
-                    opacity = (1.0 - (dist * 0.35).clamp(0.0, 0.45));
-                  }
-                  return Transform.scale(
-                    scale: scale,
-                    child: Opacity(
-                      opacity: opacity.clamp(0.4, 1.0),
-                      child: _Card(
-                        cover: cover,
-                        title: title,
-                        artist: artist,
-                        progress: isActive ? progress : 0,
-                        lyrics: isActive ? _lyrics : null,
-                        loadingLyrics: isActive && _loadingLyrics,
-                        position: isActive ? pos : Duration.zero,
-                        accent: widget.accent,
-                        isActive: isActive,
+        // Content
+        SafeArea(
+          child: Stack(
+            children: [
+              // Top bar
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: widget.onClose ??
+                            () => Navigator.maybePop(context),
+                        icon: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white,
+                          size: 32,
+                        ),
                       ),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ),
-        // Bottom transport
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _roundBtn(
-                icon: widget.liked
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                color: widget.liked ? widget.accent : Colors.white,
-                onTap: widget.onToggleLike,
-              ),
-              _roundBtn(
-                icon: Icons.skip_previous_rounded,
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  pc.playPreviousInQueue();
-                },
-              ),
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.mediumImpact();
-                  if (pc.isPlaying) {
-                    pc.pause();
-                  } else {
-                    pc.resume();
-                  }
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white,
-                    boxShadow: [
-                      BoxShadow(
-                        color: widget.accent.withOpacity(0.35),
-                        blurRadius: 18,
-                        spreadRadius: 1,
+                      const Spacer(),
+                      Text(
+                        'NALI',
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.45),
+                          fontSize: 11,
+                          letterSpacing: 2.4,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        onPressed: widget.onOpenMenu,
+                        icon: const Icon(Icons.more_horiz_rounded,
+                            color: Colors.white),
                       ),
                     ],
                   ),
-                  child: Icon(
-                    pc.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    size: 34,
-                    color: const Color(0xFF0C0C0E),
+                ),
+              ),
+
+              // Clock ring (centered, upper half like the reference)
+              Positioned(
+                top: MediaQuery.of(context).size.height * 0.14,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: SizedBox(
+                    width: 280,
+                    height: 280,
+                    child: CustomPaint(
+                      painter: _ClockArcPainter(
+                        progress: progress,
+                        accent: widget.accent,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              _roundBtn(
-                icon: Icons.skip_next_rounded,
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  pc.playNextInQueue();
-                },
+
+              // Centered karaoke lyrics
+              Positioned(
+                left: 28,
+                right: 72,
+                top: MediaQuery.of(context).size.height * 0.22,
+                bottom: 120,
+                child: _CenteredKaraoke(
+                  lrcText: _lyrics,
+                  position: pos,
+                  loading: _loadingLyrics,
+                ),
               ),
-              _roundBtn(
-                icon: Icons.lyrics_rounded,
-                onTap: () {
-                  // Parent can open full lyrics; here just haptic
-                  HapticFeedback.selectionClick();
-                },
+
+              // Vertical controls on the RIGHT (video style)
+              Positioned(
+                right: 12,
+                bottom: 100,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _sideBtn(
+                      icon: widget.liked
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: widget.liked ? widget.accent : Colors.white,
+                      onTap: widget.onToggleLike,
+                    ),
+                    const SizedBox(height: 18),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        if (pc.isPlaying) {
+                          pc.pause();
+                        } else {
+                          pc.resume();
+                        }
+                      },
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withOpacity(0.18),
+                          border: Border.all(
+                            color: Colors.white.withOpacity(0.35),
+                            width: 1.2,
+                          ),
+                        ),
+                        child: Icon(
+                          pc.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _sideBtn(
+                      icon: Icons.skip_next_rounded,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        pc.playNextInQueue();
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    _sideBtn(
+                      icon: Icons.skip_previous_rounded,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        pc.playPreviousInQueue();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+
+              // Bottom-left title / artist
+              Positioned(
+                left: 20,
+                right: 80,
+                bottom: 28,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.7),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Swipe zone (left/center only — does not cover right controls)
+              Positioned(
+                left: 0,
+                top: 56,
+                bottom: 90,
+                right: 72,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: (d) {
+                    final v = d.primaryVelocity ?? 0;
+                    if (v < -400) {
+                      HapticFeedback.selectionClick();
+                      pc.playNextInQueue();
+                    } else if (v > 400) {
+                      HapticFeedback.selectionClick();
+                      pc.playPreviousInQueue();
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -276,178 +349,43 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
     );
   }
 
-  Widget _roundBtn({
+  Widget _sideBtn({
     required IconData icon,
     Color color = Colors.white,
     VoidCallback? onTap,
   }) {
     return Material(
-      color: Colors.white.withOpacity(0.08),
+      color: Colors.white.withOpacity(0.12),
       shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Icon(icon, color: color, size: 24),
+          padding: const EdgeInsets.all(11),
+          child: Icon(icon, color: color, size: 22),
         ),
       ),
     );
   }
 }
 
-class _Card extends StatelessWidget {
-  final String cover;
-  final String title;
-  final String artist;
-  final double progress;
-  final String? lyrics;
-  final bool loadingLyrics;
-  final Duration position;
-  final Color accent;
-  final bool isActive;
-
-  const _Card({
-    required this.cover,
-    required this.title,
-    required this.artist,
-    required this.progress,
-    required this.lyrics,
-    required this.loadingLyrics,
-    required this.position,
-    required this.accent,
-    required this.isActive,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Art
-            if (cover.isNotEmpty)
-              Image.network(
-                cover,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(color: Colors.black),
-              )
-            else
-              Container(color: const Color(0xFF1A1A1E)),
-            // Soft vignette
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withOpacity(0.15),
-                    Colors.black.withOpacity(0.35),
-                    Colors.black.withOpacity(0.82),
-                  ],
-                  stops: const [0.0, 0.45, 1.0],
-                ),
-              ),
-            ),
-            // Clock ring
-            Center(
-              child: CustomPaint(
-                size: const Size(220, 220),
-                painter: _ClockRingPainter(
-                  progress: progress,
-                  accent: accent,
-                  active: isActive,
-                ),
-              ),
-            ),
-            // Live lyrics over art
-            if (isActive)
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 48, 18, 88),
-                  child: loadingLyrics
-                      ? const Center(
-                          child: SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white54,
-                            ),
-                          ),
-                        )
-                      : (lyrics != null && lyrics!.trim().isNotEmpty)
-                          ? KaraokeLyrics(
-                              lrcText: lyrics,
-                              position: position,
-                            )
-                          : const SizedBox.shrink(),
-                ),
-              ),
-            // Title / artist foot
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white.withOpacity(0.7),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ClockRingPainter extends CustomPainter {
+/// Clock-tick arc like the reference (ticks around a circle, filled by progress).
+class _ClockArcPainter extends CustomPainter {
   final double progress;
   final Color accent;
-  final bool active;
 
-  _ClockRingPainter({
-    required this.progress,
-    required this.accent,
-    required this.active,
-  });
+  _ClockArcPainter({required this.progress, required this.accent});
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
-    final r = size.shortestSide * 0.42;
+    final r = size.shortestSide * 0.46;
     const ticks = 60;
     for (var i = 0; i < ticks; i++) {
       final a = (i / ticks) * math.pi * 2 - math.pi / 2;
       final major = i % 5 == 0;
       final filled = (i / ticks) <= progress;
-      final len = major ? 10.0 : 5.0;
+      final len = major ? 11.0 : 5.5;
       final p0 = Offset(
         c.dx + math.cos(a) * (r - len),
         c.dy + math.sin(a) * (r - len),
@@ -460,16 +398,15 @@ class _ClockRingPainter extends CustomPainter {
         p0,
         p1,
         Paint()
-          ..strokeWidth = major ? 2.0 : 1.2
+          ..strokeWidth = major ? 2.1 : 1.15
           ..strokeCap = StrokeCap.round
-          ..color = filled && active
+          ..color = filled
               ? Colors.white.withOpacity(0.95)
-              : Colors.white.withOpacity(active ? 0.28 : 0.14),
+              : Colors.white.withOpacity(0.28),
       );
     }
-    // Progress arc
-    if (active && progress > 0) {
-      final rect = Rect.fromCircle(center: c, radius: r + 4);
+    if (progress > 0.001) {
+      final rect = Rect.fromCircle(center: c, radius: r + 3);
       canvas.drawArc(
         rect,
         -math.pi / 2,
@@ -477,14 +414,139 @@ class _ClockRingPainter extends CustomPainter {
         false,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
+          ..strokeWidth = 2.4
           ..strokeCap = StrokeCap.round
-          ..color = accent.withOpacity(0.85),
+          ..color = accent.withOpacity(0.9),
       );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ClockRingPainter old) =>
-      old.progress != progress || old.active != active || old.accent != accent;
+  bool shouldRepaint(covariant _ClockArcPainter old) =>
+      old.progress != progress || old.accent != accent;
+}
+
+/// Centered karaoke: previous lines dim above, active line large + white.
+class _CenteredKaraoke extends StatelessWidget {
+  final String? lrcText;
+  final Duration position;
+  final bool loading;
+
+  const _CenteredKaraoke({
+    required this.lrcText,
+    required this.position,
+    required this.loading,
+  });
+
+  List<_Line> _parse(String raw) {
+    final lines = <_Line>[];
+    final re = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)');
+    for (final line in raw.split('\n')) {
+      final m = re.firstMatch(line.trim());
+      if (m == null) continue;
+      final min = int.parse(m.group(1)!);
+      final sec = int.parse(m.group(2)!);
+      final msStr = m.group(3) ?? '0';
+      final ms = int.parse(msStr.padRight(3, '0').substring(0, 3));
+      final text = m.group(4)!.trim();
+      if (text.isEmpty) continue;
+      lines.add(_Line(
+        Duration(minutes: min, seconds: sec, milliseconds: ms),
+        text,
+      ));
+    }
+    if (lines.isEmpty) {
+      // Plain text fallback ~2.2s per phrase
+      final parts = raw
+          .split(RegExp(r'[\n.]+'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      for (var i = 0; i < parts.length; i++) {
+        lines.add(_Line(Duration(milliseconds: i * 2200), parts[i]));
+      }
+    }
+    lines.sort((a, b) => a.t.compareTo(b.t));
+    return lines;
+  }
+
+  int _active(List<_Line> lines) {
+    var idx = 0;
+    for (var i = 0; i < lines.length; i++) {
+      if (position >= lines[i].t) idx = i;
+    }
+    return idx;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Colors.white54,
+          ),
+        ),
+      );
+    }
+    final raw = (lrcText ?? '').trim();
+    if (raw.isEmpty) return const SizedBox.shrink();
+
+    final lines = _parse(raw);
+    if (lines.isEmpty) return const SizedBox.shrink();
+    final active = _active(lines);
+
+    // Show a window of lines around active
+    final start = (active - 2).clamp(0, lines.length);
+    final end = (active + 3).clamp(0, lines.length);
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = start; i < end; i++)
+          AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            style: TextStyle(
+              color: i == active
+                  ? Colors.white
+                  : Colors.white.withOpacity(i < active ? 0.35 : 0.45),
+              fontSize: i == active ? 28 : 16,
+              fontWeight: i == active ? FontWeight.w800 : FontWeight.w500,
+              height: 1.25,
+              letterSpacing: i == active ? -0.3 : 0,
+              shadows: i == active
+                  ? const [
+                      Shadow(
+                        color: Colors.black54,
+                        blurRadius: 12,
+                        offset: Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                vertical: i == active ? 10 : 4,
+              ),
+              child: Text(
+                lines[i].text,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Line {
+  final Duration t;
+  final String text;
+  _Line(this.t, this.text);
 }
