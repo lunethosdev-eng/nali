@@ -39,7 +39,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
   void initState() {
     super.initState();
     final pc = PlayerController.instance;
-    final idx = pc.queueIndex.clamp(0, math.max(0, pc.queue.length - 1));
+    final idx = pc.queueIndex.clamp(0, math.max(0, pc.queue.length - 1)).toInt();
     _page = PageController(viewportFraction: 0.78, initialPage: idx);
     _loadLyrics();
     pc.addListener(_onPlayer);
