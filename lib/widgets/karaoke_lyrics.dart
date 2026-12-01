@@ -150,22 +150,32 @@ class KaraokeLyrics extends StatelessWidget {
         final totalChars = line.text.replaceAll(' ', '').length.clamp(1, 9999);
 
         return AnimatedOpacity(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 340),
           opacity: isActive ? 1 : (isPast ? 0.45 : 0.28),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: isActive
-                ? _buildActiveLine(words, totalChars, fillRatio)
-                : Text(
-                    line.text,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withOpacity(isPast ? 0.5 : 0.3),
-                      height: 1.35,
-                    ),
-                  ),
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 380),
+            curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+            scale: isActive ? 1.06 : 0.96,
+            child: AnimatedSlide(
+              duration: const Duration(milliseconds: 380),
+              curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+              offset: isActive ? Offset.zero : const Offset(0, 0.08),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: isActive
+                    ? _buildActiveLine(words, totalChars, fillRatio)
+                    : Text(
+                        line.text,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withOpacity(isPast ? 0.5 : 0.3),
+                          height: 1.35,
+                        ),
+                      ),
+              ),
+            ),
           ),
         );
       },
