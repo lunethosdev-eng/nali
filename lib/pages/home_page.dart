@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -294,13 +296,23 @@ class _HomePageState extends State<HomePage> {
       animation: SettingsService.instance,
       builder: (context, _) {
         final backgroundPath = SettingsService.instance.homeBackgroundPath;
-        final hasBackground = !kIsWeb && backgroundPath != null && File(backgroundPath).existsSync();
+        final dataUrl = SettingsService.instance.homeBackgroundDataUrl;
+        final hasFileBg = !kIsWeb && backgroundPath != null && File(backgroundPath).existsSync();
+        Uint8List? webBytes;
+        if (kIsWeb && dataUrl != null && dataUrl.isNotEmpty) {
+          try {
+            final b64 = dataUrl.contains(',') ? dataUrl.split(',').last : dataUrl;
+            webBytes = base64Decode(b64);
+          } catch (_) {}
+        }
+        final hasBackground = hasFileBg || webBytes != null;
         return Scaffold(
           backgroundColor: const Color(0xFF0C0C0E),
           body: Stack(
             fit: StackFit.expand,
             children: [
-              if (hasBackground) Image.file(File(backgroundPath!), fit: BoxFit.cover),
+              if (hasFileBg) Image.file(File(backgroundPath!), fit: BoxFit.cover),
+              if (webBytes != null) Image.memory(webBytes, fit: BoxFit.cover),
               if (hasBackground) const ColoredBox(color: Color(0x990C0C0E)),
               _loading
           ? const Center(
