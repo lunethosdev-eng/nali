@@ -35,7 +35,7 @@ class ProviderService extends ChangeNotifier {
   /// Actual OAuth connection is handled by SpotifyService.
   bool spotifyEnabled = false;
 
-  /// SoundCloud catalog. OAuth credentials stay on the Supabase Edge Function.
+  /// SoundCloud catalog. Stream resolver lives in the Supabase Edge Function.
   bool soundCloudEnabled = false;
   bool appleMusicEnabled = false;
   bool deezerEnabled = false;
@@ -182,7 +182,9 @@ class ProviderService extends ChangeNotifier {
         return en ? 'Disabled' : 'Desactivado';
       case 'soundcloud':
         return soundCloudEnabled
-            ? (en ? 'Enabled · public links; catalog search needs Client ID' : 'Activado · enlaces públicos; búsqueda requiere Client ID')
+            ? (en
+                ? 'Enabled · full tracks & MP3 download'
+                : 'Activado · canciones completas y descarga MP3')
             : (en ? 'Disabled' : 'Desactivado');
       case 'apple_music':
       case 'apple':
@@ -191,12 +193,16 @@ class ProviderService extends ChangeNotifier {
             : (en ? 'Disabled' : 'Desactivado');
       case 'deezer':
         return deezerEnabled
-            ? (en ? 'Active · 30-second previews' : 'Activo · avances de 30 segundos')
+            ? (en
+                ? 'Active · 30-second previews'
+                : 'Activo · avances de 30 segundos')
             : (en ? 'Disabled' : 'Desactivado');
       case 'internet_archive':
       case 'archive':
         return internetArchiveEnabled
-            ? (en ? 'Active · openly licensed audio' : 'Activo · audio con licencia abierta')
+            ? (en
+                ? 'Active · openly licensed audio'
+                : 'Activo · audio con licencia abierta')
             : (en ? 'Disabled' : 'Desactivado');
       default:
         return '';
