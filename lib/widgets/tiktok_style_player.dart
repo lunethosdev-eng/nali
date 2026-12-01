@@ -5,9 +5,9 @@ import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/lyrics_service.dart';
 
 /// Full-bleed TikTok-style player (matches reference video):
-/// - Cover fills the whole screen (no 3D carousel cards)
+/// - Cover fills the whole screen
 /// - Clock-tick progress arc over the art
-/// - Large centered karaoke lyrics
+/// - Large centered karaoke lyrics matching exact visual hierarchy
 /// - Vertical controls on the RIGHT
 /// - Title / artist bottom-left
 class TikTokStylePlayer extends StatefulWidget {
@@ -123,7 +123,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-bleed cover
+        // Full-bleed cover background
         if (cover.isNotEmpty)
           Image.network(
             cover,
@@ -133,27 +133,29 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
           )
         else
           Container(color: const Color(0xFF0C0C0E)),
-        // Soft vignette so lyrics stay readable
+
+        // Soft dark vignette overlay so text & clock stay perfectly readable
         const DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Color(0x33000000),
-                Color(0x22000000),
-                Color(0x99000000),
-                Color(0xE6000000),
+                Color(0x40000000),
+                Color(0x30000000),
+                Color(0x88000000),
+                Color(0xD9000000),
               ],
-              stops: [0.0, 0.35, 0.7, 1.0],
+              stops: [0.0, 0.3, 0.65, 1.0],
             ),
           ),
         ),
-        // Content
+
+        // Main UI Content SafeArea
         SafeArea(
           child: Stack(
             children: [
-              // Top bar
+              // Top Bar (Close button, NALI brand, Menu)
               Positioned(
                 top: 0,
                 left: 0,
@@ -175,32 +177,34 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                       Text(
                         'NALI',
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.45),
+                          color: Colors.white.withOpacity(0.5),
                           fontSize: 11,
-                          letterSpacing: 2.4,
+                          letterSpacing: 2.6,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const Spacer(),
                       IconButton(
                         onPressed: widget.onOpenMenu,
-                        icon: const Icon(Icons.more_horiz_rounded,
-                            color: Colors.white),
+                        icon: const Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
 
-              // Clock ring (centered, upper half like the reference)
+              // Clock ring (centered precisely behind/around the lyrics zone)
               Positioned(
-                top: MediaQuery.of(context).size.height * 0.14,
+                top: MediaQuery.of(context).size.height * 0.12,
                 left: 0,
                 right: 0,
                 child: Center(
                   child: SizedBox(
-                    width: 280,
-                    height: 280,
+                    width: 300,
+                    height: 300,
                     child: CustomPaint(
                       painter: _ClockArcPainter(
                         progress: progress,
@@ -211,11 +215,11 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                 ),
               ),
 
-              // Centered karaoke lyrics
+              // Centered karaoke lyrics overlay
               Positioned(
-                left: 28,
-                right: 72,
-                top: MediaQuery.of(context).size.height * 0.22,
+                left: 32,
+                right: 76,
+                top: MediaQuery.of(context).size.height * 0.20,
                 bottom: 120,
                 child: _CenteredKaraoke(
                   lrcText: _lyrics,
@@ -224,10 +228,10 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                 ),
               ),
 
-              // Vertical controls on the RIGHT (video style)
+              // Vertical controls on the RIGHT (TikTok / Resso style)
               Positioned(
                 right: 12,
-                bottom: 100,
+                bottom: 110,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -288,7 +292,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                 ),
               ),
 
-              // Bottom-left title / artist
+              // Bottom-left title and artist info
               Positioned(
                 left: 20,
                 right: 80,
@@ -307,7 +311,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                         letterSpacing: -0.2,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
                       artist,
                       maxLines: 1,
@@ -322,7 +326,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                 ),
               ),
 
-              // Swipe zone (left/center only — does not cover right controls)
+              // Gesture swipe zone (left/center — leaves right controls free)
               Positioned(
                 left: 0,
                 top: 56,
@@ -369,7 +373,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
   }
 }
 
-/// Clock-tick arc like the reference (ticks around a circle, filled by progress).
+/// Clock-tick arc matching the reference aesthetic.
 class _ClockArcPainter extends CustomPainter {
   final double progress;
   final Color accent;
@@ -385,7 +389,7 @@ class _ClockArcPainter extends CustomPainter {
       final a = (i / ticks) * math.pi * 2 - math.pi / 2;
       final major = i % 5 == 0;
       final filled = (i / ticks) <= progress;
-      final len = major ? 11.0 : 5.5;
+      final len = major ? 12.0 : 6.0;
       final p0 = Offset(
         c.dx + math.cos(a) * (r - len),
         c.dy + math.sin(a) * (r - len),
@@ -398,15 +402,15 @@ class _ClockArcPainter extends CustomPainter {
         p0,
         p1,
         Paint()
-          ..strokeWidth = major ? 2.1 : 1.15
+          ..strokeWidth = major ? 2.2 : 1.2
           ..strokeCap = StrokeCap.round
           ..color = filled
-              ? Colors.white.withOpacity(0.95)
-              : Colors.white.withOpacity(0.28),
+              : Colors.white.withOpacity(0.95)
+              : Colors.white.withOpacity(0.26),
       );
     }
     if (progress > 0.001) {
-      final rect = Rect.fromCircle(center: c, radius: r + 3);
+      final rect = Rect.fromCircle(center: c, radius: r + 3.5);
       canvas.drawArc(
         rect,
         -math.pi / 2,
@@ -414,9 +418,9 @@ class _ClockArcPainter extends CustomPainter {
         false,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4
+          ..strokeWidth = 2.5
           ..strokeCap = StrokeCap.round
-          ..color = accent.withOpacity(0.9),
+          ..color = accent.withOpacity(0.95),
       );
     }
   }
@@ -426,7 +430,7 @@ class _ClockArcPainter extends CustomPainter {
       old.progress != progress || old.accent != accent;
 }
 
-/// Centered karaoke: previous lines dim above, active line large + white.
+/// Centered karaoke display matching vertical rhythm & dimming of reference video.
 class _CenteredKaraoke extends StatelessWidget {
   final String? lrcText;
   final Duration position;
@@ -456,7 +460,6 @@ class _CenteredKaraoke extends StatelessWidget {
       ));
     }
     if (lines.isEmpty) {
-      // Plain text fallback ~2.2s per phrase
       final parts = raw
           .split(RegExp(r'[\n.]+'))
           .map((e) => e.trim())
@@ -499,7 +502,7 @@ class _CenteredKaraoke extends StatelessWidget {
     if (lines.isEmpty) return const SizedBox.shrink();
     final active = _active(lines);
 
-    // Show a window of lines around active
+    // Window of lines around active line
     final start = (active - 2).clamp(0, lines.length);
     final end = (active + 3).clamp(0, lines.length);
 
