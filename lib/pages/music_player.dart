@@ -6,6 +6,7 @@ import 'package:nali/services/nali_links.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/liquid_sheet.dart';
 import 'package:nali/widgets/karaoke_lyrics.dart';
+import 'package:nali/widgets/tiktok_style_player.dart';
 import 'package:nali/widgets/dual_lyrics.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/lyrics_service.dart';
@@ -81,6 +82,7 @@ class MusicPlayer extends StatefulWidget {
 }
 
 class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin {
+  bool _useTikTokLayout = true;
   bool _lyricsMode = false;
   bool _liked = false;
   bool _shuffleOn = false;
@@ -1405,7 +1407,18 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                         ),
                       ),
                     ),
-                    SafeArea(
+                    if (_useTikTokLayout)
+                      SafeArea(
+                        child: TikTokStylePlayer(
+                          liked: _liked,
+                          onClose: () => Navigator.maybePop(context),
+                          onOpenMenu: _showMoreMenu,
+                          onToggleLike: _toggleLike,
+                          accent: const Color(0xfffc3c44),
+                        ),
+                      )
+                    else
+                                        SafeArea(
                       child: Column(
                         children: [
                           // Top bar
