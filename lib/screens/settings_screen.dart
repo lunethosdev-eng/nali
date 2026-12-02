@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:nali/services/settings_service.dart';
+import 'package:nali/services/canvas_service.dart';
 import 'package:nali/services/dj_service.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/native_preferences_bridge.dart';
@@ -45,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SettingsService.instance.profilePublic = profile['is_public'] != false;
       });
     });
+    CanvasService.instance.load();
     NativePreferencesBridge.instance.loadCanvasSettings().then((values) {
       if (!mounted) return;
       setState(() {
@@ -589,7 +591,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     title: Text(t('Perfil de rendimiento', 'Performance profile'), style: const TextStyle(color: Colors.white)),
                     subtitle: Text(
-                      t('Bajo reduce blur y efectos; Alto permite más efectos y caché.', 'Low reduces blur and effects; High allows more effects and cache.'),
+                      t('Muy bajo / Bajo limitan blur; Equilibrado es el default; Alto / Ultra maximizan efectos, Canvas y caché.', 'Ultra-low / Low limit blur; Balanced is default; High / Ultra maximize effects, Canvas and cache.'),
                       style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
                     ),
                     trailing: DropdownButton<String>(
@@ -598,9 +600,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: const TextStyle(color: Colors.white),
                       underline: const SizedBox.shrink(),
                       items: [
+                        DropdownMenuItem(value: 'ultra_low', child: Text(t('Muy bajo', 'Ultra low'))),
                         DropdownMenuItem(value: 'low', child: Text(t('Bajo', 'Low'))),
                         DropdownMenuItem(value: 'balanced', child: Text(t('Equilibrado', 'Balanced'))),
                         DropdownMenuItem(value: 'high', child: Text(t('Alto', 'High'))),
+                        DropdownMenuItem(value: 'ultra', child: Text(t('Ultra', 'Ultra'))),
                       ],
                       onChanged: (value) { if (value != null) s.setPerformanceProfile(value); },
                     ),
@@ -970,7 +974,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           case 'animatedCovers': _animatedCovers = enabled; break;
         }
       });
-      try { await NativePreferencesBridge.instance.setCanvasSetting(key, enabled); }
+      try {
+        await NativePreferencesBridge.instance.setCanvasSetting(key, enabled);
+        await CanvasService.instance.set(key, enabled);
+      }
       catch (error) {
         if (mounted) setState(() {
           switch (key) {
