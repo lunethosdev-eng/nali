@@ -8,6 +8,7 @@ import 'package:nali/services/music_discovery_service.dart';
 import 'package:nali/services/custom_provider_service.dart';
 import 'package:nali/services/spotify_service.dart';
 import 'package:nali/services/internet_archive_catalog_service.dart';
+import 'package:nali/services/extra_catalog_service.dart';
 
 /// Unified search for Nali (Phase 4).
 ///
@@ -227,6 +228,24 @@ class UnifiedSearchService {
       if (token != _searchToken) return;
       if (ProviderService.instance.shouldQueryInternetArchive && suggestions.length < limit) {
         try { suggestions.addAll(await InternetArchiveCatalogService.instance.search(q, limit: limit - suggestions.length)); } catch (_) {}
+      }
+      if (token != _searchToken) return;
+      if (ProviderService.instance.audiusEnabled && suggestions.length < limit) {
+        try { suggestions.addAll(await ExtraCatalogService.instance.searchAudius(q, limit: limit - suggestions.length)); } catch (_) {}
+      }
+      if (token != _searchToken) return;
+      if (ProviderService.instance.jamendoEnabled && suggestions.length < limit) {
+        try {
+          suggestions.addAll(await ExtraCatalogService.instance.searchJamendo(
+            q,
+            limit: limit - suggestions.length,
+            clientId: ProviderService.instance.jamendoClientId,
+          ));
+        } catch (_) {}
+      }
+      if (token != _searchToken) return;
+      if (ProviderService.instance.bandcampEnabled && suggestions.length < limit) {
+        try { suggestions.addAll(await ExtraCatalogService.instance.searchBandcamp(q, limit: limit - suggestions.length)); } catch (_) {}
       }
       if (token != _searchToken) return;
       onResults(suggestions.take(limit).toList());
