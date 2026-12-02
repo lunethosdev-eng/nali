@@ -109,7 +109,29 @@ class SupabaseService {
     );
   }
 
-  static Future<void> signOut() async {
+  /// OAuth: Google / Apple / Azure (Microsoft) / Discord.
+  /// Requires providers enabled in Supabase Auth dashboard + redirect URL.
+  static Future<bool> signInWithOAuthProvider(String provider) async {
+    final map = <String, OAuthProvider>{
+      'google': OAuthProvider.google,
+      'apple': OAuthProvider.apple,
+      'microsoft': OAuthProvider.azure,
+      'azure': OAuthProvider.azure,
+      'discord': OAuthProvider.discord,
+    };
+    final p = map[provider.toLowerCase()];
+    if (p == null) {
+      throw Exception('Unsupported OAuth provider: $provider');
+    }
+    // Mobile deep link must match AndroidManifest / iOS URL scheme when configured.
+    const redirect = 'io.supabase.pokke://login-callback/';
+    return await kokoro.auth.signInWithOAuth(
+      p,
+      redirectTo: redirect,
+    );
+  }
+
+    static Future<void> signOut() async {
     await kokoro.auth.signOut();
   }
 
