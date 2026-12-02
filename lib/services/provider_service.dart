@@ -23,6 +23,10 @@ class ProviderService extends ChangeNotifier {
   static const _kAppleEnabled = 'provider_apple_music_enabled';
   static const _kDeezerEnabled = 'provider_deezer_enabled';
   static const _kInternetArchiveEnabled = 'provider_internet_archive_enabled';
+  static const _kAudiusEnabled = 'provider_audius_enabled';
+  static const _kJamendoEnabled = 'provider_jamendo_enabled';
+  static const _kBandcampEnabled = 'provider_bandcamp_enabled';
+  static const _kJamendoClientId = 'provider_jamendo_client_id';
 
   // ── State ─────────────────────────────────────────────────────────
   /// Supabase is always considered enabled. Primary music source of Nali.
@@ -40,6 +44,10 @@ class ProviderService extends ChangeNotifier {
   bool appleMusicEnabled = false;
   bool deezerEnabled = false;
   bool internetArchiveEnabled = false;
+  bool audiusEnabled = false;
+  bool jamendoEnabled = false;
+  bool bandcampEnabled = false;
+  String jamendoClientId = '';
 
   bool get isLoaded => _loaded;
   bool _loaded = false;
@@ -53,6 +61,10 @@ class ProviderService extends ChangeNotifier {
     appleMusicEnabled = prefs.getBool(_kAppleEnabled) ?? false;
     deezerEnabled = prefs.getBool(_kDeezerEnabled) ?? false;
     internetArchiveEnabled = prefs.getBool(_kInternetArchiveEnabled) ?? false;
+    audiusEnabled = prefs.getBool(_kAudiusEnabled) ?? false;
+    jamendoEnabled = prefs.getBool(_kJamendoEnabled) ?? false;
+    bandcampEnabled = prefs.getBool(_kBandcampEnabled) ?? false;
+    jamendoClientId = prefs.getString(_kJamendoClientId) ?? '';
     _loaded = true;
     notifyListeners();
   }
@@ -105,6 +117,38 @@ class ProviderService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setAudiusEnabled(bool value) async {
+    if (audiusEnabled == value) return;
+    audiusEnabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAudiusEnabled, value);
+    notifyListeners();
+  }
+
+  Future<void> setJamendoEnabled(bool value) async {
+    if (jamendoEnabled == value) return;
+    jamendoEnabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kJamendoEnabled, value);
+    notifyListeners();
+  }
+
+  Future<void> setBandcampEnabled(bool value) async {
+    if (bandcampEnabled == value) return;
+    bandcampEnabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kBandcampEnabled, value);
+    notifyListeners();
+  }
+
+  Future<void> setJamendoClientId(String value) async {
+    jamendoClientId = value.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kJamendoClientId, jamendoClientId);
+    notifyListeners();
+  }
+
+
   // ── Queries ───────────────────────────────────────────────────────
 
   /// Providers that are currently allowed to be queried.
@@ -117,6 +161,9 @@ class ProviderService extends ChangeNotifier {
     if (appleMusicEnabled) list.add('apple_music');
     if (deezerEnabled) list.add('deezer');
     if (internetArchiveEnabled) list.add('internet_archive');
+    if (audiusEnabled) list.add('audius');
+    if (jamendoEnabled) list.add('jamendo');
+    if (bandcampEnabled) list.add('bandcamp');
     return list;
   }
 
@@ -143,6 +190,12 @@ class ProviderService extends ChangeNotifier {
       case 'internet_archive':
       case 'archive':
         return internetArchiveEnabled;
+      case 'audius':
+        return audiusEnabled;
+      case 'jamendo':
+        return jamendoEnabled;
+      case 'bandcamp':
+        return bandcampEnabled;
       default:
         return false;
     }
@@ -204,6 +257,24 @@ class ProviderService extends ChangeNotifier {
                 ? 'Active · openly licensed audio'
                 : 'Activo · audio con licencia abierta')
             : (en ? 'Disabled' : 'Desactivado');
+      case 'audius':
+        return audiusEnabled
+            ? (en ? 'Active · full open streams' : 'Activo · streams abiertos completos')
+            : (en ? 'Disabled' : 'Desactivado');
+      case 'jamendo':
+        return jamendoEnabled
+            ? (en
+                ? (jamendoClientId.isEmpty
+                    ? 'Enabled · set Client ID'
+                    : 'Active · Creative Commons')
+                : (jamendoClientId.isEmpty
+                    ? 'Activado · configura Client ID'
+                    : 'Activo · Creative Commons'))
+            : (en ? 'Disabled' : 'Desactivado');
+      case 'bandcamp':
+        return bandcampEnabled
+            ? (en ? 'Active · paste track URLs' : 'Activo · pega URLs de tracks')
+            : (en ? 'Disabled' : 'Desactivado');
       default:
         return '';
     }
@@ -216,5 +287,8 @@ class ProviderService extends ChangeNotifier {
   bool get shouldQueryAppleMusic => appleMusicEnabled;
   bool get shouldQueryDeezer => deezerEnabled;
   bool get shouldQueryInternetArchive => internetArchiveEnabled;
+  bool get shouldQueryAudius => audiusEnabled;
+  bool get shouldQueryJamendo => jamendoEnabled;
+  bool get shouldQueryBandcamp => bandcampEnabled;
   bool get shouldQuerySupabase => true;
 }
