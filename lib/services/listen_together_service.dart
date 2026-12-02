@@ -19,6 +19,8 @@ class ListenTogetherService extends ChangeNotifier {
   RealtimeChannel? _channel;
   Timer? _broadcast;
   bool _applyingRemote = false;
+  final List<Map<String, dynamic>> chat = [];
+  void Function(Map<String, dynamic>)? onChatMessage;
 
   String _code() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -87,6 +89,17 @@ class ListenTogetherService extends ChangeNotifier {
         callback: (payload) {
           if (isHost) return;
           _onRemoteSync(Map<String, dynamic>.from(payload));
+        },
+      );
+      ch.onBroadcast(
+        event: 'chat',
+        callback: (payload) {
+          final data = payload['payload'] is Map
+              ? Map<String, dynamic>.from(payload['payload'] as Map)
+              : Map<String, dynamic>.from(payload);
+          chat.add(data);
+          onChatMessage?.call(data);
+          notifyListeners();
         },
       );
       ch.subscribe();
@@ -181,6 +194,23 @@ class ListenTogetherService extends ChangeNotifier {
     }
   }
 
+  Future<void> sendChat(String text, {String? name}) async {
+    final msg = {
+      'text': text.trim(),
+      'name': name ?? (isHost ? 'Host' : 'Guest'),
+      'ts': DateTime.now().millisecondsSinceEpoch,
+      'me_token': isHost ? 'host' : 'guest',
+    };
+    if (msg['text'].toString().isEmpty) return;
+    chat.add({...msg, 'me': true});
+    notifyListeners();
+    try {
+      await _channel?.sendBroadcastMessage(event: 'chat', payload: msg);
+    } catch (e) {
+      debugPrint('listen chat: $e');
+    }
+  }
+
   Future<void> leave() async {
     _broadcast?.cancel();
     _broadcast = null;
@@ -192,6 +222,7 @@ class ListenTogetherService extends ChangeNotifier {
     isHost = false;
     roomCode = null;
     peers.clear();
+    chat.clear();
     lastError = null;
     notifyListeners();
   }
