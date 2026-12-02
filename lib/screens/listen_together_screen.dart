@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:nali/services/listen_together_service.dart';
+import 'package:nali/services/voice_peer_service.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -371,17 +372,15 @@ class _ListenTogetherScreenState extends State<ListenTogetherScreen> {
                                 value: _micOn,
                                 activeColor: const Color(0xfffc3c44),
                                 onChanged: (v) async {
+                                  final voice = VoicePeerService.instance;
                                   if (v) {
-                                    final status = await Permission.microphone.request();
-                                    if (!status.isGranted) {
+                                    await voice.start(
+                                      asHost: ListenTogetherService.instance.isHost,
+                                    );
+                                    if (voice.lastError != null) {
                                       if (context.mounted) {
                                         ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                            content: Text(t(
-                                              'Permiso de micrófono denegado. Actívalo en Ajustes del sistema.',
-                                              'Microphone permission denied. Enable it in system Settings.',
-                                            )),
-                                          ),
+                                          SnackBar(content: Text(voice.lastError!)),
                                         );
                                       }
                                       setState(() => _micOn = false);
@@ -392,13 +391,14 @@ class _ListenTogetherScreenState extends State<ListenTogetherScreen> {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
                                           content: Text(t(
-                                            'Micrófono listo. La voz peer-to-peer (WebRTC) se conectará cuando el host/invitado también active el mic.',
-                                            'Mic ready. Peer-to-peer voice (WebRTC) connects when host/guest also enable mic.',
+                                            'Voz WebRTC activa. El otro dispositivo debe activar el mic en la misma sala.',
+                                            'WebRTC voice on. The other device must enable mic in the same room.',
                                           )),
                                         ),
                                       );
                                     }
                                   } else {
+                                    await voice.stop();
                                     setState(() => _micOn = false);
                                   }
                                 },
