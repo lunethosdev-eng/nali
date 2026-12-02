@@ -1325,10 +1325,8 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
         final artist = song?['artist'] ?? 'Unknown';
         final cover = song?['cover_url'] ?? song?['animated_cover_url'];
         final pos = pc.position;
-        final dur =
-            pc.duration.inMilliseconds > 0 ? pc.duration : const Duration(seconds: 1);
-        final progress =
-            (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+        final dur = pc.duration.inMilliseconds > 0 ? pc.duration : const Duration(seconds: 1);
+        final progress = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
         _repeatMode = pc.repeatMode;
         _shuffleOn = pc.shuffleMode;
 
@@ -1542,12 +1540,13 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                     body: Stack(
                       fit: StackFit.expand,
                       children: [
-                        if (cover != null)
-                          Image.network(
-                            cover.toString(),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox(),
-                          ),
+                        // Soft cover blur background
+                    if (cover != null)
+                      Image.network(
+                        cover.toString(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox(),
+                      ),
                         Container(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
