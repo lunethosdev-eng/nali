@@ -405,7 +405,7 @@ class _ClockArcPainter extends CustomPainter {
           ..strokeWidth = major ? 2.2 : 1.2
           ..strokeCap = StrokeCap.round
           ..color = filled
-              : Colors.white.withOpacity(0.95)
+              ? Colors.white.withOpacity(0.95)
               : Colors.white.withOpacity(0.26),
       );
     }
