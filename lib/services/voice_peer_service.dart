@@ -80,9 +80,7 @@ class VoicePeerService extends ChangeNotifier {
       };
 
       _pc!.onConnectionState = (s) {
-        connected = s ==
-                RTCPeerConnectionState.RTCPeerConnectionStateConnected ||
-            s == RTCPeerConnectionState.RTCPeerConnectionStateCompleted;
+        connected = s == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
         notifyListeners();
       };
 
