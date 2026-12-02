@@ -220,6 +220,35 @@ class SettingsProvidersSection extends StatelessWidget {
               },
             ),
 
+            const SizedBox(height: 24),
+            _sectionTitle(t('Proveedores de letras', 'Lyrics providers')),
+            const SizedBox(height: 10),
+            _infoBox(
+              t(
+                'Nali prueba en orden: LRCLIB → Better Lyrics → Lyrics.ovh → catálogo libre (QQ/Unison/KuGou/SimpMusic vía servidor) → tus APIs personalizadas. '
+                'Agrega un proveedor de tipo «letras» en Proveedores personalizados para poner el tuyo primero.',
+                'Nali tries in order: LRCLIB → Better Lyrics → Lyrics.ovh → free catalog (QQ/Unison/KuGou/SimpMusic via server) → your custom APIs. '
+                'Add a «lyrics» type provider under Custom providers to prioritize yours.',
+              ),
+            ),
+            const SizedBox(height: 10),
+            _lyricsSourceChip('LRCLIB', 'Synced + plain · gratis'),
+            _lyricsSourceChip('Better Lyrics', 'TTML / syllable'),
+            _lyricsSourceChip('Lyrics.ovh', 'Plain text'),
+            _lyricsSourceChip('Genius / KuGou / QQ', 'Vía Edge Function'),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const CustomProvidersScreen()),
+              ),
+              icon: const Icon(Icons.playlist_add_rounded),
+              label: Text(t('Agregar proveedor de letras', 'Add lyrics provider')),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(46),
+              ),
+            ),
+
             const SizedBox(height: 22),
             _infoBox(
               t(
