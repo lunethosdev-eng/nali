@@ -1041,20 +1041,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   pageBuilder: (_, __, ___) =>
                       SettingsScreen(category: item.$1),
                   transitionsBuilder: (context, anim, secondary, child) {
+                    // iOS 27 spring: mass~1, stiffness~380, damping~28
                     final curved = CurvedAnimation(
                       parent: anim,
-                      curve: Curves.easeOutCubic,
-                      reverseCurve: Curves.easeInCubic,
+                      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
+                      reverseCurve: const Cubic(0.32, 0.72, 0.0, 1.0),
                     );
                     return FadeTransition(
                       opacity: curved,
                       child: SlideTransition(
                         position: Tween<Offset>(
-                          begin: const Offset(0.06, 0.04),
+                          begin: const Offset(0.08, 0.0),
                           end: Offset.zero,
                         ).animate(curved),
                         child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.96, end: 1)
+                          scale: Tween<double>(begin: 0.94, end: 1.0)
                               .animate(curved),
                           child: child,
                         ),
