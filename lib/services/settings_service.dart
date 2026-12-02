@@ -21,20 +21,33 @@ class SettingsService extends ChangeNotifier {
   bool pictureInPictureEnabled = false;
 
   double get effectiveGlassBlur {
-    if (performanceProfile == 'low') return 0;
+    if (performanceProfile == 'ultra_low' || performanceProfile == 'low') return 0;
     if (performanceProfile == 'balanced') return glassBlur.clamp(0, 18).toDouble();
+    if (performanceProfile == 'ultra') return glassBlur.clamp(0, 48).toDouble();
     return glassBlur.clamp(0, 48).toDouble();
   }
 
-  bool get effectiveReduceAnimations => reduceAnimations || performanceProfile == 'low';
-  bool get allowExpensiveEffects => performanceProfile == 'high';
+  bool get effectiveReduceAnimations => reduceAnimations || performanceProfile == 'low' || performanceProfile == 'ultra_low';
+  bool get allowExpensiveEffects => performanceProfile == 'high' || performanceProfile == 'ultra';
 
   void _applyPerformanceBudget() {
     final cache = PaintingBinding.instance.imageCache;
-    cache.maximumSize = performanceProfile == 'low' ? 48 : (performanceProfile == 'balanced' ? 120 : 240);
-    cache.maximumSizeBytes = performanceProfile == 'low'
-        ? 32 * 1024 * 1024
-        : (performanceProfile == 'balanced' ? 72 * 1024 * 1024 : 144 * 1024 * 1024);
+    cache.maximumSize = switch (performanceProfile) {
+      'ultra_low' => 32,
+      'low' => 48,
+      'balanced' => 120,
+      'high' => 240,
+      'ultra' => 400,
+      _ => 120,
+    };
+    cache.maximumSizeBytes = switch (performanceProfile) {
+      'ultra_low' => 24 * 1024 * 1024,
+      'low' => 32 * 1024 * 1024,
+      'balanced' => 72 * 1024 * 1024,
+      'high' => 144 * 1024 * 1024,
+      'ultra' => 256 * 1024 * 1024,
+      _ => 72 * 1024 * 1024,
+    };
   }
 
   Future<void> setPerformanceProfile(String value) async {
@@ -172,7 +185,7 @@ class SettingsService extends ChangeNotifier {
     glassBlur = p.getDouble('lg_blur') ?? 24;
     reduceAnimations = p.getBool('reduce_anim') ?? false;
     performanceProfile = p.getString('performance_profile') ?? 'balanced';
-    if (!const {'low', 'balanced', 'high'}.contains(performanceProfile)) performanceProfile = 'balanced';
+    if (!const {'ultra_low', 'low', 'balanced', 'high', 'ultra'}.contains(performanceProfile)) performanceProfile = 'balanced';
     textScale = (p.getDouble('accessibility_text_scale') ?? 1.0).clamp(0.85, 1.35).toDouble();
     pictureInPictureEnabled = p.getBool('picture_in_picture_enabled') ?? false;
     _applyPerformanceBudget();
