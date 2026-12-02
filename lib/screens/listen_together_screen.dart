@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:nali/services/listen_together_service.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/settings_service.dart';
@@ -32,10 +33,26 @@ class _ListenTogetherScreenState extends State<ListenTogetherScreen> {
   void _sendChat() {
     final text = _chatCtrl.text.trim();
     if (text.isEmpty) return;
+    final svc = ListenTogetherService.instance;
+    svc.sendChat(text);
     setState(() {
       _chat.add(_ChatLine(me: true, text: text, at: DateTime.now()));
       _chatCtrl.clear();
     });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final svc = ListenTogetherService.instance;
+    svc.onChatMessage = (data) {
+      if (!mounted) return;
+      final text = (data['text'] ?? '').toString();
+      if (text.isEmpty) return;
+      setState(() {
+        _chat.add(_ChatLine(me: false, text: text, at: DateTime.now()));
+      });
+    };
   }
 
   @override
@@ -353,17 +370,36 @@ class _ListenTogetherScreenState extends State<ListenTogetherScreen> {
                                 ),
                                 value: _micOn,
                                 activeColor: const Color(0xfffc3c44),
-                                onChanged: (v) {
-                                  setState(() => _micOn = v);
+                                onChanged: (v) async {
                                   if (v) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(t(
-                                          'Voz en vivo: el permiso se solicitará al conectar WebRTC en la siguiente fase.',
-                                          'Live voice: permission will be requested when WebRTC is wired next.',
-                                        )),
-                                      ),
-                                    );
+                                    final status = await Permission.microphone.request();
+                                    if (!status.isGranted) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(t(
+                                              'Permiso de micrófono denegado. Actívalo en Ajustes del sistema.',
+                                              'Microphone permission denied. Enable it in system Settings.',
+                                            )),
+                                          ),
+                                        );
+                                      }
+                                      setState(() => _micOn = false);
+                                      return;
+                                    }
+                                    setState(() => _micOn = true);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(t(
+                                            'Micrófono listo. La voz peer-to-peer (WebRTC) se conectará cuando el host/invitado también active el mic.',
+                                            'Mic ready. Peer-to-peer voice (WebRTC) connects when host/guest also enable mic.',
+                                          )),
+                                        ),
+                                      );
+                                    }
+                                  } else {
+                                    setState(() => _micOn = false);
                                   }
                                 },
                               ),
