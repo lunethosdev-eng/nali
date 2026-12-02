@@ -86,6 +86,8 @@ class SettingsService extends ChangeNotifier {
   // Privacy / playback
   bool historyLocal = true;
   bool profilePublic = true;
+  /// Appear in Wrapped “shared taste” matches for other users.
+  bool wrappedShareAffinity = true;
   bool downloadsWifiOnly = true;
   bool crossfade = true;
   double crossfadeSeconds = 4;
@@ -206,6 +208,7 @@ class SettingsService extends ChangeNotifier {
     profileFrame = p.getString('profile_frame') ?? 'none';
     historyLocal = p.getBool('history_local') ?? true;
     profilePublic = p.getBool('profile_public') ?? true;
+    wrappedShareAffinity = p.getBool('wrapped_share_affinity') ?? true;
     downloadsWifiOnly = p.getBool('dl_wifi') ?? true;
     crossfade = p.getBool('crossfade') ?? true;
     crossfadeSeconds = p.getDouble('crossfade_sec') ?? 4;
@@ -328,6 +331,9 @@ class SettingsService extends ChangeNotifier {
         break;
       case 'priv_profile_public':
         profilePublic = v;
+        break;
+      case 'wrapped_share_affinity':
+        wrappedShareAffinity = v;
         break;
       case 'priv_download_wifi':
         downloadsWifiOnly = v;
@@ -488,6 +494,7 @@ class SettingsService extends ChangeNotifier {
     await p.setString('profile_frame', profileFrame);
     await p.setBool('history_local', historyLocal);
     await p.setBool('profile_public', profilePublic);
+    await p.setBool('wrapped_share_affinity', wrappedShareAffinity);
     await p.setBool('dl_wifi', downloadsWifiOnly);
     await p.setBool('crossfade', crossfade);
     await p.setDouble('crossfade_sec', crossfadeSeconds);
