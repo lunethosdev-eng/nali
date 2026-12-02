@@ -1,15 +1,11 @@
-import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:nali/services/settings_service.dart';
 
-/// Apple-style Liquid Glass.
-///
-/// Chromatic dispersion lives **only on the inner perimeter** of the glass
-/// (not the outer outline, not the content area). The fringe reacts to
-/// pointer position and a slow continuous phase so it feels like light
-/// bending through the rim when bright content shows behind the blur.
-class LiquidGlass extends StatefulWidget {
+/// Liquid Glass (versión original limpia).
+/// Sin cromático externo: blur + tint + specular opcional.
+/// El borde solo se pinta si [borderWidth] > 0 (por defecto 0).
+class LiquidGlass extends StatelessWidget {
   final Widget child;
   final double blur;
   final double opacity;
@@ -36,47 +32,19 @@ class LiquidGlass extends StatefulWidget {
   });
 
   @override
-  State<LiquidGlass> createState() => _LiquidGlassState();
-}
-
-class _LiquidGlassState extends State<LiquidGlass>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _phase;
-  Offset _local = Offset.zero;
-  Size _size = Size.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _phase = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2800),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _phase.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final s = SettingsService.instance;
     final enabled =
         s.liquidGlassEnabled && s.flag('ui_liquid_glass', def: true);
-    final targetRadius = widget.borderRadius ?? BorderRadius.circular(20);
-
+    final targetRadius = borderRadius ?? BorderRadius.circular(20);
     return TweenAnimationBuilder<BorderRadius?>(
       tween: BorderRadiusTween(end: targetRadius),
       duration: s.effectiveReduceAnimations
           ? Duration.zero
-          : const Duration(milliseconds: 420),
-      curve: const Cubic(0.22, 1.0, 0.36, 1.0),
-      builder: (context, radius, _) {
-        final r = radius ?? targetRadius;
-        return _buildGlass(context, s, enabled, r);
-      },
+          : const Duration(milliseconds: 460),
+      curve: Curves.easeInOutCubic,
+      builder: (context, radius, _) =>
+          _buildGlass(context, s, enabled, radius ?? targetRadius),
     );
   }
 
@@ -86,7 +54,7 @@ class _LiquidGlassState extends State<LiquidGlass>
     bool enabled,
     BorderRadius radius,
   ) {
-    final tint = widget.tintColor ?? Colors.white;
+    final tint = tintColor ?? Colors.white;
     final effectiveBlur = enabled
         ? (s.flag('ui_blur_heavy', def: false)
                 ? s.effectiveGlassBlur * 1.4
@@ -96,47 +64,54 @@ class _LiquidGlassState extends State<LiquidGlass>
         : 0.0;
     final effectiveOpacity = enabled
         ? s.glassOpacity.clamp(0.02, 0.5).toDouble()
-        : widget.opacity * 0.35;
+        : opacity * 0.35;
     final specularOn = enabled &&
         s.allowExpensiveEffects &&
-        widget.enableSpecular &&
+        enableSpecular &&
         s.flag('ui_specular', def: true);
-    final chromaticOn = enabled &&
-        s.allowExpensiveEffects &&
-        s.flag('ui_chromatic_rim', def: true);
 
     if (!enabled) {
       return Container(
-        margin: widget.margin,
-        padding: widget.padding,
+        margin: margin,
+        padding: padding,
         decoration: BoxDecoration(
           borderRadius: radius,
           color: const Color(0xFF1A1A1E).withOpacity(0.92),
-          // no outline when liquid glass is off either
         ),
-        child: widget.child,
+        child: child,
       );
     }
 
-    // No outline/border — pure glass fill. Chromatic lives only in the
-    // inner rim painter below (and only reacts when the pointer moves).
-    final glassBody = Container(
-      padding: widget.padding,
+    final glassSurface = Container(
+      padding: padding,
       decoration: BoxDecoration(
         borderRadius: radius,
         color: tint.withOpacity(effectiveOpacity),
-        // Flat translucent fill — no decorative border, no rainbow wash.
-        // Glow only appears from BackdropFilter of real content behind.
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tint.withOpacity(effectiveOpacity * 1.4),
+            tint.withOpacity(effectiveOpacity * 0.6),
+            tint.withOpacity(effectiveOpacity * 0.9),
+          ],
+          stops: const [0.0, 0.5, 1.0],
+        ),
+        border: borderWidth > 0
+            ? Border.all(
+                color: Colors.white.withOpacity(0.18),
+                width: borderWidth,
+              )
+            : null,
       ),
       child: Stack(
-        fit: StackFit.passthrough,
         children: [
           if (specularOn)
             Positioned(
               top: 0,
               left: 0,
               right: 0,
-              height: 1.2,
+              height: 1.5,
               child: IgnorePointer(
                 child: Container(
                   decoration: BoxDecoration(
@@ -147,194 +122,48 @@ class _LiquidGlassState extends State<LiquidGlass>
                     gradient: LinearGradient(
                       colors: [
                         Colors.white.withOpacity(0.0),
-                        Colors.white.withOpacity(0.14),
+                        Colors.white.withOpacity(0.35),
                         Colors.white.withOpacity(0.0),
                       ],
-                      stops: const [0.12, 0.5, 0.88],
+                      stops: const [0.1, 0.5, 0.9],
                     ),
                   ),
                 ),
               ),
             ),
-          if (specularOn)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    gradient: RadialGradient(
-                      center: const Alignment(-0.55, -0.7),
-                      radius: 1.15,
-                      colors: [
-                        Colors.white.withOpacity(0.05),
-                        Colors.white.withOpacity(0.0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          widget.child,
-          // Chromatic fringe ON TOP of children but only the inner rim
-          // (BlendMode.plus + thin stroke) so center stays readable.
-          if (chromaticOn)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _phase,
-                  builder: (_, __) {
-                    final nx = _size.width <= 0
-                        ? 0.5
-                        : (_local.dx / _size.width).clamp(0.0, 1.0);
-                    final ny = _size.height <= 0
-                        ? 0.5
-                        : (_local.dy / _size.height).clamp(0.0, 1.0);
-                    return CustomPaint(
-                      painter: _InnerChromaticRimPainter(
-                        radius: radius,
-                        phase: _phase.value,
-                        pointer: Offset(nx, ny),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
+          child,
         ],
       ),
     );
 
     return Container(
-      margin: widget.margin,
+      margin: margin,
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: widget.elevation > 0
+        boxShadow: elevation > 0
             ? [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.22),
-                  blurRadius: widget.elevation * 2,
-                  offset: Offset(0, widget.elevation / 2),
+                  color: Colors.black.withOpacity(0.25),
+                  blurRadius: elevation * 2,
+                  offset: Offset(0, elevation / 2),
                 ),
               ]
             : null,
       ),
-      child: Listener(
-        onPointerHover: (e) {
-          final box = context.findRenderObject() as RenderBox?;
-          if (box == null || !box.hasSize) return;
-          setState(() {
-            _local = e.localPosition;
-            _size = box.size;
-          });
-        },
-        onPointerMove: (e) {
-          final box = context.findRenderObject() as RenderBox?;
-          if (box == null || !box.hasSize) return;
-          setState(() {
-            _local = e.localPosition;
-            _size = box.size;
-          });
-        },
-        child: ClipRRect(
-          borderRadius: radius,
-          child: effectiveBlur <= 0
-              ? glassBody
-              : BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: effectiveBlur,
-                    sigmaY: effectiveBlur,
-                  ),
-                  child: glassBody,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: effectiveBlur <= 0
+            ? glassSurface
+            : BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: effectiveBlur,
+                  sigmaY: effectiveBlur,
                 ),
-        ),
+                child: glassSurface,
+              ),
       ),
     );
   }
-}
-
-/// Paints a thin prism fringe **inset** from the edge so only the inner
-/// perimeter shows cyan / magenta / yellow split — center content untouched.
-class _InnerChromaticRimPainter extends CustomPainter {
-  _InnerChromaticRimPainter({
-    required this.radius,
-    required this.phase,
-    required this.pointer,
-  });
-
-  final BorderRadius radius;
-  final double phase;
-  final Offset pointer; // 0..1 normalized
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width < 8 || size.height < 8) return;
-
-    final outer = radius.toRRect(Offset.zero & size);
-    // Strictly inside: ~1.6–2.4 px inset so fringe is on the inner edge only
-    final inset = 1.8;
-    final rim = outer.deflate(inset);
-
-    // Angle driven by slow phase + pointer (reactive refraction)
-    final angle = phase * math.pi * 2 +
-        (pointer.dx - 0.5) * 1.2 +
-        (pointer.dy - 0.5) * 0.8;
-
-    // Three micro-offset strokes = RGB channel split along the rim
-    void strokeRim(Color color, double dx, double dy, double width, double a) {
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = width
-        ..color = color.withOpacity(a)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.55)
-        ..blendMode = BlendMode.plus;
-      canvas.save();
-      canvas.translate(dx, dy);
-      canvas.drawRRect(rim, paint);
-      canvas.restore();
-    }
-
-    // Subtle: real-time phase + pointer, never a static bright outline.
-    // On pure black behind the blur, fringe stays very soft.
-    final strength = 0.22 + 0.12 * (0.5 + 0.5 * math.sin(phase * math.pi * 2));
-    final c = math.cos(angle);
-    final s = math.sin(angle);
-
-    // Cyan
-    strokeRim(const Color(0xFF40E8FF), c * 0.7, s * 0.4, 1.1, strength);
-    // Magenta
-    strokeRim(
-        const Color(0xFFFF4D9A), -c * 0.7, -s * 0.4, 1.0, strength);
-    // Soft yellow / warm
-    strokeRim(
-        const Color(0xFFFFE066), s * 0.5, -c * 0.35, 0.9, strength * 0.55);
-
-    // Neutral inner specular (white) for glass edge catch
-    final gloss = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..shader = SweepGradient(
-        center: Alignment(
-          (pointer.dx - 0.5) * 1.4,
-          (pointer.dy - 0.5) * 1.4,
-        ),
-        colors: [
-          Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.12),
-          Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.06),
-          Colors.white.withOpacity(0.0),
-        ],
-        stops: const [0.0, 0.18, 0.42, 0.7, 1.0],
-        transform: GradientRotation(angle * 0.5),
-      ).createShader(Offset.zero & size);
-    canvas.drawRRect(rim, gloss);
-  }
-
-  @override
-  bool shouldRepaint(covariant _InnerChromaticRimPainter old) =>
-      old.phase != phase ||
-      old.pointer != pointer ||
-      old.radius != radius;
 }
 
 class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -364,7 +193,7 @@ class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
         bottomLeft: Radius.circular(24),
         bottomRight: Radius.circular(24),
       ),
-      borderWidth: 0.0,
+      borderWidth: 0,
       child: SafeArea(
         bottom: false,
         child: Column(
