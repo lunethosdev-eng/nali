@@ -362,18 +362,41 @@ class _OnboardingFlowState extends State<OnboardingFlow>
   }
 
   Widget _oauthChip(String label, IconData icon) {
+    final key = label.toLowerCase();
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () {
+      onTap: () async {
         HapticFeedback.lightImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(t(
-              '$label: conecta el proveedor OAuth en Supabase para activarlo.',
-              '$label: wire the OAuth provider in Supabase to enable it.',
-            )),
-          ),
-        );
+        setState(() { _loading = true; _error = null; });
+        try {
+          final ok = await SupabaseService.signInWithOAuthProvider(key);
+          if (!ok) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(t(
+                    'No se pudo abrir $label. Revisa que el proveedor esté activo en Supabase Auth.',
+                    'Could not open $label. Check the provider is enabled in Supabase Auth.',
+                  )),
+                ),
+              );
+            }
+            return;
+          }
+          // Session completes via deep link / browser return
+          if (mounted && SupabaseService.isLoggedIn) {
+            await _finishToHome();
+          }
+        } catch (e) {
+          if (mounted) {
+            setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(_error!)),
+            );
+          }
+        } finally {
+          if (mounted) setState(() => _loading = false);
+        }
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -771,6 +794,65 @@ class _OnboardingFlowState extends State<OnboardingFlow>
             setState(() => ob.experimental = v);
             ob.saveDraft();
           },
+        ),
+        const SizedBox(height: 12),
+        Text(t('Stickers del home (PNG)', 'Home stickers (PNG)'),
+            style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        const SizedBox(height: 8),
+        Text(
+          t(
+            'El recorte automático de fondo se aplicará en una pasada con ML en dispositivo. Por ahora se guardan PNG tal cual.',
+            'Auto background removal lands in a later on-device ML pass. PNGs are stored as-is for now.',
+          ),
+          style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final path in ob.stickerPaths)
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(File(path), width: 56, height: 56, fit: BoxFit.cover),
+                  ),
+                  Positioned(
+                    right: -4,
+                    top: -4,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      icon: const Icon(Icons.close, size: 16, color: Colors.white),
+                      onPressed: () {
+                        setState(() => ob.stickerPaths.remove(path));
+                        ob.saveDraft();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            GestureDetector(
+              onTap: () async {
+                final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90);
+                if (x != null) {
+                  setState(() => ob.stickerPaths.add(x.path));
+                  await ob.saveDraft();
+                }
+              },
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: const Icon(Icons.add, color: Colors.white54),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 16),
         _primaryBtn(t('Siguiente', 'Next'), onTap: () => _go(9)),
