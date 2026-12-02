@@ -30,7 +30,7 @@ class LiquidGlass extends StatefulWidget {
     this.padding,
     this.margin,
     this.tintColor,
-    this.borderWidth = 0.8,
+    this.borderWidth = 0.0,
     this.enableSpecular = true,
     this.elevation = 0,
   });
@@ -112,32 +112,21 @@ class _LiquidGlassState extends State<LiquidGlass>
         decoration: BoxDecoration(
           borderRadius: radius,
           color: const Color(0xFF1A1A1E).withOpacity(0.92),
-          border: Border.all(color: Colors.white.withOpacity(0.08)),
+          // no outline when liquid glass is off either
         ),
         child: widget.child,
       );
     }
 
+    // No outline/border — pure glass fill. Chromatic lives only in the
+    // inner rim painter below (and only reacts when the pointer moves).
     final glassBody = Container(
       padding: widget.padding,
       decoration: BoxDecoration(
         borderRadius: radius,
         color: tint.withOpacity(effectiveOpacity),
-        // Soft neutral fill — no full-surface RGB wash
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withOpacity(effectiveOpacity * 1.15),
-            tint.withOpacity(effectiveOpacity * 0.55),
-            Colors.white.withOpacity(effectiveOpacity * 0.85),
-          ],
-          stops: const [0.0, 0.5, 1.0],
-        ),
-        border: Border.all(
-          color: Colors.white.withOpacity(chromaticOn ? 0.04 : 0.12),
-          width: chromaticOn ? 0.4 : widget.borderWidth,
-        ),
+        // Flat translucent fill — no decorative border, no rainbow wash.
+        // Glow only appears from BackdropFilter of real content behind.
       ),
       child: Stack(
         fit: StackFit.passthrough,
@@ -158,7 +147,7 @@ class _LiquidGlassState extends State<LiquidGlass>
                     gradient: LinearGradient(
                       colors: [
                         Colors.white.withOpacity(0.0),
-                        Colors.white.withOpacity(0.32),
+                        Colors.white.withOpacity(0.14),
                         Colors.white.withOpacity(0.0),
                       ],
                       stops: const [0.12, 0.5, 0.88],
@@ -177,7 +166,7 @@ class _LiquidGlassState extends State<LiquidGlass>
                       center: const Alignment(-0.55, -0.7),
                       radius: 1.15,
                       colors: [
-                        Colors.white.withOpacity(0.10),
+                        Colors.white.withOpacity(0.05),
                         Colors.white.withOpacity(0.0),
                       ],
                     ),
@@ -304,18 +293,20 @@ class _InnerChromaticRimPainter extends CustomPainter {
       canvas.restore();
     }
 
-    final strength = 0.55 + 0.25 * (0.5 + 0.5 * math.sin(phase * math.pi * 2));
+    // Subtle: real-time phase + pointer, never a static bright outline.
+    // On pure black behind the blur, fringe stays very soft.
+    final strength = 0.22 + 0.12 * (0.5 + 0.5 * math.sin(phase * math.pi * 2));
     final c = math.cos(angle);
     final s = math.sin(angle);
 
     // Cyan
-    strokeRim(const Color(0xFF40E8FF), c * 0.9, s * 0.55, 1.35, strength);
+    strokeRim(const Color(0xFF40E8FF), c * 0.7, s * 0.4, 1.1, strength);
     // Magenta
     strokeRim(
-        const Color(0xFFFF4D9A), -c * 0.9, -s * 0.55, 1.25, strength);
+        const Color(0xFFFF4D9A), -c * 0.7, -s * 0.4, 1.0, strength);
     // Soft yellow / warm
     strokeRim(
-        const Color(0xFFFFE066), s * 0.65, -c * 0.45, 1.1, strength * 0.7);
+        const Color(0xFFFFE066), s * 0.5, -c * 0.35, 0.9, strength * 0.55);
 
     // Neutral inner specular (white) for glass edge catch
     final gloss = Paint()
@@ -328,9 +319,9 @@ class _InnerChromaticRimPainter extends CustomPainter {
         ),
         colors: [
           Colors.white.withOpacity(0.0),
-          Colors.white.withOpacity(0.28),
-          Colors.white.withOpacity(0.0),
           Colors.white.withOpacity(0.12),
+          Colors.white.withOpacity(0.0),
+          Colors.white.withOpacity(0.06),
           Colors.white.withOpacity(0.0),
         ],
         stops: const [0.0, 0.18, 0.42, 0.7, 1.0],
@@ -373,7 +364,7 @@ class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
         bottomLeft: Radius.circular(24),
         bottomRight: Radius.circular(24),
       ),
-      borderWidth: 0.6,
+      borderWidth: 0.0,
       child: SafeArea(
         bottom: false,
         child: Column(
