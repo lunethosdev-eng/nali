@@ -25,6 +25,7 @@ class OnboardingService extends ChangeNotifier {
   bool liquidGlass = true;
   int glassTint = 0x33ffffff;
   bool experimental = false;
+  List<String> stickerPaths = [];
   Map<String, bool> providers = {
     'youtube_music': true,
     'soundcloud': false,
@@ -55,6 +56,7 @@ class OnboardingService extends ChangeNotifier {
         liquidGlass = m['liquidGlass'] as bool? ?? true;
         glassTint = (m['glassTint'] as num?)?.toInt() ?? 0x33ffffff;
         experimental = m['experimental'] as bool? ?? false;
+        stickerPaths = (m['stickerPaths'] as List?)?.map((e) => e.toString()).toList() ?? [];
         if (m['providers'] is Map) {
           providers = Map<String, bool>.from(
             (m['providers'] as Map).map((k, v) => MapEntry(k.toString(), v == true)),
@@ -83,6 +85,7 @@ class OnboardingService extends ChangeNotifier {
         'glassTint': glassTint,
         'experimental': experimental,
         'providers': providers,
+        'stickerPaths': stickerPaths,
       }),
     );
   }
