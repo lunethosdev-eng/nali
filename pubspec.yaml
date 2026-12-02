@@ -30,6 +30,7 @@ dependencies:
   dio: ^5.4.0
   path_provider: ^2.1.6
   permission_handler: ^11.3.0
+  flutter_webrtc: ^0.12.1
   share_plus: 10.1.4
   connectivity_plus: ^6.0.3
   url_launcher: ^6.2.5
