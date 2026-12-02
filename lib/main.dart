@@ -23,6 +23,7 @@ import 'package:nali/screens/welcome_screen.dart';
 import 'package:nali/screens/onboarding/onboarding_flow.dart';
 import 'package:nali/screens/wrapped_screen.dart';
 import 'package:nali/services/onboarding_service.dart';
+import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/Bottom%20NavBar/bottom_nav.dart';
 import 'package:nali/pages/list.dart';
 import 'package:nali/pages/album_page.dart';
@@ -428,6 +429,12 @@ class _BootGateState extends State<_BootGate> {
       // New users → full Pokke onboarding (welcome + auth + customize)
       if (!OnboardingService.instance.done) {
         Navigator.pushReplacementNamed(context, '/onboarding');
+        return;
+      }
+      // 1+ diciembre: abrir Wrapped primero si aún no lo vio este año
+      if (await WrappedScheduleService.instance.shouldForceShowOnLaunch()) {
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(context, '/wrapped');
         return;
       }
       if (!seen) {
