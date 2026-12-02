@@ -306,14 +306,41 @@ class _HomePageState extends State<HomePage> {
           } catch (_) {}
         }
         final hasBackground = hasFileBg || webBytes != null;
+        // Fondo fijo fuera del scroll: evita el glitch de 1 frame al scrollear
+        // (Image se reconstruía con el AnimatedBuilder / CustomScrollView).
         return Scaffold(
           backgroundColor: const Color(0xFF0C0C0E),
           body: Stack(
             fit: StackFit.expand,
             children: [
-              if (hasFileBg) Image.file(File(backgroundPath!), fit: BoxFit.cover),
-              if (webBytes != null) Image.memory(webBytes, fit: BoxFit.cover),
-              if (hasBackground) const ColoredBox(color: Color(0x990C0C0E)),
+              if (hasFileBg)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: Image.file(
+                      File(backgroundPath!),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  ),
+                ),
+              if (webBytes != null)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: Image.memory(
+                      webBytes,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  ),
+                ),
+              if (hasBackground)
+                const Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(color: Color(0x990C0C0E)),
+                  ),
+                ),
               _loading
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xfffc3c44)))
