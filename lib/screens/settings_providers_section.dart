@@ -147,6 +147,30 @@ class SettingsProvidersSection extends StatelessWidget {
               value: ps.soundCloudEnabled,
               onChanged: (v) => ps.setSoundCloudEnabled(v),
             ),
+            _providerCard(
+              icon: Icons.graphic_eq_rounded,
+              iconColor: const Color(0xffCC33FF),
+              title: 'Audius',
+              subtitle: t('Catálogo abierto · streams completos sin API key', 'Open catalog · full streams, no API key'),
+              value: ps.audiusEnabled,
+              onChanged: (v) => ps.setAudiusEnabled(v),
+            ),
+            _providerCard(
+              icon: Icons.library_music_rounded,
+              iconColor: const Color(0xff2C5364),
+              title: 'Jamendo',
+              subtitle: t('Creative Commons · Client ID gratis en developer.jamendo.com', 'Creative Commons · free Client ID at developer.jamendo.com'),
+              value: ps.jamendoEnabled,
+              onChanged: (v) => ps.setJamendoEnabled(v),
+            ),
+            _providerCard(
+              icon: Icons.album_rounded,
+              iconColor: const Color(0xff1DA0C3),
+              title: 'Bandcamp',
+              subtitle: t('Pega un enlace de track en la búsqueda', 'Paste a track URL into search'),
+              value: ps.bandcampEnabled,
+              onChanged: (v) => ps.setBandcampEnabled(v),
+            ),
             const SizedBox(height: 8),
             Text(
               t(
@@ -263,6 +287,40 @@ class SettingsProvidersSection extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+
+  Widget _lyricsSourceChip(String title, String subtitle) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withOpacity(0.08)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.lyrics_rounded, color: Color(0xfffc3c44), size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w700)),
+                Text(subtitle,
+                    style: TextStyle(
+                        color: Colors.white.withOpacity(0.5), fontSize: 12)),
+              ],
+            ),
+          ),
+          Icon(Icons.check_circle_rounded,
+              color: Colors.green.withOpacity(0.85), size: 18),
+        ],
+      ),
     );
   }
 
