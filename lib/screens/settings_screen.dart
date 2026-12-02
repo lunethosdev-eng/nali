@@ -15,6 +15,8 @@ import 'package:nali/services/spotify_service.dart';
 import 'package:nali/screens/settings_providers_section.dart';
 import 'package:nali/screens/spotify_web_import_screen.dart';
 import 'package:nali/screens/listen_together_screen.dart';
+import 'package:nali/screens/wrapped_screen.dart';
+import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/screens/font_manager_screen.dart';
 import 'package:nali/services/account_sessions_service.dart';
@@ -560,6 +562,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 10),
               LiquidGlass(
+                    borderRadius: BorderRadius.circular(14),
+                    child: ListTile(
+                      leading: const Icon(Icons.auto_awesome_rounded, color: Color(0xfffc3c44)),
+                      title: Text(t('Pokke Wrapped', 'Pokke Wrapped'), style: const TextStyle(color: Colors.white)),
+                      subtitle: Text(
+                        WrappedScheduleService.instance.isWrappedAvailable
+                            ? t('Tu Rap del año ya está listo', 'Your yearly Rap is ready')
+                            : (WrappedScheduleService.instance.isCountdownPeriod
+                                ? t('Cuenta regresiva hasta el 1 de diciembre', 'Countdown to December 1')
+                                : t('Disponible cada 1 de diciembre', 'Unlocks every December 1')),
+                        style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                      onTap: () {
+                        if (WrappedScheduleService.instance.isWrappedAvailable) {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const WrappedScreen()));
+                        } else {
+                          final days = WrappedScheduleService.instance.daysUntilUnlock;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(days != null
+                                ? t('Faltan $days días para el Wrapped', '$days days until Wrapped')
+                                : t('Disponible el 1 de diciembre', 'Available December 1')),
+                          ));
+                        }
+                      },
+                    ),
+                  ),
+                  LiquidGlass(
                 borderRadius: BorderRadius.circular(14),
                 child: ListTile(
                   leading: const Icon(Icons.headphones, color: Color(0xfffc3c44)),
@@ -752,6 +782,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               if (widget.category == 'privacy') ...[
                 _section(t('Privacidad del perfil', 'Profile privacy')),
+
+                SwitchListTile(
+                  activeColor: const Color(0xfffc3c44),
+                  title: Text(t('Aparecer en afinidades del Wrapped', 'Appear in Wrapped affinities'), style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(t('Otros usuarios con gustos parecidos pueden ver tu nombre en el Rap anual. Desactívalo para ocultarte.', 'Users with similar taste may see your name in annual Wrapped. Turn off to stay private.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  value: s.wrappedShareAffinity,
+                  onChanged: (value) async {
+                    final old = s.wrappedShareAffinity;
+                    setState(() => s.wrappedShareAffinity = value);
+                    try {
+                      await s.setFlag('wrapped_share_affinity', value);
+                      await s.save();
+                    } catch (error) {
+                      if (mounted) setState(() => s.wrappedShareAffinity = old);
+                    }
+                  },
+                ),
+
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
                   SwitchListTile(
                     activeColor: const Color(0xfffc3c44),
