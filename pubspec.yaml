@@ -1,5 +1,5 @@
 name: nali
-description: "Nali - Music app with Liquid Glass UI"
+description: "Pokke - Music app with Liquid Glass UI"
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -31,7 +31,7 @@ dependencies:
   path_provider: ^2.1.6
   permission_handler: ^11.3.0
   flutter_webrtc: ^0.12.1
-  share_plus: 10.1.4
+  share_plus: 10.0.2
   connectivity_plus: ^6.0.3
   url_launcher: ^6.2.5
   webview_flutter: ^4.7.0
