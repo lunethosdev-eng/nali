@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/lyrics_service.dart';
+import 'package:nali/widgets/canvas_backdrop.dart';
 
 /// Full-bleed TikTok-style player (matches reference video):
 /// - Cover fills the whole screen
@@ -123,16 +124,22 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-bleed cover background
-        if (cover.isNotEmpty)
-          Image.network(
-            cover,
+        // Full-bleed Canvas / animated cover (falls back to still art)
+        Positioned.fill(
+          child: CanvasBackdrop(
+            song: song == null ? null : Map<String, dynamic>.from(song),
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) =>
-                Container(color: const Color(0xFF0C0C0E)),
-          )
-        else
-          Container(color: const Color(0xFF0C0C0E)),
+            fallback: cover.isNotEmpty
+                ? Image.network(
+                    cover,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, __, ___) =>
+                        Container(color: const Color(0xFF0C0C0E)),
+                  )
+                : Container(color: const Color(0xFF0C0C0E)),
+          ),
+        ),
 
         // Soft dark vignette overlay so text & clock stay perfectly readable
         const DecoratedBox(
