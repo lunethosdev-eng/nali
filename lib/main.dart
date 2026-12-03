@@ -23,6 +23,7 @@ import 'package:nali/screens/welcome_screen.dart';
 import 'package:nali/screens/wrapped_screen.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/services/wrapped_notification.dart';
+import 'package:nali/services/local_push_service.dart';
 import 'package:nali/Bottom%20NavBar/bottom_nav.dart';
 import 'package:nali/pages/list.dart';
 import 'package:nali/pages/album_page.dart';
@@ -72,6 +73,7 @@ void main() async {
   await PlayerController.instance.restoreSession();
   await LocalMusicService.instance.load();
   await NotificationService.instance.load();
+  await LocalPushService.instance.init();
   // background check for followed-artist releases
   NotificationService.instance.refreshFromFollows();
   // Android's Media3 PlaybackService owns the one native MediaSession.
