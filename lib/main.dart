@@ -20,10 +20,9 @@ import 'package:app_links/app_links.dart';
 import 'package:nali/screens/auth_screen.dart';
 import 'package:nali/screens/password_recovery_screen.dart';
 import 'package:nali/screens/welcome_screen.dart';
-import 'package:nali/screens/onboarding/onboarding_flow.dart';
 import 'package:nali/screens/wrapped_screen.dart';
-import 'package:nali/services/onboarding_service.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
+import 'package:nali/services/wrapped_notification.dart';
 import 'package:nali/Bottom%20NavBar/bottom_nav.dart';
 import 'package:nali/pages/list.dart';
 import 'package:nali/pages/album_page.dart';
@@ -208,7 +207,7 @@ class _NaliAppState extends State<NaliApp> {
       animation: SettingsService.instance,
       builder: (context, _) => MaterialApp(
       navigatorKey: _naliNavigatorKey,
-      title: 'Pokke',
+      title: 'Nali',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xfffc3c44), brightness: Brightness.light),
         fontFamily: SettingsService.instance.fontFamily,
@@ -275,7 +274,6 @@ class _NaliAppState extends State<NaliApp> {
       routes: {
         '/boot': (context) => const _BootGate(),
         '/welcome': (context) => const WelcomeScreen(),
-        '/onboarding': (context) => const OnboardingFlow(),
         '/wrapped': (context) => const WrappedScreen(),
         '/auth': (context) => const AuthScreen(),
         '/list_test': (context) => ListTest(),
@@ -423,20 +421,17 @@ class _BootGateState extends State<_BootGate> {
     try {
       final p = await SharedPreferences.getInstance()
           .timeout(const Duration(seconds: 3));
-      await OnboardingService.instance.load();
       final seen = p.getBool('welcome_seen') ?? false;
       if (!mounted) return;
-      // New users → full Pokke onboarding (welcome + auth + customize)
-      if (!OnboardingService.instance.done) {
-        Navigator.pushReplacementNamed(context, '/onboarding');
-        return;
-      }
       // 1+ diciembre: abrir Wrapped primero si aún no lo vio este año
-      if (await WrappedScheduleService.instance.shouldForceShowOnLaunch()) {
-        if (!mounted) return;
-        Navigator.pushReplacementNamed(context, '/wrapped');
-        return;
-      }
+      try {
+        await WrappedNotification.maybeNotifyCountdown();
+        if (await WrappedScheduleService.instance.shouldForceShowOnLaunch()) {
+          if (!mounted) return;
+          Navigator.pushReplacementNamed(context, '/wrapped');
+          return;
+        }
+      } catch (_) {}
       if (!seen) {
         Navigator.pushReplacementNamed(context, '/welcome');
         return;
