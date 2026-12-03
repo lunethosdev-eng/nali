@@ -102,10 +102,14 @@ def patch_provider_service(text):
     appleMusicTapPreviewEnabled = prefs.getBool(_kAppleTapPreview) ?? true;
     deezerTapPreviewEnabled = prefs.getBool(_kDeezerTapPreview) ?? true;""",
         "ProviderService preview preference loading")
-    text = replace_once(
-        text,
-        "  // ── Queries ───────────────────────────────────────────────────────",
-        """  Future<void> setAppleMusicTapPreviewEnabled(bool value) async {
+    # The preview setters may already exist in the checked-out source. The
+    # previous patch only checked for the combined insertion block, so it
+    # duplicated valid methods when they were placed elsewhere in the class.
+    if "Future<void> setAppleMusicTapPreviewEnabled(bool value) async" not in text:
+        text = replace_once(
+            text,
+            "  // ── Queries ───────────────────────────────────────────────────────",
+            """  Future<void> setAppleMusicTapPreviewEnabled(bool value) async {
     if (appleMusicTapPreviewEnabled == value) return;
     appleMusicTapPreviewEnabled = value;
     final prefs = await SharedPreferences.getInstance();
@@ -113,7 +117,13 @@ def patch_provider_service(text):
     notifyListeners();
   }
 
-  Future<void> setDeezerTapPreviewEnabled(bool value) async {
+  // ── Queries ───────────────────────────────────────────────────────""",
+            "ProviderService Apple Music preview preference setter")
+    if "Future<void> setDeezerTapPreviewEnabled(bool value) async" not in text:
+        text = replace_once(
+            text,
+            "  // ── Queries ───────────────────────────────────────────────────────",
+            """  Future<void> setDeezerTapPreviewEnabled(bool value) async {
     if (deezerTapPreviewEnabled == value) return;
     deezerTapPreviewEnabled = value;
     final prefs = await SharedPreferences.getInstance();
@@ -122,7 +132,7 @@ def patch_provider_service(text):
   }
 
   // ── Queries ───────────────────────────────────────────────────────""",
-        "ProviderService preview preference setters")
+            "ProviderService Deezer preview preference setter")
     return text
 
 
