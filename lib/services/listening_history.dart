@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
+import 'package:nali/services/audio_twins_service.dart';
 
 /// Local listening history for recommendations, library "Recently", wraps.
 class ListeningHistory {
@@ -44,6 +46,16 @@ class ListeningHistory {
       'played_at': DateTime.now().toIso8601String(),
     });
     await _save();
+    // Cada ~8 plays publica tops para audio twins (sin bloquear UI)
+    if (_items.length % 8 == 0) {
+      Future.microtask(() async {
+        try {
+          await AudioTwinsService.instance.publishMyTaste();
+        } catch (e) {
+          debugPrint('twins publish: $e');
+        }
+      });
+    }
   }
 
   Future<List<Map<String, dynamic>>> recent({int limit = 40}) async {
