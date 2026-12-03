@@ -24,6 +24,7 @@ import 'package:nali/screens/wrapped_screen.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/services/wrapped_notification.dart';
 import 'package:nali/services/local_push_service.dart';
+import 'package:nali/services/fcm_service.dart';
 import 'package:nali/Bottom%20NavBar/bottom_nav.dart';
 import 'package:nali/pages/list.dart';
 import 'package:nali/pages/album_page.dart';
@@ -74,6 +75,7 @@ void main() async {
   await LocalMusicService.instance.load();
   await NotificationService.instance.load();
   await LocalPushService.instance.init();
+  await FcmService.instance.init();
   // background check for followed-artist releases
   NotificationService.instance.refreshFromFollows();
   // Android's Media3 PlaybackService owns the one native MediaSession.
@@ -436,6 +438,20 @@ class _BootGateState extends State<_BootGate> {
       } catch (_) {}
       if (!seen) {
         Navigator.pushReplacementNamed(context, '/welcome');
+        return;
+      }
+      final pending = p.getString('nali_pending_route');
+      if (pending != null && pending.isNotEmpty) {
+        await p.remove('nali_pending_route');
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(
+          context,
+          SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
+        );
+        // Abrir ruta FCM (ej. /wrapped) encima del home
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _naliNavigatorKey.currentState?.pushNamed(pending);
+        });
         return;
       }
       Navigator.pushReplacementNamed(
