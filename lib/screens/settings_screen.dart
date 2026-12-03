@@ -798,7 +798,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       if (mounted) setState(() => s.wrappedShareAffinity = old);
                     }
                   },
-                )
+                ),
                 SwitchListTile(
                   activeColor: const Color(0xfffc3c44),
                   title: Text(t('Mostrar región en Wrapped', 'Show region in Wrapped'), style: const TextStyle(color: Colors.white)),
@@ -815,7 +815,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     }
                   },
                 ),
-,
 
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
                   SwitchListTile(
