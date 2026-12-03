@@ -1,26 +1,36 @@
 import 'dart:io';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
+import 'bg_remove_ml_stub.dart'
+    if (dart.library.io) 'bg_remove_ml_io.dart' as ml;
 
-/// Quita fondo de PNG/JPG de forma ligera en dispositivo.
-///
-/// Heurística: asume fondo uniforme (esquinas) y hace transparente
-/// por distancia de color. No es segmentación ML completa; sirve para
-/// stickers simples. Para resultados pro hace falta un modelo on-device
-/// (p. ej. mediapipe) en una pasada posterior.
+/// Quitar fondo: ML on-device (selfie segmentation) → fallback heurístico.
 class BgRemoveService {
   BgRemoveService._();
   static final instance = BgRemoveService._();
 
-  Future<File?> removeBackground(File input, {double tolerance = 42}) async {
+  Future<File?> removeBackground(
+    File input, {
+    double tolerance = 42,
+    bool preferMl = true,
+  }) async {
+    if (preferMl && !kIsWeb) {
+      try {
+        final out = await ml.mlkitRemoveBackground(input);
+        if (out != null) return out;
+      } catch (e) {
+        debugPrint('BgRemove ML: $e');
+      }
+    }
+    return _heuristicCorners(input, tolerance: tolerance);
+  }
+
+  Future<File?> _heuristicCorners(File input, {double tolerance = 42}) async {
     try {
       final bytes = await input.readAsBytes();
       final decoded = img.decodeImage(bytes);
       if (decoded == null) return null;
 
-      // Sample corner colors as background estimate
       final corners = [
         decoded.getPixel(0, 0),
         decoded.getPixel(decoded.width - 1, 0),
@@ -31,27 +41,26 @@ class BgRemoveService {
       final avgG = corners.map((p) => p.g).reduce((a, b) => a + b) / 4;
       final avgB = corners.map((p) => p.b).reduce((a, b) => a + b) / 4;
 
-      final out = img.Image(width: decoded.width, height: decoded.height, numChannels: 4);
+      final out =
+          img.Image(width: decoded.width, height: decoded.height, numChannels: 4);
       for (var y = 0; y < decoded.height; y++) {
         for (var x = 0; x < decoded.width; x++) {
           final p = decoded.getPixel(x, y);
-          final dr = (p.r - avgR).abs();
-          final dg = (p.g - avgG).abs();
-          final db = (p.b - avgB).abs();
-          final dist = (dr + dg + db) / 3;
+          final dist =
+              ((p.r - avgR).abs() + (p.g - avgG).abs() + (p.b - avgB).abs()) /
+                  3;
           final a = dist < tolerance ? 0 : p.a.toInt();
           out.setPixelRgba(x, y, p.r.toInt(), p.g.toInt(), p.b.toInt(), a);
         }
       }
 
       final png = img.encodePng(out);
-      final dir = input.parent;
       final dest = File(
-          '${dir.path}/bg_removed_${DateTime.now().millisecondsSinceEpoch}.png');
+          '${input.parent.path}/bg_removed_${DateTime.now().millisecondsSinceEpoch}.png');
       await dest.writeAsBytes(png);
       return dest;
     } catch (e) {
-      debugPrint('BgRemoveService: $e');
+      debugPrint('BgRemove heuristic: $e');
       return null;
     }
   }
