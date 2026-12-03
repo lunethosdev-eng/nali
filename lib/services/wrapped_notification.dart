@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nali/services/notification_service.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 
-/// Marca y loguea recordatorios del countdown de Wrapped.
-/// (Integración con NotificationService del sistema cuando haya canal local.)
+/// Recordatorio in-app del countdown de Nali Wrapped (1 nov → 1 dic).
 class WrappedNotification {
   static const _kLast = 'nali_wrapped_countdown_notified_day';
 
@@ -19,10 +19,20 @@ class WrappedNotification {
     if (last == days) return;
     await p.setInt(_kLast, days);
 
-    final msg = days == 1
-        ? 'Mañana se desbloquea tu Nali Wrapped anual.'
-        : 'Faltan $days días para tu Nali Wrapped anual.';
-    debugPrint('WrappedNotification: $msg');
-    // TODO: cablear a NotificationService / FCM cuando el canal local exista.
+    final title = 'Nali Wrapped';
+    final body = days == 1
+        ? 'Mañana se desbloquea tu Wrapped anual.'
+        : 'Faltan $days días para tu Wrapped anual.';
+
+    try {
+      NotificationService.instance.pushLocal(
+        title: title,
+        body: body,
+        type: 'wrapped',
+        extra: {'days_until': days},
+      );
+    } catch (e) {
+      debugPrint('WrappedNotification: $e');
+    }
   }
 }
