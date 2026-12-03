@@ -50,7 +50,7 @@ class _WrappedScreenState extends State<WrappedScreen>
         vsync: this, duration: const Duration(milliseconds: 1800))
       ..repeat(reverse: true);
     _pageIn = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 650))
+        vsync: this, duration: const Duration(milliseconds: 820))
       ..forward();
     _load();
     _scheduleAuto();
@@ -58,14 +58,14 @@ class _WrappedScreenState extends State<WrappedScreen>
 
   void _scheduleAuto() {
     _auto?.cancel();
-    _auto = Timer.periodic(const Duration(seconds: 4), (_) {
+    _auto = Timer.periodic(const Duration(milliseconds: 3800), (_) {
       if (!mounted) return;
       if (_index >= _pageCount - 1) {
         _auto?.cancel();
         return;
       }
       _pages.nextPage(
-        duration: const Duration(milliseconds: 520),
+        duration: const Duration(milliseconds: 680),
         curve: const Cubic(0.22, 1, 0.36, 1),
       );
     });
@@ -275,25 +275,30 @@ class _WrappedScreenState extends State<WrappedScreen>
             animation: _pulse,
             builder: (_, __) {
               final s = 0.97 + 0.03 * _pulse.value;
+              final o = 2.0 + 2.0 * _pulse.value;
+              Widget layer(Color c, Offset off) => Transform.translate(
+                    offset: off,
+                    child: Text(
+                      'NALI\nWRAPPED',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: c,
+                        fontSize: 44,
+                        height: 0.92,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
+                  );
               return Transform.scale(
                 scale: s,
-                child: Text(
-                  'NALI\nWRAPPED',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 44,
-                    height: 0.92,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
-                    shadows: [
-                      Shadow(
-                        color: const Color(0xfffc3c44)
-                            .withOpacity(0.25 + 0.2 * _pulse.value),
-                        blurRadius: 32,
-                      ),
-                    ],
-                  ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    layer(const Color(0x55ff2d55), Offset(-o, o)),
+                    layer(const Color(0x55fc3c44), Offset(o, -o * 0.5)),
+                    layer(Colors.white, Offset.zero),
+                  ],
                 ),
               );
             },
@@ -571,36 +576,49 @@ class _WrappedScreenState extends State<WrappedScreen>
   }
 
   Widget _rank(int rank, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 28,
-            child: Text(
-              '$rank',
-              style: TextStyle(
-                color: rank == 1
-                    ? const Color(0xfffc3c44)
-                    : Colors.white.withOpacity(0.4),
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
+    final delay = (rank - 1) * 0.08;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 500 + rank * 90),
+      curve: Interval(delay.clamp(0.0, 0.6), 1.0, curve: const Cubic(0.22, 1, 0.36, 1)),
+      builder: (_, v, child) => Opacity(
+        opacity: v.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 18 * (1 - v)),
+          child: child,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 28,
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  color: rank == 1
+                      ? const Color(0xfffc3c44)
+                      : Colors.white.withOpacity(0.4),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15),
+              ),
             ),
-          ),
-          Text(value,
-              style: TextStyle(
-                  color: Colors.white.withOpacity(0.45), fontSize: 13)),
-        ],
+            Text(value,
+                style: TextStyle(
+                    color: Colors.white.withOpacity(0.45), fontSize: 13)),
+          ],
+        ),
       ),
     );
   }
