@@ -56,39 +56,77 @@ import 'package:nali/screens/playlist_detail_screen.dart';
 
 final GlobalKey<NavigatorState> _naliNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() async {
+late Future<void> _appBootstrap;
+
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await SupabaseService.init();
-  await SettingsService.instance.load();
+
+  // Render Flutter immediately. Previously every service (including optional
+  // notifications and local-library work) had to finish before runApp(), which
+  // left web deployments showing only the browser's black document background.
+  _appBootstrap = _initializeAppServices();
+  runApp(const NaliApp());
+}
+
+Future<void> _initializeAppServices() async {
+  // Supabase is required by the boot/auth routes. Fail explicitly instead of
+  // leaving the browser blank forever if its initialization cannot complete.
+  await SupabaseService.init().timeout(const Duration(seconds: 20));
+
+  Future<void> optional(String name, Future<void> Function() task) async {
+    try {
+      await task().timeout(const Duration(seconds: 6));
+    } catch (error, stack) {
+      debugPrint('Nali startup [$name] skipped: $error\n$stack');
+    }
+  }
+
+  await optional('settings', SettingsService.instance.load);
   if (NativePlayerBridge.instance.supported) {
-    await NativePlayerBridge.instance.invoke<bool>('setPipEnabled', {
-      'enabled': SettingsService.instance.pictureInPictureEnabled,
+    await optional('picture-in-picture', () async {
+      await NativePlayerBridge.instance.invoke<bool>(
+        'setPipEnabled',
+        {'enabled': SettingsService.instance.pictureInPictureEnabled},
+      );
     });
   }
-  await ProviderService.instance.load();
-  await CustomProviderService.instance.load();
-  await DiscordConnectorService.instance.load();
-  await FontManagerService.instance.applySavedFont();
-  await ListeningHistory.instance.load();
-  // Spotify disabled (no Premium)
-  await PlayerController.instance.restoreSession();
-  await LocalMusicService.instance.load();
-  await NotificationService.instance.load();
-  await LocalPushService.instance.init();
-  await FcmService.instance.init();
-  // background check for followed-artist releases
-  NotificationService.instance.refreshFromFollows();
+
+  // These stores are independent after settings are available. Load them in
+  // parallel so a slow optional provider cannot hold the boot route hostage.
+  await Future.wait([
+    optional('providers', ProviderService.instance.load),
+    optional('custom-providers', CustomProviderService.instance.load),
+    optional('discord', DiscordConnectorService.instance.load),
+    optional('font', FontManagerService.instance.applySavedFont),
+    optional('listening-history', ListeningHistory.instance.load),
+  ]);
+
+  // Spotify disabled (no Premium). Session restoration follows provider load.
+  await optional('player-session', PlayerController.instance.restoreSession);
+  await Future.wait([
+    optional('local-music', LocalMusicService.instance.load),
+    optional('notifications', NotificationService.instance.load),
+    optional('local-push', LocalPushService.instance.init),
+    optional('fcm', FcmService.instance.init),
+  ]);
+
+  // This refresh is deliberately detached from the critical startup path.
+  unawaited(NotificationService.instance.refreshFromFollows().catchError(
+    (Object error) => debugPrint('Nali startup [followed releases]: $error'),
+  ));
+
   // Android's Media3 PlaybackService owns the one native MediaSession.
   // Starting audio_service as well would create a second notification/session.
   if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.macOS)) {
-    await initMediaAudioService();
+    await optional('media-audio-service', initMediaAudioService);
   }
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.light,
-  ));
-  runApp(const NaliApp());
+  await optional('system-ui-style', () async {
+    await SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+    ));
+  });
 }
 
 class NaliApp extends StatefulWidget {
@@ -108,6 +146,17 @@ class _NaliAppState extends State<NaliApp> {
   void initState() {
     super.initState();
     _listenIncomingLinks();
+    // Supabase is initialized asynchronously after runApp so Flutter can
+    // paint its startup screen immediately. Attach auth listeners only after
+    // the client exists.
+    _appBootstrap.then((_) {
+      if (mounted) _listenAuthChanges();
+    }).catchError((Object error) {
+      debugPrint('Nali startup failed before auth listener: $error');
+    });
+  }
+
+  void _listenAuthChanges() {
     _authSubscription = SupabaseService.kokoro.auth.onAuthStateChange.listen((data) {
       if (data.event == AuthChangeEvent.signedIn || data.event == AuthChangeEvent.tokenRefreshed) {
         unawaited(AccountSessionsService.instance.saveCurrent().catchError((Object e) => debugPrint('Account session save: $e')));
@@ -148,6 +197,12 @@ class _NaliAppState extends State<NaliApp> {
   }
 
   Future<void> _handleIncomingUri(Uri uri) async {
+    try {
+      await _appBootstrap;
+    } catch (error) {
+      debugPrint('Nali incoming link ignored before startup completed: $error');
+      return;
+    }
     if (uri.scheme == 'pokke' || uri.scheme == 'nali') {
       final handled = await SpotifyService.instance.handleIncomingLink(uri);
       if (handled) return;
@@ -423,6 +478,8 @@ class _BootGateState extends State<_BootGate> {
 
   Future<void> _go() async {
     try {
+      await _appBootstrap.timeout(const Duration(seconds: 45));
+      if (!mounted) return;
       final p = await SharedPreferences.getInstance()
           .timeout(const Duration(seconds: 3));
       final seen = p.getBool('welcome_seen') ?? false;
@@ -461,15 +518,9 @@ class _BootGateState extends State<_BootGate> {
     } catch (e) {
       debugPrint('BootGate error: $e');
       if (!mounted) return;
-      // Never stay black: fall through to auth/home
-      try {
-        Navigator.pushReplacementNamed(
-          context,
-          SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
-        );
-      } catch (e2) {
-        setState(() => _error = e2.toString());
-      }
+      // Keep a visible diagnostic screen when a required service (Supabase)
+      // cannot initialize. Do not touch its late client in this error branch.
+      setState(() => _error = 'No se pudo iniciar Nali: $e');
     }
   }
 
@@ -492,14 +543,10 @@ class _BootGateState extends State<_BootGate> {
                         style: TextStyle(color: Colors.white54, fontSize: 12),
                         textAlign: TextAlign.center),
                     const SizedBox(height: 16),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xfffc3c44)),
-                      onPressed: () {
-                        Navigator.pushReplacementNamed(context, '/auth');
-                      },
-                      child: const Text('Ir a login',
-                          style: TextStyle(color: Colors.white)),
+                    const Text(
+                      'Comprueba tu conexión y vuelve a cargar la página.',
+                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                      textAlign: TextAlign.center,
                     ),
                   ],
                 ),
