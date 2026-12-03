@@ -76,20 +76,17 @@ class SoundCloudCatalogService {
             '')
         .toString()
         .trim();
-    final preview = (item['preview_url'] ?? item['preview'] ?? '').toString().trim();
     final download = (item['download_url'] ?? '').toString().trim();
-    final audio = stream.isNotEmpty
-        ? stream
-        : (preview.isNotEmpty ? preview : '');
+    // SoundCloud previews are intentionally never exposed as playable tracks.
+    // A result without a full stream may still be displayed as metadata, but
+    // the player must not mistake its 30-second preview for the full song.
+    final audio = stream;
 
-    if (audio.isEmpty && fallbackUrl == null) {
-      // still show metadata-only so user can open external
-      if ((item['title'] ?? '').toString().isEmpty) return null;
-    }
+    // Do not put metadata-only or preview-only rows in the playable catalog.
+    if (audio.isEmpty) return null;
 
     final permalink = (item['permalink_url'] ?? item['url'] ?? fallbackUrl ?? '').toString();
     final id = (item['id'] ?? permalink).toString();
-    final isPreviewOnly = stream.isEmpty && preview.isNotEmpty;
 
     return {
       'id': id.startsWith('soundcloud:') ? id : 'soundcloud:$id',
@@ -109,8 +106,9 @@ class SoundCloudCatalogService {
       'permalink_url': permalink,
       'downloadable': item['downloadable'] ?? false,
       'is_hls': item['is_hls'] ?? false,
-      'playback': isPreviewOnly ? 'preview' : (item['playback'] ?? 'direct_stream'),
-      'is_preview': isPreviewOnly,
+      'playback': audio.isNotEmpty ? (item['playback'] ?? 'direct_stream') : 'unavailable',
+      'is_preview': false,
+      'preview_only': false,
     };
   }
 }
