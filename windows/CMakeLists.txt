@@ -1,5 +1,10 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
+
+# Firebase C++ SDK currently declares an obsolete CMake minimum (< 3.5).
+# CMake 4.x removed that compatibility mode; allow the nested SDK project to
+# configure with the 3.5 policy baseline without modifying generated files.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "Minimum policy version for dependencies")
 project(musicplayer LANGUAGES CXX)
 
 # Visual Studio 18 / MSVC 14.51 rejects deprecated experimental coroutine headers
