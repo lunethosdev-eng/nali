@@ -170,7 +170,7 @@ class _TikTokStylePlayerState extends State<TikTokStylePlayer> {
                 ),
                 const Expanded(
                   child: Text(
-                    'POKKE',
+                    'NALI',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,
