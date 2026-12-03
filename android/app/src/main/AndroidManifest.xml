@@ -55,6 +55,10 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="pokke" android:host="spotify-callback"/>
                 <data android:scheme="nali" android:host="spotify-callback"/>
+                <data android:scheme="io.supabase.pokke" android:host="login-callback"/>
+                <data android:scheme="io.supabase.nali" android:host="login-callback"/>
+                <data android:scheme="nali" android:host="login-callback"/>
+                <data android:scheme="pokke" android:host="login-callback"/>
             </intent-filter>
             <!-- Official Nali Web content links. Verification requires the
                  assetlinks.json file at the domain root (see docs/SHARING.md). -->
