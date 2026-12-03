@@ -152,11 +152,50 @@ class _PlayerLayoutEditorScreenState extends State<PlayerLayoutEditorScreen> {
                           style: TextStyle(
                               color: Colors.white.withOpacity(0.4), fontSize: 11),
                         ),
-                        trailing: const Icon(Icons.drag_handle, color: Colors.white38),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: t('Quitar del layout', 'Remove from layout'),
+                              icon: const Icon(Icons.visibility_off_outlined,
+                                  color: Colors.white38, size: 20),
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                setState(() {
+                                  _blocks.removeAt(i);
+                                  _dirty = true;
+                                });
+                              },
+                            ),
+                            const Icon(Icons.drag_handle, color: Colors.white38),
+                          ],
+                        ),
                       ),
                     );
                   },
                 ),
+                if (_blocks.length < _labels.length) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final id in _labels.keys)
+                        if (!_blocks.contains(id))
+                          ActionChip(
+                            avatar: Icon(_labels[id]!.$2, size: 16, color: Colors.white70),
+                            label: Text(_labels[id]!.$1,
+                                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                            backgroundColor: Colors.white.withOpacity(0.06),
+                            onPressed: () {
+                              setState(() {
+                                _blocks.add(id);
+                                _dirty = true;
+                              });
+                            },
+                          ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 18),
                 Text(t('Estilo del slider', 'Slider style'),
                     style: const TextStyle(
