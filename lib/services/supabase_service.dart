@@ -124,7 +124,7 @@ class SupabaseService {
       throw Exception('Unsupported OAuth provider: $provider');
     }
     // Mobile deep link must match AndroidManifest / iOS URL scheme when configured.
-    const redirect = 'io.supabase.pokke://login-callback/';
+    const redirect = 'nali://login-callback/';
     return await kokoro.auth.signInWithOAuth(
       p,
       redirectTo: redirect,
