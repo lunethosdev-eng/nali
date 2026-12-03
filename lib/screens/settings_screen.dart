@@ -565,7 +565,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     borderRadius: BorderRadius.circular(14),
                     child: ListTile(
                       leading: const Icon(Icons.auto_awesome_rounded, color: Color(0xfffc3c44)),
-                      title: Text(t('Pokke Wrapped', 'Pokke Wrapped'), style: const TextStyle(color: Colors.white)),
+                      title: Text(t('Nali Wrapped', 'Nali Wrapped'), style: const TextStyle(color: Colors.white)),
                       subtitle: Text(
                         WrappedScheduleService.instance.isWrappedAvailable
                             ? t('Tu Rap del año ya está listo', 'Your yearly Rap is ready')
@@ -798,7 +798,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       if (mounted) setState(() => s.wrappedShareAffinity = old);
                     }
                   },
+                )
+                SwitchListTile(
+                  activeColor: const Color(0xfffc3c44),
+                  title: Text(t('Mostrar región en Wrapped', 'Show region in Wrapped'), style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(t('Solo región aproximada, nunca ubicación exacta. Requiere afinidades activas.', 'Approximate region only, never exact location. Requires affinities on.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  value: s.wrappedShareLocation,
+                  onChanged: (value) async {
+                    final old = s.wrappedShareLocation;
+                    setState(() => s.wrappedShareLocation = value);
+                    try {
+                      await s.setFlag('wrapped_share_location', value);
+                      await s.save();
+                    } catch (_) {
+                      if (mounted) setState(() => s.wrappedShareLocation = old);
+                    }
+                  },
                 ),
+,
 
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
                   SwitchListTile(
