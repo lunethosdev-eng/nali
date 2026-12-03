@@ -1,13 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/listening_history.dart';
-import 'package:nali/services/onboarding_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 
-/// Pokke Wrapped / Rap anual — datos reales + motion por página.
+/// Nali Wrapped / Rap anual — auto-avance, motion, datos reales.
 class WrappedScreen extends StatefulWidget {
   final int? year;
   final bool fromForceLaunch;
@@ -23,14 +23,17 @@ class _WrappedScreenState extends State<WrappedScreen>
   late final PageController _pages;
   late final AnimationController _pulse;
   late final AnimationController _pageIn;
+  Timer? _auto;
   int _index = 0;
+  static const _pageCount = 8;
 
   int totalPlays = 0;
   double hoursListened = 0;
   List<MapEntry<String, int>> topArtists = [];
   List<MapEntry<String, int>> topTracks = [];
-  List<Map<String, dynamic>> recentSample = [];
-  String displayName = 'Pokke';
+  MapEntry<String, int>? topWeekArtist;
+  int? estimatedAge;
+  String displayName = 'Nali';
 
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
@@ -41,16 +44,33 @@ class _WrappedScreenState extends State<WrappedScreen>
     year = widget.year ?? WrappedScheduleService.instance.seasonYear;
     _pages = PageController();
     _pulse = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1600))
+        vsync: this, duration: const Duration(milliseconds: 1800))
       ..repeat(reverse: true);
     _pageIn = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 700))
+        vsync: this, duration: const Duration(milliseconds: 650))
       ..forward();
     _load();
+    _scheduleAuto();
+  }
+
+  void _scheduleAuto() {
+    _auto?.cancel();
+    _auto = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted) return;
+      if (_index >= _pageCount - 1) {
+        _auto?.cancel();
+        return;
+      }
+      _pages.nextPage(
+        duration: const Duration(milliseconds: 520),
+        curve: const Cubic(0.22, 1, 0.36, 1),
+      );
+    });
   }
 
   @override
   void dispose() {
+    _auto?.cancel();
     _pages.dispose();
     _pulse.dispose();
     _pageIn.dispose();
@@ -59,7 +79,6 @@ class _WrappedScreenState extends State<WrappedScreen>
 
   Future<void> _load() async {
     await ListeningHistory.instance.load();
-    await OnboardingService.instance.load();
     final all = await ListeningHistory.instance.recent(limit: 800);
     final inYear = all.where((e) {
       final raw = e['played_at']?.toString();
@@ -70,31 +89,43 @@ class _WrappedScreenState extends State<WrappedScreen>
 
     final artistMap = <String, int>{};
     final trackMap = <String, int>{};
+    final weekArtist = <String, int>{};
+    final now = DateTime.now();
+    final weekAgo = now.subtract(const Duration(days: 7));
     var seconds = 0;
+
     for (final s in inYear) {
       final a = (s['artist'] ?? 'Unknown').toString();
       final title = (s['title'] ?? 'Unknown').toString();
       artistMap[a] = (artistMap[a] ?? 0) + 1;
       trackMap['$title · $a'] = (trackMap['$title · $a'] ?? 0) + 1;
+      final played = DateTime.tryParse(s['played_at']?.toString() ?? '');
+      if (played != null && played.isAfter(weekAgo)) {
+        weekArtist[a] = (weekArtist[a] ?? 0) + 1;
+      }
       final dur = s['duration_seconds'] ?? s['duration'];
       if (dur is num && dur > 0) {
         seconds += dur > 1000 ? (dur / 1000).round() : dur.round();
       } else {
-        seconds += 210; // ~3:30 fallback per play
+        seconds += 210;
       }
     }
+
     final artists = artistMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final tracks = trackMap.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    final week = weekArtist.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
 
-    final nick = OnboardingService.instance.nickname;
-    final user = OnboardingService.instance.username;
-    var name = nick.isNotEmpty ? nick : (user.isNotEmpty ? user : 'Pokke');
+    var name = 'Nali';
     try {
       final email = SupabaseService.currentUser?.email;
-      if (email != null && name == 'Pokke') name = email.split('@').first;
+      if (email != null) name = email.split('@').first;
     } catch (_) {}
+
+    // Heurística ligera de edad según artistas top (no es médica).
+    final age = _guessAge(artists.map((e) => e.key).take(5).toList());
 
     if (!mounted) return;
     setState(() {
@@ -102,10 +133,30 @@ class _WrappedScreenState extends State<WrappedScreen>
       hoursListened = seconds / 3600.0;
       topArtists = artists.take(5).toList();
       topTracks = tracks.take(5).toList();
-      recentSample = inYear.take(8).toList();
+      topWeekArtist = week.isEmpty ? null : week.first;
+      estimatedAge = age;
       displayName = name;
     });
     await WrappedScheduleService.instance.markSeenThisYear();
+  }
+
+  /// Estimación lúdica a partir de nombres de artistas (primer Wrapped).
+  int _guessAge(List<String> artists) {
+    if (artists.isEmpty) return 22;
+    final joined = artists.join(' ').toLowerCase();
+    var score = 22.0;
+    if (joined.contains('swift') ||
+        joined.contains('sabrina') ||
+        joined.contains('olivia')) score -= 3;
+    if (joined.contains('queen') ||
+        joined.contains('beatles') ||
+        joined.contains('pink floyd')) score += 18;
+    if (joined.contains('bad bunny') ||
+        joined.contains('peso pluma') ||
+        joined.contains('feid')) score -= 1;
+    if (joined.contains('mon laferte') || joined.contains('rosalía')) score += 2;
+    if (joined.contains('drake') || joined.contains('weeknd')) score += 1;
+    return score.round().clamp(15, 55);
   }
 
   void _onPage(int i) {
@@ -114,18 +165,20 @@ class _WrappedScreenState extends State<WrappedScreen>
       ..value = 0
       ..forward();
     HapticFeedback.selectionClick();
+    _scheduleAuto();
   }
 
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      _introPage(),
-      _playsPage(),
-      _hoursPage(),
-      _artistsPage(),
-      _tracksPage(),
-      _affinityPage(),
-      _outroPage(),
+      _intro(),
+      _plays(),
+      _hours(),
+      _week(),
+      _artists(),
+      _tracks(),
+      _age(),
+      _affinity(),
     ];
 
     return Scaffold(
@@ -133,15 +186,12 @@ class _WrappedScreenState extends State<WrappedScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Soft animated blob backdrop (no loud gradients)
           AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, __) {
-              return CustomPaint(
-                painter: _BlobPainter(t: _pulse.value, page: _index),
-                size: Size.infinite,
-              );
-            },
+            animation: Listenable.merge([_pulse, _pageIn]),
+            builder: (_, __) => CustomPaint(
+              painter: _WrappedBackdrop(t: _pulse.value, page: _index),
+              size: Size.infinite,
+            ),
           ),
           SafeArea(
             child: Stack(
@@ -150,24 +200,22 @@ class _WrappedScreenState extends State<WrappedScreen>
                   controller: _pages,
                   itemCount: pages.length,
                   onPageChanged: _onPage,
-                  itemBuilder: (_, i) {
-                    return FadeTransition(
-                      opacity: CurvedAnimation(
+                  itemBuilder: (_, i) => FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: _pageIn,
+                      curve: const Cubic(0.22, 1, 0.36, 1),
+                    ),
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.0, 0.06),
+                        end: Offset.zero,
+                      ).animate(CurvedAnimation(
                         parent: _pageIn,
                         curve: const Cubic(0.22, 1, 0.36, 1),
-                      ),
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.04),
-                          end: Offset.zero,
-                        ).animate(CurvedAnimation(
-                          parent: _pageIn,
-                          curve: const Cubic(0.22, 1, 0.36, 1),
-                        )),
-                        child: pages[i],
-                      ),
-                    );
-                  },
+                      )),
+                      child: pages[i],
+                    ),
+                  ),
                 ),
                 Positioned(
                   top: 8,
@@ -178,7 +226,7 @@ class _WrappedScreenState extends State<WrappedScreen>
                   ),
                 ),
                 Positioned(
-                  bottom: 24,
+                  bottom: 22,
                   left: 0,
                   right: 0,
                   child: Row(
@@ -186,7 +234,7 @@ class _WrappedScreenState extends State<WrappedScreen>
                     children: List.generate(
                       pages.length,
                       (i) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
+                        duration: const Duration(milliseconds: 240),
                         margin: const EdgeInsets.symmetric(horizontal: 3),
                         width: i == _index ? 18 : 6,
                         height: 6,
@@ -208,32 +256,31 @@ class _WrappedScreenState extends State<WrappedScreen>
     );
   }
 
-  Widget _introPage() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
+  Widget _intro() {
+    return _shell(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           AnimatedBuilder(
             animation: _pulse,
             builder: (_, __) {
-              final s = 0.96 + 0.04 * _pulse.value;
+              final s = 0.97 + 0.03 * _pulse.value;
               return Transform.scale(
                 scale: s,
                 child: Text(
-                  'POKKE\nWRAPPED',
+                  'NALI\nWRAPPED',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 42,
-                    height: 0.95,
+                    fontSize: 44,
+                    height: 0.92,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
+                    letterSpacing: 1.5,
                     shadows: [
                       Shadow(
                         color: const Color(0xfffc3c44)
-                            .withOpacity(0.35 + 0.25 * _pulse.value),
-                        blurRadius: 28,
+                            .withOpacity(0.25 + 0.2 * _pulse.value),
+                        blurRadius: 32,
                       ),
                     ],
                   ),
@@ -241,7 +288,7 @@ class _WrappedScreenState extends State<WrappedScreen>
               );
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Text(
             '$year',
             style: const TextStyle(
@@ -253,156 +300,180 @@ class _WrappedScreenState extends State<WrappedScreen>
           const SizedBox(height: 28),
           Text(
             t('Hola, $displayName', 'Hey, $displayName'),
-            style: TextStyle(
-              color: Colors.white.withOpacity(0.7),
-              fontSize: 18,
-            ),
+            style: TextStyle(color: Colors.white.withOpacity(0.72), fontSize: 18),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             t(
-              'Tu año en música, con lo que realmente escuchaste.',
-              'Your year in music — from what you actually played.',
+              'Tu año en música, solo con lo que realmente escuchaste.',
+              'Your year in music — only what you actually played.',
             ),
             textAlign: TextAlign.center,
-            style:
-                TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 14),
-          ),
-          const SizedBox(height: 40),
-          Text(
-            t('Desliza →', 'Swipe →'),
-            style: TextStyle(color: Colors.white.withOpacity(0.35)),
+            style: TextStyle(color: Colors.white.withOpacity(0.42), fontSize: 14),
           ),
         ],
       ),
     );
   }
 
-  Widget _playsPage() {
-    return _statShell(
+  Widget _plays() {
+    return _shell(
       title: t('Reproducciones', 'Plays'),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: totalPlays.toDouble()),
-            duration: const Duration(milliseconds: 1100),
-            curve: const Cubic(0.22, 1, 0.36, 1),
-            builder: (_, v, __) => Text(
-              '${v.round()}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 72,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -2,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
+          _countUp(totalPlays.toDouble(), (v) => '${v.round()}', big: true),
+          const SizedBox(height: 10),
           Text(
-            t(
-              'canciones que reproduciste este año en Pokke',
-              'tracks you played this year on Pokke',
-            ),
-            textAlign: TextAlign.center,
-            style:
-                TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 15),
+            t('canciones en Nali este año', 'tracks on Nali this year'),
+            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 15),
           ),
         ],
       ),
     );
   }
 
-  Widget _hoursPage() {
-    final h = hoursListened;
-    final label = h >= 10 ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
-    return _statShell(
+  Widget _hours() {
+    return _shell(
       title: t('Tiempo escuchado', 'Time listened'),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: h),
-            duration: const Duration(milliseconds: 1200),
-            curve: const Cubic(0.22, 1, 0.36, 1),
-            builder: (_, v, __) => Text(
-              v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 72,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -2,
-              ),
-            ),
+          _countUp(
+            hoursListened,
+            (v) => v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1),
+            big: true,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             t('horas de música', 'hours of music'),
-            style:
-                TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16),
+            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16),
           ),
         ],
       ),
     );
   }
 
-  Widget _artistsPage() {
-    return _statShell(
+  Widget _week() {
+    final a = topWeekArtist;
+    return _shell(
+      title: t('Esta semana', 'This week'),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t('Artista que más escuchaste', 'Artist you played most'),
+            style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 14),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            a?.key ?? t('Aún sin datos de la semana', 'No weekly data yet'),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 32,
+              fontWeight: FontWeight.w800,
+              height: 1.15,
+            ),
+          ),
+          if (a != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              t('${a.value} reproducciones', '${a.value} plays'),
+              style: TextStyle(color: Colors.white.withOpacity(0.5)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _artists() {
+    return _shell(
       title: t('Top artistas', 'Top artists'),
       child: topArtists.isEmpty
-          ? Text(
-              t('Aún no hay suficientes datos este año.',
-                  'Not enough data for this year yet.'),
-              style: TextStyle(color: Colors.white.withOpacity(0.5)),
-            )
+          ? Text(t('Sin datos suficientes', 'Not enough data'),
+              style: TextStyle(color: Colors.white.withOpacity(0.5)))
           : Column(
               children: [
                 for (var i = 0; i < topArtists.length; i++)
-                  _rankRow(i + 1, topArtists[i].key, '${topArtists[i].value}'),
+                  _rank(i + 1, topArtists[i].key, '${topArtists[i].value}'),
               ],
             ),
     );
   }
 
-  Widget _tracksPage() {
-    return _statShell(
+  Widget _tracks() {
+    return _shell(
       title: t('Top canciones', 'Top tracks'),
       child: topTracks.isEmpty
-          ? Text(
-              t('Sigue escuchando para llenar esto.',
-                  'Keep listening to fill this in.'),
-              style: TextStyle(color: Colors.white.withOpacity(0.5)),
-            )
+          ? Text(t('Sigue escuchando', 'Keep listening'),
+              style: TextStyle(color: Colors.white.withOpacity(0.5)))
           : Column(
               children: [
                 for (var i = 0; i < topTracks.length; i++)
-                  _rankRow(i + 1, topTracks[i].key, '${topTracks[i].value}'),
+                  _rank(i + 1, topTracks[i].key, '${topTracks[i].value}'),
               ],
             ),
     );
   }
 
-  Widget _affinityPage() {
+  Widget _age() {
+    return _shell(
+      title: t('Edad musical', 'Music age'),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            t(
+              'Según lo que más escuchaste desde que usas Nali…',
+              'Based on what you’ve played since joining Nali…',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 14),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            estimatedAge == null ? '—' : '$estimatedAge',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 72,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            t('años (estimación lúdica)', 'years (playful estimate)'),
+            style: TextStyle(color: Colors.white.withOpacity(0.45)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _affinity() {
     final show = SettingsService.instance.wrappedShareAffinity;
-    return _statShell(
-      title: t('Gustos en común', 'Shared taste'),
+    final showLoc = SettingsService.instance.wrappedShareLocation;
+    return _shell(
+      title: t('Gustos similares', 'Similar taste'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             show
                 ? t(
-                    'Cuando haya más usuarios con Wrapped público, verás perfiles con gustos parecidos a los tuyos.',
-                    'When more users share Wrapped publicly, you’ll see profiles with similar taste.',
+                    'Cuando otros usuarios compartan su Wrapped, verás perfiles con gustos parecidos${showLoc ? ' y su región (si lo permiten)' : ''}.',
+                    'When others share Wrapped, you’ll see profiles with similar taste${showLoc ? ' and their region (if allowed)' : ''}.',
                   )
                 : t(
-                    'Tienes desactivado mostrar tu usuario en afinidades. Actívalo en Ajustes → Privacidad.',
-                    'You hid your username from affinities. Enable it in Settings → Privacy.',
+                    'Ocultaste tu nombre en afinidades. Cámbialo en Ajustes → Privacidad.',
+                    'You hid your name from affinities. Change it in Settings → Privacy.',
                   ),
             style: TextStyle(
                 color: Colors.white.withOpacity(0.55), fontSize: 14, height: 1.4),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
           if (topArtists.isNotEmpty)
             Text(
               t(
@@ -410,59 +481,46 @@ class _WrappedScreenState extends State<WrappedScreen>
                 'Your anchors: ${topArtists.take(3).map((e) => e.key).join(', ')}',
               ),
               style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600),
+                  color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _outroPage() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Text('🎧', style: TextStyle(fontSize: 48)),
-          const SizedBox(height: 16),
-          Text(
-            t('Gracias por un año con Pokke', 'Thanks for a year with Pokke'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
+          const SizedBox(height: 28),
+          Center(
+            child: FilledButton(
+              onPressed: () => Navigator.maybePop(context),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xfffc3c44),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+              child: Text(t('Cerrar', 'Close'),
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            t(
-              'El próximo Wrapped llega el 1 de diciembre — con animaciones nuevas cada año.',
-              'Next Wrapped drops December 1 — with new motion every year.',
-            ),
-            textAlign: TextAlign.center,
-            style:
-                TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 14),
-          ),
-          const SizedBox(height: 32),
-          FilledButton(
-            onPressed: () => Navigator.maybePop(context),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xfffc3c44),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-            ),
-            child: Text(t('Listo', 'Done'),
-                style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
     );
   }
 
-  Widget _rankRow(int rank, String label, String value) {
+  Widget _countUp(double end, String Function(double) fmt, {bool big = false}) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: end),
+      duration: const Duration(milliseconds: 1100),
+      curve: const Cubic(0.22, 1, 0.36, 1),
+      builder: (_, v, __) => Text(
+        fmt(v),
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: big ? 72 : 40,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -2,
+        ),
+      ),
+    );
+  }
+
+  Widget _rank(int rank, String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -486,36 +544,33 @@ class _WrappedScreenState extends State<WrappedScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15),
+                  color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15),
             ),
           ),
-          Text(
-            value,
-            style:
-                TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 13),
-          ),
+          Text(value,
+              style: TextStyle(
+                  color: Colors.white.withOpacity(0.45), fontSize: 13)),
         ],
       ),
     );
   }
 
-  Widget _statShell({required String title, required Widget child}) {
+  Widget _shell({String? title, required Widget child}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 56, 28, 64),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
+          if (title != null)
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
+          if (title != null) const SizedBox(height: 28),
           Expanded(child: child),
         ],
       ),
@@ -523,32 +578,35 @@ class _WrappedScreenState extends State<WrappedScreen>
   }
 }
 
-class _BlobPainter extends CustomPainter {
-  _BlobPainter({required this.t, required this.page});
+class _WrappedBackdrop extends CustomPainter {
+  _WrappedBackdrop({required this.t, required this.page});
   final double t;
   final int page;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final colors = [
-      const Color(0x22fc3c44),
+    final palette = [
+      const Color(0x28fc3c44),
       const Color(0x227c5cff),
-      const Color(0x223dd6c6),
-      const Color(0x22ffb020),
+      const Color(0x2230a89a),
+      const Color(0x22c4a35a),
     ];
-    final c = colors[page % colors.length];
-    final paint = Paint()..color = c;
-    final cx = size.width * (0.3 + 0.1 * math.sin(t * math.pi));
-    final cy = size.height * (0.35 + 0.05 * math.cos(t * math.pi));
-    canvas.drawCircle(Offset(cx, cy), size.width * 0.45, paint);
+    final a = palette[page % palette.length];
+    final b = palette[(page + 1) % palette.length];
     canvas.drawCircle(
-      Offset(size.width * 0.75, size.height * 0.7),
-      size.width * 0.35,
-      Paint()..color = colors[(page + 1) % colors.length],
+      Offset(size.width * (0.25 + 0.08 * math.sin(t * math.pi)),
+          size.height * 0.32),
+      size.width * 0.42,
+      Paint()..color = a,
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.78, size.height * (0.68 + 0.04 * math.cos(t * math.pi))),
+      size.width * 0.36,
+      Paint()..color = b,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _BlobPainter old) =>
+  bool shouldRepaint(covariant _WrappedBackdrop old) =>
       old.t != t || old.page != page;
 }
