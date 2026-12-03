@@ -1,294 +1,548 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:nali/services/spotify_service.dart';
 
-/// Centralized music providers manager for Nali.
-///
-/// Phase 2 – Full providers system.
-///
-/// Mandatory rules:
-/// - Supabase is ALWAYS the primary / default backend. It cannot be disabled.
-/// - YouTube Music starts DISABLED by default.
-/// - YouTube Music is only used after the user enables it in Settings → Proveedores.
-/// - Spotify toggle is independent of the OAuth link (user can enable/disable catalog use).
-/// - Preferences are persisted.
-class ProviderService extends ChangeNotifier {
-  ProviderService._();
-  static final ProviderService instance = ProviderService._();
+/// Settings that are actually wired to UI / playback / privacy.
+class SettingsService extends ChangeNotifier {
+  static final SettingsService instance = SettingsService._();
+  SettingsService._();
 
-  // ── Persistence keys ──────────────────────────────────────────────
-  static const _kYoutubeEnabled = 'provider_youtube_music_enabled';
-  static const _kSpotifyEnabled = 'provider_spotify_enabled';
-  static const _kSoundCloudEnabled = 'provider_soundcloud_enabled';
-  static const _kAppleEnabled = 'provider_apple_music_enabled';
-  static const _kDeezerEnabled = 'provider_deezer_enabled';
-  static const _kInternetArchiveEnabled = 'provider_internet_archive_enabled';
-  static const _kAudiusEnabled = 'provider_audius_enabled';
-  static const _kJamendoEnabled = 'provider_jamendo_enabled';
-  static const _kBandcampEnabled = 'provider_bandcamp_enabled';
-  static const _kJamendoClientId = 'provider_jamendo_client_id';
+  // Appearance
+  String themeModePreference = 'dark';
+  bool liquidGlassEnabled = true;
+  double glassOpacity = 0.14;
+  double glassBlur = 24;
+  bool reduceAnimations = false;
+  /// low | balanced | high — controls expensive visual effects and cache budget.
+  String performanceProfile = 'balanced';
+  /// Global accessibility text scale, clamped to a comfortable range.
+  double textScale = 1.0;
+  /// Android system Picture-in-Picture; disabled by default.
+  bool pictureInPictureEnabled = false;
 
-  // ── State ─────────────────────────────────────────────────────────
-  /// Supabase is always considered enabled. Primary music source of Nali.
-  bool get supabaseEnabled => true;
+  double get effectiveGlassBlur {
+    if (performanceProfile == 'ultra_low' || performanceProfile == 'low') return 0;
+    if (performanceProfile == 'balanced') return glassBlur.clamp(0, 18).toDouble();
+    if (performanceProfile == 'ultra') return glassBlur.clamp(0, 48).toDouble();
+    return glassBlur.clamp(0, 48).toDouble();
+  }
 
-  /// YouTube Music – OFF by default (mandatory).
-  bool youtubeMusicEnabled = false;
+  bool get effectiveReduceAnimations => reduceAnimations || performanceProfile == 'low' || performanceProfile == 'ultra_low';
+  bool get allowExpensiveEffects => performanceProfile == 'high' || performanceProfile == 'ultra';
 
-  /// Spotify – user can enable/disable whether its results appear in search/home.
-  /// Actual OAuth connection is handled by SpotifyService.
-  bool spotifyEnabled = false;
+  void _applyPerformanceBudget() {
+    final cache = PaintingBinding.instance.imageCache;
+    cache.maximumSize = switch (performanceProfile) {
+      'ultra_low' => 32,
+      'low' => 48,
+      'balanced' => 120,
+      'high' => 240,
+      'ultra' => 400,
+      _ => 120,
+    };
+    cache.maximumSizeBytes = switch (performanceProfile) {
+      'ultra_low' => 24 * 1024 * 1024,
+      'low' => 32 * 1024 * 1024,
+      'balanced' => 72 * 1024 * 1024,
+      'high' => 144 * 1024 * 1024,
+      'ultra' => 256 * 1024 * 1024,
+      _ => 72 * 1024 * 1024,
+    };
+  }
 
-  /// SoundCloud catalog. Stream resolver lives in the Supabase Edge Function.
-  bool soundCloudEnabled = false;
-  bool appleMusicEnabled = false;
-  bool deezerEnabled = false;
-  bool internetArchiveEnabled = false;
-  bool audiusEnabled = false;
-  bool jamendoEnabled = false;
-  bool bandcampEnabled = false;
-  String jamendoClientId = '';
+  Future<void> setPerformanceProfile(String value) async {
+    if (!const {'low', 'balanced', 'high'}.contains(value)) return;
+    performanceProfile = value;
+    _applyPerformanceBudget();
+    await save();
+  }
 
-  bool get isLoaded => _loaded;
-  bool _loaded = false;
+  Future<void> setTextScale(double value) async {
+    textScale = value.clamp(0.85, 1.35).toDouble();
+    await save();
+  }
 
-  // ── Load / Save ───────────────────────────────────────────────────
+  Future<void> setPictureInPictureEnabled(bool value) async {
+    pictureInPictureEnabled = value;
+    await save();
+  }
+  bool showMiniPlayer = true;
+  bool miniPlayerCollapseOnScroll = true;
+  String miniPlayerCollapsedSide = 'right'; // left | right
+  bool miniPlayerShowLyrics = false;
+  bool amoled = false;
+  String? homeBackgroundPath;
+  /// Web: base64 data URL or raw base64 of home background image.
+  String? homeBackgroundDataUrl;
+  String locale = 'es';
+  String playerFont = 'default';
+  String selectedFontId = 'nothing-font-5x7.otf';
+  String? customFontPath;
+  String? fontFamily;
+  String profileTheme = 'default';
+  String profileFrame = 'none';
+  String profileEffect = 'glass'; // none | glass | parallax | glow
+
+  // Privacy / playback
+  bool historyLocal = true;
+  bool profilePublic = true;
+  /// Appear in Wrapped “shared taste” matches for other users.
+  bool wrappedShareAffinity = true;
+  bool wrappedShareLocation = false;
+  bool downloadsWifiOnly = true;
+  bool crossfade = true;
+  double crossfadeSeconds = 4;
+
+  // ── Player customization ──────────────────────────────────────────
+  /// minimal | liquid | bold | timeline | hidden
+  String sliderStyle = 'liquid';
+  /// circle | line | hidden
+  String sliderThumb = 'circle';
+  /// sides | center | hidden
+  String timeDisplay = 'sides';
+  /// large | medium | rotating | blur_bg
+  String coverStyle = 'large';
+  /// below | beside | chip
+  String artistStyle = 'below';
+  bool karaokeOn = true;
+  /// blur | solid | gradient
+  String playerBackground = 'blur';
+  /// Ordered blocks for full player layout
+  List<String> playerLayout = const [
+    'cover',
+    'title',
+    'slider',
+    'controls',
+    'artist',
+    'lyrics',
+  ];
+
+  // ── Playlist defaults ─────────────────────────────────────────────
+  /// compact | comfortable | large
+  String playlistListLayout = 'comfortable';
+  bool playlistShowNumbers = true;
+  bool playlistDragHandles = true;
+  /// manual | recent | az | most_played
+  String playlistDefaultSort = 'manual';
+  /// private | link | public
+  String playlistDefaultPrivacy = 'private';
+
+  // ── Home / Library / Nav ──────────────────────────────────────────
+  bool homeSectionsEnabled = true;
+  bool libraryGrid = false;
+  bool libraryRecentsFirst = true;
+  bool showRadioTab = true;
+  bool searchHistory = true;
+  bool compactHeaderOnScroll = true;
+  bool navLabels = true;
+  bool navBubble = true;
+  /// compact | normal | dense
+  String homeCardDensity = 'normal';
+
+  // ── Beta / experimental ───────────────────────────────────────────
+  bool betaAiLyricsTranslate = false;
+  bool betaAiKaraokeSync = true;
+  bool betaNavCollapseOnScroll = true;
+  bool betaPlayerBlurDismiss = true;
+  bool betaSmartQueue = true;
+  String betaGroqKey = '';
+  String betaOpenRouterKey = '';
+  /// none | message | joyous | bubble | twinkle | marimba | chime
+  String notificationSound = 'chime';
+  bool notificationSoundEnabled = true;
+
+  static const catalog = <Map<String, String>>[
+    {'id': 'ui_liquid_glass', 'cat': 'appearance', 'es': 'Liquid Glass', 'en': 'Liquid Glass'},
+    {'id': 'ui_amoled', 'cat': 'appearance', 'es': 'Tema AMOLED', 'en': 'AMOLED theme'},
+    {'id': 'ui_reduce_anim', 'cat': 'appearance', 'es': 'Reducir animaciones', 'en': 'Reduce animations'},
+    {'id': 'ui_mini_player', 'cat': 'appearance', 'es': 'Mini player', 'en': 'Mini player'},
+    {'id': 'play_crossfade', 'cat': 'playback', 'es': 'Crossfade', 'en': 'Crossfade'},
+    {'id': 'priv_history_local', 'cat': 'privacy', 'es': 'Historial local', 'en': 'Local history'},
+    {'id': 'priv_profile_public', 'cat': 'privacy', 'es': 'Perfil público', 'en': 'Public profile'},
+    {'id': 'priv_download_wifi', 'cat': 'privacy', 'es': 'Descargas solo Wi‑Fi', 'en': 'Downloads on Wi‑Fi only'},
+    {'id': 'nav_labels', 'cat': 'nav', 'es': 'Etiquetas del nav', 'en': 'Nav labels'},
+    {'id': 'nav_bubble', 'cat': 'nav', 'es': 'Burbuja Liquid', 'en': 'Liquid bubble'},
+    {'id': 'ui_compact_header', 'cat': 'nav', 'es': 'Header compacto al scroll', 'en': 'Compact header on scroll'},
+    {'id': 'ui_show_radio', 'cat': 'nav', 'es': 'Mostrar Radio', 'en': 'Show Radio'},
+    {'id': 'ui_search_history', 'cat': 'nav', 'es': 'Historial de búsqueda', 'en': 'Search history'},
+    {'id': 'lib_grid', 'cat': 'library', 'es': 'Library en cuadrícula', 'en': 'Library grid'},
+    {'id': 'lib_recents_first', 'cat': 'library', 'es': 'Recientes primero', 'en': 'Recents first'},
+    {'id': 'pl_numbers', 'cat': 'playlist', 'es': 'Numeración en playlists', 'en': 'Playlist numbers'},
+    {'id': 'pl_drag', 'cat': 'playlist', 'es': 'Asas de arrastre', 'en': 'Drag handles'},
+    {'id': 'play_karaoke', 'cat': 'playback', 'es': 'Karaoke', 'en': 'Karaoke'},
+    {'id': 'beta_ai', 'cat': 'beta', 'es': 'IA (traducción / karaoke)', 'en': 'AI (translate / karaoke)'},
+    {'id': 'beta_nav_collapse', 'cat': 'beta', 'es': 'Nav colapsa al scroll', 'en': 'Collapse nav on scroll'},
+    {'id': 'beta_player_blur', 'cat': 'beta', 'es': 'Dismiss con blur progresivo', 'en': 'Progressive blur dismiss'},
+    {'id': 'beta_smart_queue', 'cat': 'beta', 'es': 'Cola inteligente auto', 'en': 'Smart auto queue'},
+  ];
+
+  final Map<String, bool> flags = {};
+
+  bool flag(String id, {bool def = false}) => flags[id] ?? def;
+
   Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    youtubeMusicEnabled = prefs.getBool(_kYoutubeEnabled) ?? false; // default OFF
-    spotifyEnabled = prefs.getBool(_kSpotifyEnabled) ?? false;
-    soundCloudEnabled = prefs.getBool(_kSoundCloudEnabled) ?? false;
-    appleMusicEnabled = prefs.getBool(_kAppleEnabled) ?? false;
-    deezerEnabled = prefs.getBool(_kDeezerEnabled) ?? false;
-    internetArchiveEnabled = prefs.getBool(_kInternetArchiveEnabled) ?? false;
-    audiusEnabled = prefs.getBool(_kAudiusEnabled) ?? false;
-    jamendoEnabled = prefs.getBool(_kJamendoEnabled) ?? false;
-    bandcampEnabled = prefs.getBool(_kBandcampEnabled) ?? false;
-    jamendoClientId = prefs.getString(_kJamendoClientId) ?? '';
-    _loaded = true;
-    notifyListeners();
-  }
+    final p = await SharedPreferences.getInstance();
+    themeModePreference = p.getString('theme_mode') ?? 'dark';
+    liquidGlassEnabled = p.getBool('lg_enabled') ?? true;
+    glassOpacity = p.getDouble('lg_opacity') ?? 0.14;
+    glassBlur = p.getDouble('lg_blur') ?? 24;
+    reduceAnimations = p.getBool('reduce_anim') ?? false;
+    performanceProfile = p.getString('performance_profile') ?? 'balanced';
+    if (!const {'ultra_low', 'low', 'balanced', 'high', 'ultra'}.contains(performanceProfile)) performanceProfile = 'balanced';
+    textScale = (p.getDouble('accessibility_text_scale') ?? 1.0).clamp(0.85, 1.35).toDouble();
+    pictureInPictureEnabled = p.getBool('picture_in_picture_enabled') ?? false;
+    _applyPerformanceBudget();
+    showMiniPlayer = p.getBool('mini_player') ?? true;
+    miniPlayerCollapseOnScroll = p.getBool('mini_player_scroll_collapse') ?? true;
+    miniPlayerCollapsedSide = p.getString('mini_player_collapsed_side') ?? 'right';
+    miniPlayerShowLyrics = p.getBool('mini_player_show_lyrics') ?? false;
+    amoled = p.getBool('amoled') ?? false;
+    homeBackgroundPath = p.getString('home_background_path');
+    homeBackgroundDataUrl = p.getString('home_background_data');
+    locale = p.getString('locale') ?? 'es';
+    playerFont = p.getString('player_font') ?? 'default';
+    selectedFontId = p.getString('selected_font_id') ?? 'nothing-font-5x7.otf';
+    customFontPath = p.getString('custom_font_path');
+    fontFamily = p.getString('font_family');
+    profileTheme = p.getString('profile_theme') ?? 'default';
+    profileEffect = p.getString('profile_effect') ?? 'glass';
+    profileFrame = p.getString('profile_frame') ?? 'none';
+    historyLocal = p.getBool('history_local') ?? true;
+    profilePublic = p.getBool('profile_public') ?? true;
+    wrappedShareAffinity = p.getBool('wrapped_share_affinity') ?? true;
+    wrappedShareLocation = p.getBool('wrapped_share_location') ?? false;
+    downloadsWifiOnly = p.getBool('dl_wifi') ?? true;
+    crossfade = p.getBool('crossfade') ?? true;
+    crossfadeSeconds = p.getDouble('crossfade_sec') ?? 4;
 
-  Future<void> setYoutubeMusicEnabled(bool value) async {
-    if (youtubeMusicEnabled == value) return;
-    youtubeMusicEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kYoutubeEnabled, value);
-    notifyListeners();
-  }
+    sliderStyle = p.getString('slider_style') ?? 'liquid';
+    sliderThumb = p.getString('slider_thumb') ?? 'circle';
+    timeDisplay = p.getString('time_display') ?? 'sides';
+    coverStyle = p.getString('cover_style') ?? 'large';
+    artistStyle = p.getString('artist_style') ?? 'below';
+    karaokeOn = p.getBool('karaoke_on') ?? true;
+    playerBackground = p.getString('player_bg') ?? 'blur';
+    final layout = p.getStringList('player_layout');
+    if (layout != null && layout.isNotEmpty) playerLayout = layout;
 
-  Future<void> setSpotifyEnabled(bool value) async {
-    if (spotifyEnabled == value) return;
-    spotifyEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kSpotifyEnabled, value);
-    notifyListeners();
-  }
+    playlistListLayout = p.getString('pl_list_layout') ?? 'comfortable';
+    playlistShowNumbers = p.getBool('pl_numbers') ?? true;
+    playlistDragHandles = p.getBool('pl_drag') ?? true;
+    playlistDefaultSort = p.getString('pl_sort') ?? 'manual';
+    playlistDefaultPrivacy = p.getString('pl_privacy') ?? 'private';
 
-  Future<void> setAppleMusicEnabled(bool value) async {
-    if (appleMusicEnabled == value) return;
-    appleMusicEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kAppleEnabled, value);
-    notifyListeners();
-  }
+    homeSectionsEnabled = p.getBool('home_sections') ?? true;
+    libraryGrid = p.getBool('lib_grid') ?? false;
+    libraryRecentsFirst = p.getBool('lib_recents') ?? true;
+    showRadioTab = p.getBool('show_radio') ?? true;
+    searchHistory = p.getBool('search_history') ?? true;
+    compactHeaderOnScroll = p.getBool('compact_header') ?? true;
+    navLabels = p.getBool('nav_labels') ?? true;
+    navBubble = p.getBool('nav_bubble') ?? true;
+    homeCardDensity = p.getString('home_density') ?? 'normal';
 
-  Future<void> setDeezerEnabled(bool value) async {
-    if (deezerEnabled == value) return;
-    deezerEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kDeezerEnabled, value);
-    notifyListeners();
-  }
+    betaAiLyricsTranslate = p.getBool('beta_ai_translate') ?? false;
+    betaAiKaraokeSync = p.getBool('beta_ai_karaoke') ?? true;
+    betaNavCollapseOnScroll = p.getBool('beta_nav_collapse') ?? true;
+    betaPlayerBlurDismiss = p.getBool('beta_player_blur') ?? true;
+    betaSmartQueue = p.getBool('beta_smart_queue') ?? true;
+    betaGroqKey = p.getString('beta_groq_key') ?? '';
+    betaOpenRouterKey = p.getString('beta_or_key') ?? '';
+    notificationSound = p.getString('notif_sound') ?? 'chime';
+    notificationSoundEnabled = p.getBool('notif_sound_on') ?? true;
 
-  Future<void> setSoundCloudEnabled(bool value) async {
-    if (soundCloudEnabled == value) return;
-    soundCloudEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kSoundCloudEnabled, value);
-    notifyListeners();
-  }
-
-  Future<void> setInternetArchiveEnabled(bool value) async {
-    if (internetArchiveEnabled == value) return;
-    internetArchiveEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kInternetArchiveEnabled, value);
-    notifyListeners();
-  }
-
-  Future<void> setAudiusEnabled(bool value) async {
-    if (audiusEnabled == value) return;
-    audiusEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kAudiusEnabled, value);
-    notifyListeners();
-  }
-
-  Future<void> setJamendoEnabled(bool value) async {
-    if (jamendoEnabled == value) return;
-    jamendoEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kJamendoEnabled, value);
-    notifyListeners();
-  }
-
-  Future<void> setBandcampEnabled(bool value) async {
-    if (bandcampEnabled == value) return;
-    bandcampEnabled = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kBandcampEnabled, value);
-    notifyListeners();
-  }
-
-  Future<void> setJamendoClientId(String value) async {
-    jamendoClientId = value.trim();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kJamendoClientId, jamendoClientId);
-    notifyListeners();
-  }
-
-
-  // ── Queries ───────────────────────────────────────────────────────
-
-  /// Providers that are currently allowed to be queried.
-  /// Supabase is always first.
-  List<String> get activeProviders {
-    final list = <String>['supabase'];
-    if (youtubeMusicEnabled) list.add('youtube_music');
-    if (spotifyEnabled) list.add('spotify');
-    if (soundCloudEnabled) list.add('soundcloud');
-    if (appleMusicEnabled) list.add('apple_music');
-    if (deezerEnabled) list.add('deezer');
-    if (internetArchiveEnabled) list.add('internet_archive');
-    if (audiusEnabled) list.add('audius');
-    if (jamendoEnabled) list.add('jamendo');
-    if (bandcampEnabled) list.add('bandcamp');
-    return list;
-  }
-
-  /// Whether a specific provider should be queried right now.
-  bool isEnabled(String providerId) {
-    switch (providerId.toLowerCase()) {
-      case 'supabase':
-      case 'nali':
-      case 'primary':
-        return true;
-      case 'youtube_music':
-      case 'youtube':
-      case 'ytm':
-        return youtubeMusicEnabled;
-      case 'spotify':
-        return spotifyEnabled;
-      case 'soundcloud':
-        return soundCloudEnabled;
-      case 'apple_music':
-      case 'apple':
-        return appleMusicEnabled;
-      case 'deezer':
-        return deezerEnabled;
-      case 'internet_archive':
-      case 'archive':
-        return internetArchiveEnabled;
-      case 'audius':
-        return audiusEnabled;
-      case 'jamendo':
-        return jamendoEnabled;
-      case 'bandcamp':
-        return bandcampEnabled;
-      default:
-        return false;
+    for (final item in catalog) {
+      final id = item['id']!;
+      flags[id] = p.getBool('flag_$id') ?? _defaultFor(id);
     }
+    flags['ui_liquid_glass'] = liquidGlassEnabled;
+    flags['ui_amoled'] = amoled;
+    flags['ui_reduce_anim'] = reduceAnimations;
+    flags['ui_mini_player'] = showMiniPlayer;
+    flags['play_crossfade'] = crossfade;
+    flags['priv_history_local'] = historyLocal;
+    flags['priv_profile_public'] = profilePublic;
+    flags['priv_download_wifi'] = downloadsWifiOnly;
+    flags['nav_labels'] = navLabels;
+    flags['nav_bubble'] = navBubble;
+    flags['ui_compact_header'] = compactHeaderOnScroll;
+    flags['ui_show_radio'] = showRadioTab;
+    flags['ui_search_history'] = searchHistory;
+    flags['lib_grid'] = libraryGrid;
+    flags['lib_recents_first'] = libraryRecentsFirst;
+    flags['pl_numbers'] = playlistShowNumbers;
+    flags['pl_drag'] = playlistDragHandles;
+    flags['play_karaoke'] = karaokeOn;
+    flags['beta_ai'] = betaAiLyricsTranslate || betaAiKaraokeSync;
+    flags['beta_nav_collapse'] = betaNavCollapseOnScroll;
+    flags['beta_player_blur'] = betaPlayerBlurDismiss;
+    flags['beta_smart_queue'] = betaSmartQueue;
   }
 
-  /// Human readable status for Settings UI.
-  String statusText(String providerId, {String locale = 'es'}) {
-    final en = locale == 'en';
-    switch (providerId.toLowerCase()) {
-      case 'supabase':
-        return en ? 'Primary · always active' : 'Principal · siempre activo';
-      case 'youtube_music':
-      case 'youtube':
-        if (youtubeMusicEnabled) {
-          return en
-              ? 'Active · results included in search'
-              : 'Activo · resultados incluidos en búsqueda';
-        }
-        return en
-            ? 'Disabled · catalog is not queried'
-            : 'Desactivado · no se consulta su catálogo';
-      case 'spotify':
-        final linked = SpotifyService.instance.isLinked;
-        if (spotifyEnabled && linked) {
-          return en ? 'Active · connected' : 'Activo · conectado';
-        }
-        if (spotifyEnabled && !linked) {
-          return en
-              ? 'Enabled but not connected'
-              : 'Activado pero no conectado';
-        }
-        if (!spotifyEnabled && linked) {
-          return en
-              ? 'Connected · catalog disabled'
-              : 'Conectado · catálogo desactivado';
-        }
-        return en ? 'Disabled' : 'Desactivado';
-      case 'soundcloud':
-        return soundCloudEnabled
-            ? (en
-                ? 'Enabled · full tracks & MP3 download'
-                : 'Activado · canciones completas y descarga MP3')
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'apple_music':
-      case 'apple':
-        return appleMusicEnabled
-            ? (en ? 'Active · official previews' : 'Activo · avances oficiales')
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'deezer':
-        return deezerEnabled
-            ? (en
-                ? 'Active · 30-second previews'
-                : 'Activo · avances de 30 segundos')
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'internet_archive':
-      case 'archive':
-        return internetArchiveEnabled
-            ? (en
-                ? 'Active · openly licensed audio'
-                : 'Activo · audio con licencia abierta')
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'audius':
-        return audiusEnabled
-            ? (en ? 'Active · full open streams' : 'Activo · streams abiertos completos')
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'jamendo':
-        return jamendoEnabled
-            ? (en
-                ? (jamendoClientId.isEmpty
-                    ? 'Enabled · set Client ID'
-                    : 'Active · Creative Commons')
-                : (jamendoClientId.isEmpty
-                    ? 'Activado · configura Client ID'
-                    : 'Activo · Creative Commons'))
-            : (en ? 'Disabled' : 'Desactivado');
-      case 'bandcamp':
-        return bandcampEnabled
-            ? (en ? 'Active · paste track URLs' : 'Activo · pega URLs de tracks')
-            : (en ? 'Disabled' : 'Desactivado');
-      default:
-        return '';
+  bool _defaultFor(String id) {
+    const on = {
+      'ui_liquid_glass',
+      'ui_mini_player',
+      'play_crossfade',
+      'priv_history_local',
+      'priv_profile_public',
+      'priv_download_wifi',
+      'nav_labels',
+      'nav_bubble',
+      'ui_compact_header',
+      'ui_show_radio',
+      'ui_search_history',
+      'lib_recents_first',
+      'pl_numbers',
+      'pl_drag',
+      'play_karaoke',
+      'beta_ai',
+      'beta_nav_collapse',
+      'beta_player_blur',
+      'beta_smart_queue',
+    };
+    return on.contains(id);
+  }
+
+  Future<void> setThemeModePreference(String value) async {
+    if (!['dark', 'light', 'system'].contains(value)) return;
+    themeModePreference = value;
+    await save();
+  }
+
+  Future<void> setFlag(String id, bool v) async {
+    flags[id] = v;
+    switch (id) {
+      case 'ui_liquid_glass':
+        liquidGlassEnabled = v;
+        break;
+      case 'ui_amoled':
+        amoled = v;
+        break;
+      case 'ui_reduce_anim':
+        reduceAnimations = v;
+        break;
+      case 'ui_mini_player':
+        showMiniPlayer = v;
+        break;
+      case 'play_crossfade':
+        crossfade = v;
+        break;
+      case 'priv_history_local':
+        historyLocal = v;
+        break;
+      case 'priv_profile_public':
+        profilePublic = v;
+        break;
+      case 'wrapped_share_affinity':
+        wrappedShareAffinity = v;
+        break;
+      case 'wrapped_share_location':
+        wrappedShareLocation = v;
+        break;
+      case 'priv_download_wifi':
+        downloadsWifiOnly = v;
+        break;
+      case 'nav_labels':
+        navLabels = v;
+        break;
+      case 'nav_bubble':
+        navBubble = v;
+        break;
+      case 'ui_compact_header':
+        compactHeaderOnScroll = v;
+        break;
+      case 'ui_show_radio':
+        showRadioTab = v;
+        break;
+      case 'ui_search_history':
+        searchHistory = v;
+        break;
+      case 'lib_grid':
+        libraryGrid = v;
+        break;
+      case 'lib_recents_first':
+        libraryRecentsFirst = v;
+        break;
+      case 'pl_numbers':
+        playlistShowNumbers = v;
+        break;
+      case 'pl_drag':
+        playlistDragHandles = v;
+        break;
+      case 'play_karaoke':
+        karaokeOn = v;
+        break;
+      case 'beta_ai':
+        betaAiLyricsTranslate = v;
+        betaAiKaraokeSync = v;
+        break;
+      case 'beta_nav_collapse':
+        betaNavCollapseOnScroll = v;
+        break;
+      case 'beta_player_blur':
+        betaPlayerBlurDismiss = v;
+        break;
+      case 'beta_smart_queue':
+        betaSmartQueue = v;
+        break;
     }
+    await save();
   }
 
-  /// Quick check used by Search / Home later.
-  bool get shouldQueryYoutube => youtubeMusicEnabled;
-  bool get shouldQuerySpotify => spotifyEnabled;
-  bool get shouldQuerySoundCloud => soundCloudEnabled;
-  bool get shouldQueryAppleMusic => appleMusicEnabled;
-  bool get shouldQueryDeezer => deezerEnabled;
-  bool get shouldQueryInternetArchive => internetArchiveEnabled;
-  bool get shouldQueryAudius => audiusEnabled;
-  bool get shouldQueryJamendo => jamendoEnabled;
-  bool get shouldQueryBandcamp => bandcampEnabled;
-  bool get shouldQuerySupabase => true;
+  Future<void> setString(String key, String value) async {
+    switch (key) {
+      case 'slider_style':
+        sliderStyle = value;
+        break;
+      case 'slider_thumb':
+        sliderThumb = value;
+        break;
+      case 'time_display':
+        timeDisplay = value;
+        break;
+      case 'cover_style':
+        coverStyle = value;
+        break;
+      case 'artist_style':
+        artistStyle = value;
+        break;
+      case 'player_bg':
+        playerBackground = value;
+        break;
+      case 'pl_list_layout':
+        playlistListLayout = value;
+        break;
+      case 'pl_sort':
+        playlistDefaultSort = value;
+        break;
+      case 'pl_privacy':
+        playlistDefaultPrivacy = value;
+        break;
+      case 'home_density':
+        homeCardDensity = value;
+        break;
+      case 'locale':
+        locale = value;
+        break;
+      case 'profile_effect':
+        profileEffect = value;
+        break;
+      case 'profile_theme':
+        profileTheme = value;
+        break;
+      case 'player_font':
+        playerFont = value;
+        break;
+      case 'notif_sound':
+        notificationSound = value;
+        break;
+      default:
+        break;
+    }
+    await save();
+  }
+
+  Future<void> setHomeBackgroundPath(String? path) async {
+    homeBackgroundPath = path;
+    final p = await SharedPreferences.getInstance();
+    if (path == null || path.isEmpty) {
+      await p.remove('home_background_path');
+    } else {
+      await p.setString('home_background_path', path);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setHomeBackgroundDataUrl(String? dataUrl) async {
+    homeBackgroundDataUrl = dataUrl;
+    final p = await SharedPreferences.getInstance();
+    if (dataUrl == null || dataUrl.isEmpty) {
+      await p.remove('home_background_data');
+    } else {
+      // Cap ~1.5MB in prefs
+      if (dataUrl.length > 2000000) {
+        // still store but notify
+      }
+      await p.setString('home_background_data', dataUrl);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setPlayerLayout(List<String> layout) async {
+    playerLayout = List<String>.from(layout);
+    await save();
+  }
+
+  Future<void> save() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('theme_mode', themeModePreference);
+    await p.setBool('lg_enabled', liquidGlassEnabled);
+    await p.setDouble('lg_opacity', glassOpacity);
+    await p.setDouble('lg_blur', glassBlur);
+    await p.setBool('reduce_anim', reduceAnimations);
+    await p.setString('performance_profile', performanceProfile);
+    await p.setDouble('accessibility_text_scale', textScale);
+    await p.setBool('picture_in_picture_enabled', pictureInPictureEnabled);
+    await p.setBool('mini_player', showMiniPlayer);
+    await p.setBool('mini_player_scroll_collapse', miniPlayerCollapseOnScroll);
+    await p.setString('mini_player_collapsed_side', miniPlayerCollapsedSide);
+    await p.setBool('mini_player_show_lyrics', miniPlayerShowLyrics);
+    await p.setBool('amoled', amoled);
+    await p.setString('locale', locale);
+    await p.setString('player_font', playerFont);
+    await p.setString('selected_font_id', selectedFontId);
+    if (customFontPath != null) { await p.setString('custom_font_path', customFontPath!); }
+    if (fontFamily != null) { await p.setString('font_family', fontFamily!); }
+    await p.setString('profile_theme', profileTheme);
+    await p.setString('profile_effect', profileEffect);
+    await p.setString('profile_frame', profileFrame);
+    await p.setBool('history_local', historyLocal);
+    await p.setBool('profile_public', profilePublic);
+    await p.setBool('wrapped_share_affinity', wrappedShareAffinity);
+    await p.setBool('wrapped_share_location', wrappedShareLocation);
+    await p.setBool('dl_wifi', downloadsWifiOnly);
+    await p.setBool('crossfade', crossfade);
+    await p.setDouble('crossfade_sec', crossfadeSeconds);
+
+    await p.setString('slider_style', sliderStyle);
+    await p.setString('slider_thumb', sliderThumb);
+    await p.setString('time_display', timeDisplay);
+    await p.setString('cover_style', coverStyle);
+    await p.setString('artist_style', artistStyle);
+    await p.setBool('karaoke_on', karaokeOn);
+    await p.setString('player_bg', playerBackground);
+    await p.setStringList('player_layout', playerLayout);
+
+    await p.setString('pl_list_layout', playlistListLayout);
+    await p.setBool('pl_numbers', playlistShowNumbers);
+    await p.setBool('pl_drag', playlistDragHandles);
+    await p.setString('pl_sort', playlistDefaultSort);
+    await p.setString('pl_privacy', playlistDefaultPrivacy);
+
+    await p.setBool('home_sections', homeSectionsEnabled);
+    await p.setBool('lib_grid', libraryGrid);
+    await p.setBool('lib_recents', libraryRecentsFirst);
+    await p.setBool('show_radio', showRadioTab);
+    await p.setBool('search_history', searchHistory);
+    await p.setBool('compact_header', compactHeaderOnScroll);
+    await p.setBool('nav_labels', navLabels);
+    await p.setBool('nav_bubble', navBubble);
+    await p.setString('home_density', homeCardDensity);
+
+    await p.setBool('beta_ai_translate', betaAiLyricsTranslate);
+    await p.setBool('beta_ai_karaoke', betaAiKaraokeSync);
+    await p.setBool('beta_nav_collapse', betaNavCollapseOnScroll);
+    await p.setBool('beta_player_blur', betaPlayerBlurDismiss);
+    await p.setBool('beta_smart_queue', betaSmartQueue);
+    await p.setString('beta_groq_key', betaGroqKey);
+    await p.setString('beta_or_key', betaOpenRouterKey);
+    await p.setString('notif_sound', notificationSound);
+    await p.setBool('notif_sound_on', notificationSoundEnabled);
+
+    for (final e in flags.entries) {
+      await p.setBool('flag_${e.key}', e.value);
+    }
+    notifyListeners();
+  }
 }
