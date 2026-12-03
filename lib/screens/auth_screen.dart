@@ -131,34 +131,7 @@ class _AuthScreenState extends State<AuthScreen>
                       constraints: const BoxConstraints(maxWidth: 400),
                       child: Column(
                         children: [
-                          const SizedBox(height: 12),
-                          // Logo mark
-                          Container(
-                            width: 80,
-                            height: 80,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(22),
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  Color(0xffff5a62),
-                                  Color(0xffc41e3a),
-                                ],
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color:
-                                      const Color(0xfffc3c44).withOpacity(0.4),
-                                  blurRadius: 28,
-                                  offset: const Offset(0, 10),
-                                ),
-                              ],
-                            ),
-                            child: const Icon(Icons.music_note_rounded,
-                                color: Colors.white, size: 40),
-                          ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 24),
                           const Text(
                             'Nali',
                             style: TextStyle(
@@ -287,7 +260,79 @@ class _AuthScreenState extends State<AuthScreen>
                               ],
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 16),
+                          Text(
+                            t('O continúa con', 'Or continue with'),
+                            style: TextStyle(
+                                color: Colors.white.withOpacity(0.4),
+                                fontSize: 12),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final e in [
+                                ('google', 'Google'),
+                                ('apple', 'Apple'),
+                                ('microsoft', 'Microsoft'),
+                                ('discord', 'Discord'),
+                              ])
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white70,
+                                    side: BorderSide(
+                                        color: Colors.white.withOpacity(0.14)),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12)),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 10),
+                                  ),
+                                  onPressed: _loading
+                                      ? null
+                                      : () async {
+                                          setState(() {
+                                            _loading = true;
+                                            _error = null;
+                                          });
+                                          try {
+                                            await SupabaseService
+                                                .signInWithOAuthProvider(e.$1);
+                                            if (mounted &&
+                                                SupabaseService.isLoggedIn) {
+                                              Navigator.pushReplacementNamed(
+                                                  context, '/firstpage');
+                                            }
+                                          } catch (err) {
+                                            if (mounted) {
+                                              setState(() => _error = err
+                                                  .toString()
+                                                  .replaceFirst(
+                                                      'Exception: ', ''));
+                                            }
+                                          } finally {
+                                            if (mounted) {
+                                              setState(() => _loading = false);
+                                            }
+                                          }
+                                        },
+                                  child: Text(e.$2, style: const TextStyle(fontSize: 12.5)),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () => Navigator.pushReplacementNamed(
+                                context, '/firstpage'),
+                            child: Text(
+                              t('Saltar por ahora', 'Skip for now'),
+                              style: TextStyle(
+                                  color: Colors.white.withOpacity(0.42),
+                                  fontSize: 13),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           TextButton(
                             onPressed: () => setState(() {
                               _register = !_register;
