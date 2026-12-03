@@ -112,7 +112,10 @@ Future<void> _initializeAppServices() async {
 
   // This refresh is deliberately detached from the critical startup path.
   unawaited(NotificationService.instance.refreshFromFollows().catchError(
-    (Object error) => debugPrint('Nali startup [followed releases]: $error'),
+    (Object error) {
+      debugPrint('Nali startup [followed releases]: $error');
+      return 0;
+    },
   ));
 
   // Android's Media3 PlaybackService owns the one native MediaSession.
@@ -122,7 +125,7 @@ Future<void> _initializeAppServices() async {
     await optional('media-audio-service', initMediaAudioService);
   }
   await optional('system-ui-style', () async {
-    await SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ));
