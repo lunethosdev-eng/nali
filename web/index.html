@@ -34,28 +34,77 @@
       background: #0c0c0e;
     }
     body { min-height: 100vh; }
-    #nali-load-error {
-      display: none;
+    #nali-loading, #nali-load-error {
       box-sizing: border-box;
       min-height: 100vh;
       padding: 28px;
       color: #fff;
       background: #0c0c0e;
       font: 14px/1.5 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
     }
+    #nali-loading p, #nali-load-error p { max-width: 520px; color: #aaa; }
+    #nali-spinner {
+      width: 30px;
+      height: 30px;
+      border: 3px solid #39393d;
+      border-top-color: #fc3c44;
+      border-radius: 50%;
+      animation: nali-spin .8s linear infinite;
+    }
+    @keyframes nali-spin { to { transform: rotate(360deg); } }
+    #nali-load-error { display: none; }
   </style>
 </head>
 <body>
+  <div id="nali-loading" role="status" aria-live="polite">
+    <div id="nali-spinner" aria-hidden="true"></div>
+    <h2>Nali</h2>
+    <p>Iniciando la aplicación…</p>
+  </div>
   <div id="nali-load-error" role="alert">
-    <h2>No se pudo cargar Nali</h2>
-    <p>Comprueba la conexión y vuelve a cargar la página. Si el problema continúa, revisa que GitHub Pages esté publicando la carpeta build/web.</p>
+    <h2>No se pudo iniciar Nali</h2>
+    <p id="nali-load-error-detail">Comprueba la conexión y vuelve a cargar la página. Si el problema continúa, revisa la consola del navegador.</p>
+    <button type="button" onclick="window.location.reload()" style="margin-top:12px;padding:10px 18px;border:0;border-radius:8px;background:#fc3c44;color:#fff;font-weight:600">Volver a intentar</button>
   </div>
   <script>
-    window.addEventListener('error', function (event) {
-      if (event.target && event.target.tagName === 'SCRIPT') {
-        document.getElementById('nali-load-error').style.display = 'block';
+    (function () {
+      var loading = document.getElementById('nali-loading');
+      var errorPanel = document.getElementById('nali-load-error');
+      var detail = document.getElementById('nali-load-error-detail');
+      var firstFrame = false;
+      var timer = window.setTimeout(function () {
+        if (!firstFrame) showError('Nali tardó demasiado en mostrar su primera pantalla. Comprueba la conexión y los recursos publicados en GitHub Pages.');
+      }, 25000);
+
+      function showError(message) {
+        loading.style.display = 'none';
+        detail.textContent = message;
+        errorPanel.style.display = 'flex';
       }
-    }, true);
+
+      window.addEventListener('flutter-first-frame', function () {
+        firstFrame = true;
+        window.clearTimeout(timer);
+        loading.style.display = 'none';
+      }, { once: true });
+
+      window.addEventListener('error', function (event) {
+        if (event.target && event.target.tagName === 'SCRIPT') {
+          showError('No se pudo descargar un archivo de la aplicación (' + (event.target.src || 'script') + ').');
+        } else if (event.message) {
+          console.error('Nali web error:', event.message, event.error || '');
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (event) {
+        console.error('Nali web unhandled rejection:', event.reason);
+      });
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
