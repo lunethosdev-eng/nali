@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
-import 'package:nali/services/provider_service.dart';
+import 'package:nali/services/provider_service.dart' show ProviderService;
 import 'package:nali/services/custom_provider_service.dart';
 import 'package:nali/services/discord_connector_service.dart';
 import 'package:nali/services/account_sessions_service.dart';
