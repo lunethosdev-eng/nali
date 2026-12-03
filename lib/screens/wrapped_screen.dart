@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/listening_history.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
+import 'package:nali/services/audio_twins_service.dart';
 
 /// Nali Wrapped / Rap anual — auto-avance, motion, datos reales.
 class WrappedScreen extends StatefulWidget {
@@ -34,6 +36,7 @@ class _WrappedScreenState extends State<WrappedScreen>
   MapEntry<String, int>? topWeekArtist;
   int? estimatedAge;
   String displayName = 'Nali';
+  List<AudioTwin> twins = [];
 
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
@@ -137,6 +140,13 @@ class _WrappedScreenState extends State<WrappedScreen>
       estimatedAge = age;
       displayName = name;
     });
+    try {
+      await AudioTwinsService.instance.publishMyTaste();
+      final found = await AudioTwinsService.instance.findTwins(limit: 8);
+      if (mounted) setState(() => twins = found);
+    } catch (e) {
+      debugPrint('twins: $e');
+    }
     await WrappedScheduleService.instance.markSeenThisYear();
   }
 
@@ -454,36 +464,76 @@ class _WrappedScreenState extends State<WrappedScreen>
 
   Widget _affinity() {
     final show = SettingsService.instance.wrappedShareAffinity;
-    final showLoc = SettingsService.instance.wrappedShareLocation;
     return _shell(
-      title: t('Gustos similares', 'Similar taste'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      title: t('Audio twins', 'Audio twins'),
+      child: ListView(
         children: [
           Text(
             show
                 ? t(
-                    'Cuando otros usuarios compartan su Wrapped, verás perfiles con gustos parecidos${showLoc ? ' y su región (si lo permiten)' : ''}.',
-                    'When others share Wrapped, you’ll see profiles with similar taste${showLoc ? ' and their region (if allowed)' : ''}.',
+                    'Personas que escuchan canciones y artistas parecidos a ti.',
+                    'People who play songs and artists like you.',
                   )
                 : t(
-                    'Ocultaste tu nombre en afinidades. Cámbialo en Ajustes → Privacidad.',
-                    'You hid your name from affinities. Change it in Settings → Privacy.',
+                    'Ocultaste tu nombre en afinidades. Actívalo en Ajustes → Privacidad.',
+                    'You hid your name from affinities. Enable it in Settings → Privacy.',
                   ),
             style: TextStyle(
                 color: Colors.white.withOpacity(0.55), fontSize: 14, height: 1.4),
           ),
-          const SizedBox(height: 22),
-          if (topArtists.isNotEmpty)
+          const SizedBox(height: 16),
+          if (twins.isEmpty)
             Text(
               t(
-                'Tus anclas: ${topArtists.take(3).map((e) => e.key).join(', ')}',
-                'Your anchors: ${topArtists.take(3).map((e) => e.key).join(', ')}',
+                'Aún no hay twins públicos con overlap. Sigue escuchando y comparte afinidad.',
+                'No public twins with overlap yet. Keep listening and share affinity.',
               ),
-              style: const TextStyle(
-                  color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-          const SizedBox(height: 28),
+              style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 13),
+            )
+          else
+            ...twins.map((tw) {
+              final sub = <String>[];
+              if (tw.sharedArtists.isNotEmpty) {
+                sub.add(tw.sharedArtists.take(2).join(', '));
+              }
+              if (tw.region != null &&
+                  tw.region!.isNotEmpty &&
+                  SettingsService.instance.wrappedShareLocation) {
+                sub.add(tw.region!);
+              }
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xfffc3c44).withOpacity(0.2),
+                  backgroundImage: tw.avatarUrl != null && tw.avatarUrl!.startsWith('http')
+                      ? NetworkImage(tw.avatarUrl!)
+                      : null,
+                  child: tw.avatarUrl == null
+                      ? Text(
+                          tw.displayName.isNotEmpty
+                              ? tw.displayName[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(color: Colors.white))
+                      : null,
+                ),
+                title: Text(tw.displayName,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  sub.isEmpty
+                      ? t('${(tw.score * 100).round()}% en común',
+                          '${(tw.score * 100).round()}% match')
+                      : sub.join(' · '),
+                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
+                ),
+                trailing: Text(
+                  '${(tw.score * 100).round()}%',
+                  style: const TextStyle(
+                      color: Color(0xfffc3c44), fontWeight: FontWeight.w700),
+                ),
+              );
+            }),
+          const SizedBox(height: 24),
           Center(
             child: FilledButton(
               onPressed: () => Navigator.maybePop(context),
