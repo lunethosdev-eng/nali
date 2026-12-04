@@ -15,7 +15,7 @@ def flutterVersionName = localProperties.getProperty('flutter.versionName') ?: '
 
 android {
     namespace "com.pokke.music"
-    compileSdk 37
+    compileSdk 36
     ndkVersion flutter.ndkVersion
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -29,7 +29,7 @@ android {
         applicationId "com.pokke.app"
         manifestPlaceholders += [appAuthRedirectScheme: "pokke"]
         minSdk 26
-        targetSdk 36 // runtime target can stay 36; compileSdk 37 satisfies innertubex AAR
+        targetSdk 36 // Runtime target remains independent from compileSdk.
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
         multiDexEnabled true
