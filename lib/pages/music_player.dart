@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'dart:io';
+import 'package:nali/services/canvas_service.dart';
 import 'package:nali/services/soundcloud_download_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -836,7 +837,11 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     }
     final radius = style == 'rotating' ? 999.0 : 16.0;
 
-    Widget img = cover != null
+    final currentSong = _song ?? PlayerController.instance.current;
+    final canvasSong = currentSong is Map
+        ? Map<String, dynamic>.from(currentSong)
+        : null;
+    final stillCover = cover != null
         ? Image.network(
             cover.toString(),
             fit: BoxFit.cover,
@@ -849,6 +854,11 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
             color: Colors.white12,
             child: const Icon(Icons.music_note, size: 72, color: Colors.white24),
           );
+    Widget img = CanvasBackdrop(
+      song: canvasSong,
+      fit: BoxFit.cover,
+      fallback: stillCover,
+    );
 
     Widget framed = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
@@ -1317,7 +1327,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
 
     return AnimatedBuilder(
       animation: Listenable.merge(
-          [pc, SettingsService.instance, HeadphoneService.instance]),
+          [pc, SettingsService.instance, HeadphoneService.instance, CanvasService.instance]),
       builder: (context, _) {
         _syncFromController();
         final song = _song ?? pc.current;
