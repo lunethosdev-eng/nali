@@ -14,27 +14,14 @@ subprojects {
     project.evaluationDependsOn(':app')
 }
 
-// Force compileSdk ≥ 36 on Android library plugins without afterEvaluate
-// (afterEvaluate fails when the project is already evaluated).
+// AGP 9 uses the new Android DSL. Set the library extension's compileSdk
+// directly; assigning the legacy compileSdkVersion property can silently leave
+// older Flutter plugins (notably file_picker) on API 34.
 subprojects { sub ->
     sub.pluginManager.withPlugin("com.android.library") {
         def android = sub.extensions.findByName("android")
         if (android != null) {
-            try {
-                android.compileSdkVersion = 36
-            } catch (Throwable ignored) {
-                try { android.compileSdk = 36 } catch (Throwable ignored2) {}
-            }
-        }
-    }
-    sub.pluginManager.withPlugin("com.android.application") {
-        def android = sub.extensions.findByName("android")
-        if (android != null) {
-            try {
-                android.compileSdkVersion = 36
-            } catch (Throwable ignored) {
-                try { android.compileSdk = 36 } catch (Throwable ignored2) {}
-            }
+            android.compileSdk = 36
         }
     }
 }
