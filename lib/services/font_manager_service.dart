@@ -118,30 +118,38 @@ class FontManagerService {
 
   Future<String?> importFont() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      // file_picker 12: FilePicker.pickFiles (ya no existe .platform)
+      final dynamic result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['ttf', 'otf'],
         withData: true,
         allowMultiple: false,
       );
-      if (result == null || result.files.isEmpty) return null;
-      final picked = result.files.single;
+      if (result == null) return null;
+
+      // Soporta FilePickerResult (.files) o List<PlatformFile>
+      final List<dynamic> files = result is List
+          ? List<dynamic>.from(result)
+          : (result.files as List<dynamic>? ?? const []);
+      if (files.isEmpty) return null;
+      final picked = files.first;
       final bytes = await _readPlatformFileBytes(picked);
       if (bytes == null || bytes.isEmpty) {
         return 'No se pudieron leer los datos de la fuente.';
       }
       String? destination;
       try {
-        final safeFamily = picked.name.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+        final fileName = (picked.name ?? picked.path ?? 'font').toString();
+        final safeFamily = fileName.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
         final family =
             'NaliImported_${safeFamily.isEmpty ? 'Font' : safeFamily}';
         await _loadBytes(family, bytes);
         destination =
-            await font_storage.persistFont(picked.name, Uint8List.fromList(bytes));
+            await font_storage.persistFont(fileName, Uint8List.fromList(bytes));
         final settings = SettingsService.instance;
         settings.fontFamily = family;
         settings.customFontPath = destination;
-        settings.selectedFontId = 'custom:${picked.name}';
+        settings.selectedFontId = 'custom:${fileName}';
         await settings.save();
         settings.notifyListeners();
         return null;
@@ -154,7 +162,7 @@ class FontManagerService {
   }
 
   /// Compatible con file_picker 8–12 (bytes / path / xFile).
-  Future<Uint8List?> _readPlatformFileBytes(PlatformFile picked) async {
+  Future<Uint8List?> _readPlatformFileBytes(dynamic picked) async {
     try {
       final dynamic d = picked;
       final dynamic b = d.bytes;
