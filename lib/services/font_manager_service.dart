@@ -68,13 +68,14 @@ class FontManagerService {
   }
 
   Future<String?> importFont() async {
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['ttf', 'otf'],
       withData: true,
+      allowMultiple: false,
     );
-    if (result == null || result.files.isEmpty) return null;
-    final picked = result.files.single;
+    if (files.isEmpty) return null;
+    final picked = files.single;
     final bytes = picked.bytes;
     if (bytes == null || bytes.isEmpty) return 'No se pudieron leer los datos de la fuente.';
     String? destination;
