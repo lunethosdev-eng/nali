@@ -32,8 +32,9 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
   @override
   void initState() {
     super.initState();
-    CanvasService.instance.load();
-    _resolveAndPlay();
+    CanvasService.instance.load().then((_) {
+      if (mounted) _resolveAndPlay();
+    });
   }
 
   @override
