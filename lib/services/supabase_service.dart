@@ -24,7 +24,7 @@ class SupabaseService {
   static Future<void> init() async {
     await Supabase.initialize(
       url: kokoroUrl,
-      anonKey: kokoroAnonKey,
+      publishableKey: kokoroAnonKey,
     );
     kokoro = Supabase.instance.client;
     ukiyo = SupabaseClient(ukiyoUrl, ukiyoAnonKey);
