@@ -28,30 +28,41 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
   String? _activeUrl;
   bool _ready = false;
   bool _isGif = false;
+  int _resolveToken = 0;
 
   @override
   void initState() {
     super.initState();
+    CanvasService.instance.addListener(_onCanvasSettingsChanged);
     CanvasService.instance.load().then((_) {
       if (mounted) _resolveAndPlay();
     });
   }
 
+  void _onCanvasSettingsChanged() {
+    if (mounted) _resolveAndPlay();
+  }
+
+  String _songMediaKey(Map<String, dynamic>? song) => [
+        'id', 'title', 'apple_canvas_url', 'spotify_canvas_url',
+        'motion_url', 'video_url', 'animated_cover_url', 'canvas_url',
+        'gif_url', 'cover_url',
+      ].map((key) => song?[key]?.toString() ?? '').join('|');
+
   @override
   void didUpdateWidget(covariant CanvasBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldId = '${oldWidget.song?['id']}|${oldWidget.song?['title']}';
-    final newId = '${widget.song?['id']}|${widget.song?['title']}';
-    if (oldId != newId) {
+    if (_songMediaKey(oldWidget.song) != _songMediaKey(widget.song)) {
       _resolveAndPlay();
     }
   }
 
   Future<void> _resolveAndPlay() async {
+    final token = ++_resolveToken;
     final url = CanvasService.instance.resolveMediaUrl(widget.song);
     if (url == null || url.isEmpty) {
       await _disposeVc();
-      if (mounted) {
+      if (mounted && token == _resolveToken) {
         setState(() {
           _activeUrl = null;
           _ready = false;
@@ -66,7 +77,7 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
     final gif = lower.contains('.gif') || lower.contains('format=gif');
     if (gif) {
       await _disposeVc();
-      if (mounted) {
+      if (mounted && token == _resolveToken) {
         setState(() {
           _activeUrl = url;
           _isGif = true;
@@ -78,21 +89,31 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
 
     // Video
     await _disposeVc();
+    if (!mounted || token != _resolveToken) return;
     _activeUrl = url;
     _isGif = false;
     try {
       final c = VideoPlayerController.networkUrl(Uri.parse(url));
       _vc = c;
       await c.initialize().timeout(const Duration(seconds: 12));
+      if (!mounted || token != _resolveToken) {
+        await c.dispose();
+        if (identical(_vc, c)) _vc = null;
+        return;
+      }
       c.setLooping(CanvasService.instance.repeat);
       c.setVolume(0); // visual only
       await c.play();
-      if (!mounted) return;
+      if (!mounted || token != _resolveToken) {
+        await c.dispose();
+        if (identical(_vc, c)) _vc = null;
+        return;
+      }
       setState(() => _ready = true);
     } catch (e) {
       debugPrint('CanvasBackdrop video: $e');
-      await _disposeVc();
-      if (mounted) {
+      if (token == _resolveToken) await _disposeVc();
+      if (mounted && token == _resolveToken) {
         setState(() {
           _ready = false;
           // fall back to still cover via parent
@@ -112,6 +133,7 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
 
   @override
   void dispose() {
+    CanvasService.instance.removeListener(_onCanvasSettingsChanged);
     _disposeVc();
     super.dispose();
   }
