@@ -1,9 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SupabaseService {
-  // Nali user/auth backend — Nakama nali project.
+  // Nali Supabase (auth + profiles + social + announcements)
   static const String kokoroUrl = 'https://bxeaxqswfgqrsqrjaoym.supabase.co';
-  static const String kokoroAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4ZWF4cXN3ZmdxcnNxcmphb3ltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjgzMzUsImV4cCI6MjExMTg0NDMzNX0.NWRJiDSJV8NY546Xm0gYwrJPaUuEATXm1ldX1fB-KPQ';
+  static const String kokoroAnonKey = 'sb_publishable_2oYIOSRUyPIt506UVLRgTQ_iVUVXvLN';
 
   // Ukiyo server (real music tracks)
   static const String ukiyoUrl = 'https://esjoifsjljvymttinyhj.supabase.co';
