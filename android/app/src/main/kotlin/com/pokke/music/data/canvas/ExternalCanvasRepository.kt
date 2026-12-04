@@ -18,10 +18,18 @@ object ExternalCanvasRepository {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean = size > 256
     }
 
-    suspend fun find(title: String, artist: String, album: String?): CanvasArtwork? =
-        withContext(Dispatchers.IO) {
+    suspend fun find(
+        title: String,
+        artist: String,
+        album: String?,
+        appleEnabled: Boolean = true,
+        otherEnabled: Boolean = true,
+    ): CanvasArtwork? = withContext(Dispatchers.IO) {
             if (title.isBlank() || artist.isBlank()) return@withContext null
-            val key = listOf(title, artist, album.orEmpty()).joinToString("|") {
+            val key = listOf(
+                title, artist, album.orEmpty(),
+                "apple=$appleEnabled", "other=$otherEnabled",
+            ).joinToString("|") {
                 it.trim().lowercase().replace(Regex("\\s+"), " ")
             }
             val now = System.currentTimeMillis()
@@ -34,12 +42,17 @@ object ExternalCanvasRepository {
             // Each provider independently validates its catalogue match. The
             // final check is deliberately repeated here: a wrong Canvas is
             // more noticeable than falling back to the static cover.
-            val match = runCatching { AppleMusicCanvas.search(title, artist, album) }.getOrNull()
-                ?.takeIf { it.matches(title, artist, album) }
-                ?: runCatching { TidalCanvas.search(title, artist, album) }.getOrNull()
+            val appleMatch = if (appleEnabled) {
+                runCatching { AppleMusicCanvas.search(title, artist, album) }.getOrNull()
                     ?.takeIf { it.matches(title, artist, album) }
-                ?: runCatching { CommunityCanvas.search(title, artist, album) }.getOrNull()
+            } else null
+            val otherMatch = if (otherEnabled) {
+                runCatching { TidalCanvas.search(title, artist, album) }.getOrNull()
                     ?.takeIf { it.matches(title, artist, album) }
+                    ?: runCatching { CommunityCanvas.search(title, artist, album) }.getOrNull()
+                        ?.takeIf { it.matches(title, artist, album) }
+            } else null
+            val match = appleMatch ?: otherMatch
             synchronized(cache) { cache[key] = Entry(match, now) }
             match
         }
