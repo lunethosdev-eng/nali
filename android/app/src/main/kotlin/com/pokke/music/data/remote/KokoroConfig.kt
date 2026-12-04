@@ -2,13 +2,12 @@ package com.pokke.music.data.remote
 
 /**
  * User accounts / profiles / playlists / emblems.
- * Migrated from Kokoro project → Pokke Users (llkatqhbganntyhppchl).
+ * Nali user/auth backend — Nakama nali project.
  */
 object KokoroConfig {
-    const val SUPABASE_URL = "https://llkatqhbganntyhppchl.supabase.co"
-    const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Afmf4tdJtcBErimeAN6abg_ZtbGKInb"
-    const val SUPABASE_ANON_KEY =
-        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxsa2F0cWhiZ2FubnR5aHBwY2hsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM4ODI4NTMsImV4cCI6MjEwOTQ1ODg1M30.rJkAJVMGqTeYV9ToEAEH25JhPOjOPZyeoPPakReuuT8"
+    const val SUPABASE_URL = "https://bxeaxqswfgqrsqrjaoym.supabase.co"
+    const val SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4ZWF4cXN3ZmdxcnNxcmphb3ltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjgzMzUsImV4cCI6MjExMTg0NDMzNX0.NWRJiDSJV8NY546Xm0gYwrJPaUuEATXm1ldX1fB-KPQ"
+    const val SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4ZWF4cXN3ZmdxcnNxcmphb3ltIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjgzMzUsImV4cCI6MjExMTg0NDMzNX0.NWRJiDSJV8NY546Xm0gYwrJPaUuEATXm1ldX1fB-KPQ"
 
     const val PROFILES = "/rest/v1/profiles"
     const val PLAYLISTS = "/rest/v1/playlists"
