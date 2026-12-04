@@ -50,7 +50,7 @@ data class InstalledPlugin(
 class PluginRepository(private val context: Context) {
     companion object {
         const val PACKAGE_PREFIX =
-            "https://llkatqhbganntyhppchl.supabase.co/storage/v1/object/public/tori-plugin-packages/"
+            "https://bxeaxqswfgqrsqrjaoym.supabase.co/storage/v1/object/public/tori-plugin-packages/"
         private const val MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
         private const val MAX_UNPACKED_BYTES = 50L * 1024 * 1024
         private const val MAX_ENTRIES = 256
