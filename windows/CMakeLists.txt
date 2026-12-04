@@ -7,10 +7,11 @@ cmake_minimum_required(VERSION 3.14)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "Minimum policy version for dependencies")
 project(musicplayer LANGUAGES CXX)
 
-# Visual Studio 18 / MSVC 14.51 rejects deprecated experimental coroutine headers
-# still included by some Flutter plugins. Keep the compatibility macro global.
+# Use C++20 for the Windows plugin toolchain. C++23 makes older bundled WebRTC
+# headers emit STL4034 deprecation diagnostics, which Flutter's /WX turns into errors.
+# Keep the narrow experimental-coroutine compatibility macro for legacy plugins.
 add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
-set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The name of the executable created for the application. Change this to change
