@@ -95,11 +95,12 @@ Deno.serve(async (request: Request) => {
   try {
     const body = await request.json();
     const videoId = String(body?.videoId ?? body?.youtube_id ?? "").trim();
+    const force = body?.force === true;
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
       return Response.json({ error: "invalid_video_id" }, { status: 400, headers: CORS });
     }
 
-    const cached = cache.get(videoId);
+    const cached = force ? undefined : cache.get(videoId);
     if (cached && cached.expires > Date.now()) {
       return Response.json({
         audio_url: cached.url,
