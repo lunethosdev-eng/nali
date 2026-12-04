@@ -51,11 +51,9 @@ class NaliLinks {
   /// the legacy C++ vector helper that failed under the CI MSVC toolchain.
   static Future<void> share(String title, Uri link,
       {String? description}) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        text: message(title, link, description: description),
-        subject: title,
-      ),
+    await Share.share(
+      message(title, link, description: description),
+      subject: title,
     );
   }
 }
