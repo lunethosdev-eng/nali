@@ -83,6 +83,7 @@ class PokkeAndroidPlayerHost(context: Context) : PlayerHost by PokkeDefaultPlaye
         val preferences = UserPreferences(app)
         localCanvasEnabled = runCatching { preferences.pokkeAnimatedCoversEnabled.first() }.getOrDefault(true)
         val externalEnabled = runCatching { preferences.externalCanvasEnabled.first() }.getOrDefault(true)
+        val appleEnabled = runCatching { preferences.appleCanvasEnabled.first() }.getOrDefault(false)
         val spotifyEnabled = runCatching { preferences.spotifyCanvasEnabled.first() }.getOrDefault(false)
         val spotifyConnected = ExternalAuthStore(app).sessions().any { it.provider.equals("spotify", ignoreCase = true) }
         val source = artworkFor(song.videoId)
@@ -94,8 +95,14 @@ class PokkeAndroidPlayerHost(context: Context) : PlayerHost by PokkeDefaultPlaye
             runCatching { SpotifyCanvasProvider.find(song.title, song.artist, song.albumName) }
                 .getOrNull()?.takeIf { it.matches(song.title, song.artist, song.albumName) }?.let { return it }
         }
-        if (externalEnabled) {
-            ExternalCanvasRepository.find(song.title, song.artist, song.albumName)?.let { return it }
+        if (externalEnabled || appleEnabled) {
+            ExternalCanvasRepository.find(
+                song.title,
+                song.artist,
+                song.albumName,
+                appleEnabled = appleEnabled,
+                otherEnabled = externalEnabled,
+            )?.let { return it }
         }
         return canvasForSong(song)
     }
