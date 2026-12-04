@@ -71,7 +71,14 @@ void main() {
 Future<void> _initializeAppServices() async {
   // Supabase is required by the boot/auth routes. Fail explicitly instead of
   // leaving the browser blank forever if its initialization cannot complete.
-  await SupabaseService.init().timeout(const Duration(seconds: 20));
+  try {
+    await SupabaseService.init().timeout(const Duration(seconds: 20));
+  } catch (error, stack) {
+    Error.throwWithStackTrace(
+      StateError('Supabase.initialize no pudo completarse: $error'),
+      stack,
+    );
+  }
 
   Future<void> optional(String name, Future<void> Function() task) async {
     try {
@@ -122,7 +129,7 @@ Future<void> _initializeAppServices() async {
     await optional('media-audio-service', initMediaAudioService);
   }
   await optional('system-ui-style', () async {
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    await SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ));
@@ -477,12 +484,17 @@ class _BootGateState extends State<_BootGate> {
   }
 
   Future<void> _go() async {
+    if (mounted && _error != null) setState(() => _error = null);
     try {
       await _appBootstrap.timeout(const Duration(seconds: 45));
       if (!mounted) return;
       final p = await SharedPreferences.getInstance()
           .timeout(const Duration(seconds: 3));
-      final seen = p.getBool('welcome_seen') ?? false;
+      // Browser localStorage can retain a value written by an older web build
+      // with a different type. getBool/getString perform strict casts and can
+      // throw a minified Dart TypeError before the first route is shown.
+      final seenValue = p.get('welcome_seen');
+      final seen = seenValue == true || seenValue == 'true' || seenValue == 1;
       if (!mounted) return;
       // 1+ diciembre: abrir Wrapped primero si aún no lo vio este año
       try {
@@ -497,7 +509,8 @@ class _BootGateState extends State<_BootGate> {
         Navigator.pushReplacementNamed(context, '/welcome');
         return;
       }
-      final pending = p.getString('nali_pending_route');
+      final pendingValue = p.get('nali_pending_route');
+      final pending = pendingValue is String ? pendingValue : null;
       if (pending != null && pending.isNotEmpty) {
         await p.remove('nali_pending_route');
         if (!mounted) return;
@@ -539,14 +552,21 @@ class _BootGateState extends State<_BootGate> {
                     const Text('Error al iniciar',
                         style: TextStyle(color: Colors.white, fontSize: 16)),
                     const SizedBox(height: 8),
-                    Text(_error!,
-                        style: TextStyle(color: Colors.white54, fontSize: 12),
-                        textAlign: TextAlign.center),
+                    SelectableText(
+                      _error!,
+                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                      textAlign: TextAlign.center,
+                    ),
                     const SizedBox(height: 16),
                     const Text(
-                      'Comprueba tu conexión y vuelve a cargar la página.',
+                      'El inicio se detuvo por un error interno. Recarga la página; si persiste, comparte el mensaje y la consola del navegador.',
                       style: TextStyle(color: Colors.white54, fontSize: 12),
                       textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _go,
+                      child: const Text('Reintentar'),
                     ),
                   ],
                 ),
