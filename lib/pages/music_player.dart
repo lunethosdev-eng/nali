@@ -838,9 +838,9 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     final radius = style == 'rotating' ? 999.0 : 16.0;
 
     final currentSong = _song ?? PlayerController.instance.current;
-    final canvasSong = currentSong is Map
-        ? Map<String, dynamic>.from(currentSong)
-        : null;
+    final canvasSong = currentSong == null
+        ? null
+        : Map<String, dynamic>.from(currentSong as Map);
     final stillCover = cover != null
         ? Image.network(
             cover.toString(),
