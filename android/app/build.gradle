@@ -17,7 +17,11 @@ android {
     namespace "com.pokke.music"
     compileSdk 37
     ndkVersion flutter.ndkVersion
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
     kotlinOptions { jvmTarget = '17' }
     buildFeatures { compose true; buildConfig true }
     sourceSets { main.java.srcDirs += 'src/main/kotlin' }
@@ -50,6 +54,7 @@ def newPipeExtractorStripped = tasks.register('stripNewPipeExtractorUtils', Jar)
 }
 
 dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation project(':bitchord-sharedui')
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'androidx.multidex:multidex:2.0.1'
