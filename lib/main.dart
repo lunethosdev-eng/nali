@@ -84,7 +84,7 @@ Future<void> _initializeAppServices() async {
     }
   }
 
-  await optional('settings', SettingsService.instance.load);
+  await optional('settings', () => SettingsService.instance.load());
 
   if (NativePlayerBridge.instance.supported) {
     await optional('picture-in-picture', () async {
@@ -96,32 +96,40 @@ Future<void> _initializeAppServices() async {
   }
 
   await Future.wait([
-    optional('providers', ProviderService.instance.load),
-    optional('custom-providers', CustomProviderService.instance.load),
-    optional('discord', DiscordConnectorService.instance.load),
-    optional('font', FontManagerService.instance.applySavedFont),
-    optional('listening-history', ListeningHistory.instance.load),
+    optional('providers', () => ProviderService.instance.load()),
+    optional('custom-providers', () => CustomProviderService.instance.load()),
+    optional('discord', () => DiscordConnectorService.instance.load()),
+    optional('font', () => FontManagerService.instance.applySavedFont()),
+    optional('listening-history', () => ListeningHistory.instance.load()),
   ]);
 
-  await optional('player-session', PlayerController.instance.restoreSession);
+  // Resolve the singleton inside the guarded callback. Evaluating the method
+  // tear-off before calling optional() allowed a synchronous plugin/type error
+  // in AudioPlayer's constructor to escape the guard and abort Web startup.
+  await optional('player-session', () => PlayerController.instance.restoreSession());
 
   await Future.wait([
-    optional('local-music', LocalMusicService.instance.load),
-    optional('notifications', NotificationService.instance.load),
-    optional('local-push', LocalPushService.instance.init),
-    optional('fcm', FcmService.instance.init),
+    optional('local-music', () => LocalMusicService.instance.load()),
+    optional('notifications', () => NotificationService.instance.load()),
+    if (kIsWeb)
+      Future<void>.value()
+    else ...[
+      optional('local-push', () => LocalPushService.instance.init()),
+      optional('fcm', () => FcmService.instance.init()),
+    ],
   ]);
 
   // refreshFromFollows devuelve Future<int>.
   // El manejador de errores también debe devolver un int.
-  unawaited(
-    NotificationService.instance.refreshFromFollows().catchError(
-      (Object error) {
-        debugPrint('Nali startup [followed releases]: $error');
-        return 0;
-      },
-    ),
-  );
+  // Defer singleton construction too: a synchronous plugin initialization
+  // failure must not escape from an unawaited expression during app startup.
+  unawaited(Future<void>.microtask(() async {
+    try {
+      await NotificationService.instance.refreshFromFollows();
+    } catch (error, stack) {
+      debugPrint('Nali startup [followed releases]: $error\n$stack');
+    }
+  }));
 
   // Android Media3 mantiene la única MediaSession nativa.
   if (!kIsWeb &&
