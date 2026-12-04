@@ -2,6 +2,7 @@ package com.pokke.music.data.youtube
 
 import android.content.Context
 import android.os.SystemClock
+import android.os.Build
 import android.util.Log
 import android.webkit.CookieManager
 import com.music.bitchord.data.MonotonicClock
@@ -36,6 +37,12 @@ object AndroidInnerTubeBootstrap {
                     }
                 }
             } else null
+            TrackLog.headerLines = {
+                listOf(
+                    "build: ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})",
+                    "device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+                )
+            }
             InnerTubeXResolver.debugLogging = BuildConfig.DEBUG
 
             val preferences = app.getSharedPreferences(
