@@ -47,13 +47,15 @@ class NaliLinks {
     return '$prefix\n$link';
   }
 
-  /// share_plus 10.x API (Share.share). SharePlus/ShareParams is 12.x-only
-  /// and broke Windows CI with the newer C++ plugin headers.
+  /// Current share_plus API. The newer Windows implementation also avoids
+  /// the legacy C++ vector helper that failed under the CI MSVC toolchain.
   static Future<void> share(String title, Uri link,
       {String? description}) async {
-    await Share.share(
-      message(title, link, description: description),
-      subject: title,
+    await SharePlus.instance.share(
+      ShareParams(
+        text: message(title, link, description: description),
+        subject: title,
+      ),
     );
   }
 }
