@@ -69,10 +69,21 @@ Future<void> _initializeAppServices() async {
   try {
     await SupabaseService.init().timeout(const Duration(seconds: 20));
   } catch (error, stack) {
-    Error.throwWithStackTrace(
-      StateError('Supabase.initialize no pudo completarse: $error'),
-      stack,
-    );
+    // En web, un TypeError de interop no debe dejar la app en pantalla negra:
+    // reintentamos una vez y si falla, dejamos continuar (auth no estará listo).
+    debugPrint('Nali Supabase init error: $error\n$stack');
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await SupabaseService.init().timeout(const Duration(seconds: 15));
+    } catch (error2, stack2) {
+      debugPrint('Nali Supabase init retry failed: $error2\n$stack2');
+      if (!kIsWeb) {
+        Error.throwWithStackTrace(
+          StateError('Supabase.initialize no pudo completarse: $error2'),
+          stack2,
+        );
+      }
+    }
   }
 
   Future<void> optional(String name, Future<void> Function() task) async {
@@ -715,10 +726,14 @@ class _BootGateState extends State<_BootGate> {
       );
     } catch (e, stack) {
       debugPrint('BootGate error: $e\n$stack');
-
       if (!mounted) return;
-
-      setState(() => _error = 'No se pudo iniciar Nali: $e');
+      // Preferir entrar a welcome/auth antes que quedarse en error permanente.
+      try {
+        Navigator.pushReplacementNamed(context, '/welcome');
+        return;
+      } catch (_) {
+        setState(() => _error = 'No se pudo iniciar Nali: $e');
+      }
     }
   }
 
