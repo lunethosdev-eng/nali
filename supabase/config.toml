@@ -1,6 +1,4 @@
-# Edge Function authentication mirrors the deployed Supabase project.
-[functions.review-plugin]
-verify_jwt = false
+project_id = "bxeaxqswfgqrsqrjaoym"
 
 [functions.soundcloud-catalog]
 verify_jwt = true
@@ -18,9 +16,6 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.delete-account]
-verify_jwt = true
-
-[functions.soundcloud-link]
 verify_jwt = true
 
 [functions.youtube-music-stream]
