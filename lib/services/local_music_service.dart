@@ -94,16 +94,16 @@ class LocalMusicService extends ChangeNotifier {
     if (!ok && Platform.isAndroid) {
       // still try file_picker — SAF may work without broad storage
     }
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: _audioExt.toList(),
       allowMultiple: true,
       withData: false,
     );
-    if (result == null || result.files.isEmpty) return 0;
+    if (files.isEmpty) return 0;
     var added = 0;
     final existing = tracks.map((t) => t['path'].toString()).toSet();
-    for (final f in result.files) {
+    for (final f in files) {
       final path = f.path;
       if (path == null || path.isEmpty) continue;
       if (!_isAudio(path)) continue;
@@ -118,7 +118,7 @@ class LocalMusicService extends ChangeNotifier {
 
   /// Pick a folder and import all audio files inside (recursive, shallow-safe).
   Future<int> pickFolder() async {
-    final dir = await FilePicker.platform.getDirectoryPath();
+    final dir = await FilePicker.getDirectoryPath();
     if (dir == null || dir.isEmpty) return 0;
     return importFolder(dir);
   }
