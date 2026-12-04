@@ -37,7 +37,7 @@ dependencies:
   path_provider: ^2.1.6
   permission_handler: ^11.3.0
   flutter_webrtc: ^0.12.1
-  share_plus: ^13.3.1
+  share_plus: ^12.0.2
   connectivity_plus: ^6.0.3
   url_launcher: ^6.2.5
   webview_flutter: ^4.7.0
@@ -71,12 +71,7 @@ flutter:
     - assets/dj/nugget_dj/pause/
     - assets/dj/nugget_dj/skip/
     - assets/dj/nugget_dj/shuffle/
-    - assets/dj/nugget_dj/playlist_end/
     - assets/dj/nugget_dj/low_battery/
     - assets/dj/nugget_dj/building_playlist/
     - assets/dj/nugget_dj/favorites/
     - assets/dj/nugget_dj/transitions/
-
-dependency_overrides:
-  # Pin the JNI-based Android implementation to avoid the obsolete Registrar API.
-  path_provider_android: ^2.3.1
