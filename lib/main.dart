@@ -122,7 +122,7 @@ Future<void> _initializeAppServices() async {
     await optional('media-audio-service', initMediaAudioService);
   }
   await optional('system-ui-style', () async {
-    await SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ));
