@@ -144,7 +144,7 @@ fun AdminPanelScreen(
                 0 -> {
                     Text("Servidor de usuarios (Pokke Users)", color = Accent, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    InfoCard("Proyecto", "llkatqhbganntyhppchl · https://llkatqhbganntyhppchl.supabase.co")
+                    InfoCard("Proyecto", "bxeaxqswfgqrsqrjaoym · https://bxeaxqswfgqrsqrjaoym.supabase.co")
                     InfoCard("Auth", "Perfiles, favoritos, playlists, emblemas, mensajes")
                     InfoCard("Owner", ownerEmail)
                 }
