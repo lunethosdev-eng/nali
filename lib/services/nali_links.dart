@@ -47,13 +47,14 @@ class NaliLinks {
     return '$prefix\n$link';
   }
 
-  /// Current share_plus API. The newer Windows implementation also avoids
-  /// the legacy C++ vector helper that failed under the CI MSVC toolchain.
+  /// Share a canonical Nali content link through the platform share sheet.
   static Future<void> share(String title, Uri link,
       {String? description}) async {
-    await Share.share(
-      message(title, link, description: description),
-      subject: title,
+    await SharePlus.instance.share(
+      ShareParams(
+        text: message(title, link, description: description),
+        subject: title,
+      ),
     );
   }
 }
