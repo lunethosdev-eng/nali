@@ -19,11 +19,15 @@ import kotlinx.coroutines.launch
 import com.pokke.music.player.PlayerController
 import com.pokke.music.player.PokkeAndroidPlayerHost
 import com.pokke.music.player.PokkeCanvasPlayerHost
+import com.pokke.music.data.youtube.AndroidInnerTubeBootstrap
 
 class MainActivity : AudioServiceActivity() {
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // BitChord's shared resolver requires its Android clock, persistent
+        // config and PoToken WebView minter before the player is initialized.
+        AndroidInnerTubeBootstrap.install(applicationContext)
         PlayerController.init(this)
         PokkeAndroidPlayerHost.install(applicationContext)
         PokkeCanvasPlayerHost.install(applicationContext)
