@@ -112,10 +112,7 @@ Future<void> _initializeAppServices() async {
 
   // This refresh is deliberately detached from the critical startup path.
   unawaited(NotificationService.instance.refreshFromFollows().catchError(
-    (Object error) {
-      debugPrint('Nali startup [followed releases]: $error');
-      return 0;
-    },
+    (Object error) => debugPrint('Nali startup [followed releases]: $error'),
   ));
 
   // Android's Media3 PlaybackService owns the one native MediaSession.
@@ -125,7 +122,7 @@ Future<void> _initializeAppServices() async {
     await optional('media-audio-service', initMediaAudioService);
   }
   await optional('system-ui-style', () async {
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    await SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ));
@@ -518,8 +515,8 @@ class _BootGateState extends State<_BootGate> {
         context,
         SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
       );
-    } catch (e) {
-      debugPrint('BootGate error: $e');
+    } catch (e, stack) {
+      debugPrint('BootGate error: $e\n$stack');
       if (!mounted) return;
       // Keep a visible diagnostic screen when a required service (Supabase)
       // cannot initialize. Do not touch its late client in this error branch.
