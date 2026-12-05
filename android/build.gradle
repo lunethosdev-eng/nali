@@ -10,20 +10,23 @@ rootProject.buildDir = '../build'
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
 }
-subprojects {
-    project.evaluationDependsOn(':app')
-}
 
-// Keep every Flutter Android plugin on the same compile SDK as the app.
-// Some older plugin build.gradle files set compileSdk 34 during evaluation;
-// a withPlugin callback alone can run before that assignment. Re-apply the
-// value after each Android library project has finished evaluating.
+// AGP 8+/9: no afterEvaluate ni mutar compileSdk después de leído.
+// finalizeDsl es el hook soportado para ajustar DSL de módulos (p.ej. :audio_service).
 subprojects { sub ->
     sub.pluginManager.withPlugin("com.android.library") {
-        sub.afterEvaluate {
-            def android = sub.extensions.findByName("android")
-            if (android != null) {
-                android.compileSdk = 36
+        def components = sub.extensions.findByName("androidComponents")
+        if (components != null) {
+            try {
+                components.finalizeDsl { ext ->
+                    try {
+                        ext.compileSdk = 36
+                    } catch (Throwable ignored) {
+                        try { ext.compileSdkVersion = 36 } catch (Throwable ignored2) {}
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Si el plugin no expone finalizeDsl, no forzar (evita "too late").
             }
         }
     }
