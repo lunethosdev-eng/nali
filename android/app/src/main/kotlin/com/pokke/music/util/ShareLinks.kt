@@ -45,7 +45,8 @@ object ShareLinks {
         uri ?: return null
         if (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) {
             val fragment = uri.fragment.orEmpty()
-            if (uri.host == "lunethosdev-eng.github.io" && uri.path.startsWith("/nali/") && fragment.startsWith("/")) {
+            val path = uri.path.orEmpty()
+            if (uri.host == "lunethosdev-eng.github.io" && path.startsWith("/nali/") && fragment.startsWith("/")) {
                 val route = Uri.parse(fragment)
                 val segments = route.pathSegments
                 if (segments.size >= 2) return target(segments[0], segments[1])
