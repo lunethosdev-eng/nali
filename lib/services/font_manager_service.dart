@@ -30,7 +30,6 @@ class FontManagerService {
       'Nothing Font 5x7',
       [
         'assets/fonts/nothing-font-5x7.otf',
-        'assets/fonts/nothing-font-5x7 (1).otf',
         'fonts/nothing-font-5x7.otf',
       ],
       'NaliNothing5x7',
@@ -118,38 +117,31 @@ class FontManagerService {
 
   Future<String?> importFont() async {
     try {
-      // file_picker 12: FilePicker.pickFiles (ya no existe .platform)
-      final dynamic result = await FilePicker.pickFiles(
+      // file_picker 8.x: FilePicker.platform.pickFiles → FilePickerResult?
+      final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['ttf', 'otf'],
         withData: true,
         allowMultiple: false,
       );
-      if (result == null) return null;
-
-      // Soporta FilePickerResult (.files) o List<PlatformFile>
-      final List<dynamic> files = result is List
-          ? List<dynamic>.from(result)
-          : (result.files as List<dynamic>? ?? const []);
-      if (files.isEmpty) return null;
-      final picked = files.first;
+      if (result == null || result.files.isEmpty) return null;
+      final picked = result.files.single;
       final bytes = await _readPlatformFileBytes(picked);
       if (bytes == null || bytes.isEmpty) {
         return 'No se pudieron leer los datos de la fuente.';
       }
-      String? destination;
       try {
-        final fileName = (picked.name ?? picked.path ?? 'font').toString();
+        final fileName = picked.name;
         final safeFamily = fileName.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
         final family =
             'NaliImported_${safeFamily.isEmpty ? 'Font' : safeFamily}';
         await _loadBytes(family, bytes);
-        destination =
+        final destination =
             await font_storage.persistFont(fileName, Uint8List.fromList(bytes));
         final settings = SettingsService.instance;
         settings.fontFamily = family;
         settings.customFontPath = destination;
-        settings.selectedFontId = 'custom:${fileName}';
+        settings.selectedFontId = 'custom:$fileName';
         await settings.save();
         settings.notifyListeners();
         return null;
