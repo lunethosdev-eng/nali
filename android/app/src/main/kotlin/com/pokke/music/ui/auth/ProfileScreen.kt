@@ -781,7 +781,6 @@ fun ProfileScreen(repository: AuthRepository, onBack: () -> Unit, onSignedOut: (
         Spacer(Modifier.height(40.dp))
         }
     }
-}
 
 @Composable private fun ProfileTopButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
