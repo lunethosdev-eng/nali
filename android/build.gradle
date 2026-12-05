@@ -20,9 +20,9 @@ subprojects { sub ->
             try {
                 components.finalizeDsl { ext ->
                     try {
-                        ext.compileSdk = 36
+                        ext.compileSdk = 37
                     } catch (Throwable ignored) {
-                        try { ext.compileSdkVersion = 36 } catch (Throwable ignored2) {}
+                        try { ext.compileSdkVersion = 37 } catch (Throwable ignored2) {}
                     }
                 }
             } catch (Throwable ignored) {
