@@ -10,16 +10,16 @@ import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/services/audio_twins_service.dart';
 
 /// Nali Wrapped / Rap anual — auto-avance, motion, datos reales.
-class WrappedScreen extends StatefulWidget {
+class WrapScreen extends StatefulWidget {
   final int? year;
   final bool fromForceLaunch;
-  const WrappedScreen({super.key, this.year, this.fromForceLaunch = false});
+  const WrapScreen({super.key, this.year, this.fromForceLaunch = false});
 
   @override
-  State<WrappedScreen> createState() => _WrappedScreenState();
+  State<WrapScreen> createState() => _WrappedScreenState();
 }
 
-class _WrappedScreenState extends State<WrappedScreen>
+class _WrappedScreenState extends State<WrapScreen>
     with TickerProviderStateMixin {
   late final int year;
   late final PageController _pages;
