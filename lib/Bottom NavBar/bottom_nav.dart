@@ -38,61 +38,61 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
   late AnimationController _bubbleCtrl;
   late Animation<double> _bubbleScale;
 
+  bool get _showBrowse => SettingsService.instance.showBrowseTab;
+
   List<Widget> get _pages {
-    final base = <Widget>[
-      HomePage(),
-      BrowsePage(),
-      LibraryPage(),
-      SearchPage(),
-    ];
-    if (DjService.instance.placement == 'nav') {
-      // Insert Radio before Search
-      return [
-        base[0],
-        base[1],
-        base[2],
-        DjPlayerPage(),
-        base[3],
-      ];
-    }
-    return base;
+    final pages = <Widget>[HomePage()];
+    if (_showBrowse) pages.add(BrowsePage());
+    pages.add(LibraryPage());
+    if (DjService.instance.placement == 'nav') pages.add(DjPlayerPage());
+    pages.add(SearchPage());
+    return pages;
   }
 
   List<String> get _dynamicLabels {
-    final base = ['Home', 'Browse', 'Library', 'Search'];
-    if (DjService.instance.placement == 'nav') {
-      return ['Home', 'Browse', 'Library', 'Radio', 'Search'];
-    }
-    return base;
+    final labels = <String>['Home'];
+    if (_showBrowse) labels.add('Browse');
+    labels.add('Library');
+    if (DjService.instance.placement == 'nav') labels.add('Radio');
+    labels.add('Search');
+    return labels;
   }
 
   List<IconData> get _dynamicIcons {
-    final base = [
-      Icons.home_rounded,
-      Icons.grid_view_rounded,
-      Icons.library_music_rounded,
-      Icons.search_rounded,
-    ];
-    if (DjService.instance.placement == 'nav') {
-      return [
-        Icons.home_rounded,
-        Icons.grid_view_rounded,
-        Icons.library_music_rounded,
-        Icons.radio_rounded,
-        Icons.search_rounded,
-      ];
-    }
-    return base;
+    final icons = <IconData>[Icons.home_rounded];
+    if (_showBrowse) icons.add(Icons.grid_view_rounded);
+    icons.add(Icons.library_music_rounded);
+    if (DjService.instance.placement == 'nav') icons.add(Icons.radio_rounded);
+    icons.add(Icons.search_rounded);
+    return icons;
   }
 
   // icons via _dynamicIcons
 
   // labels via _dynamicLabels
 
-  static const _collapsedMain = [0, 2]; // Home, Library
-  int get _searchIdx => DjService.instance.placement == 'nav' ? 4 : 3;
-  int? get _radioIdx =>
-      DjService.instance.placement == 'nav' ? 3 : null;
+  /// Home + Library indices when Browse is hidden: 0, 1
+  List<int> get _collapsedMain {
+    if (_showBrowse) return const [0, 2];
+    return const [0, 1];
+  }
+
+  int get _searchIdx {
+    var i = 1; // after Home
+    if (_showBrowse) i++;
+    i++; // Library
+    if (DjService.instance.placement == 'nav') i++; // Radio
+    return i; // Search
+  }
+
+  int? get _radioIdx {
+    if (DjService.instance.placement != 'nav') return null;
+    var i = 1;
+    if (_showBrowse) i++;
+    i++; // Library
+    return i;
+  }
+
   bool get _onRadioTab =>
       _radioIdx != null && _selectedIndex == _radioIdx;
 
