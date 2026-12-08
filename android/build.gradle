@@ -1,0 +1,37 @@
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url "https://jitpack.io" }
+    }
+}
+
+rootProject.buildDir = '../build'
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+
+// AGP 8+/9: no afterEvaluate ni mutar compileSdk después de leído.
+// finalizeDsl es el hook soportado para ajustar DSL de módulos (p.ej. :audio_service).
+subprojects { sub ->
+    sub.pluginManager.withPlugin("com.android.library") {
+        def components = sub.extensions.findByName("androidComponents")
+        if (components != null) {
+            try {
+                components.finalizeDsl { ext ->
+                    try {
+                        ext.compileSdk = 37
+                    } catch (Throwable ignored) {
+                        try { ext.compileSdkVersion = 37 } catch (Throwable ignored2) {}
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Si el plugin no expone finalizeDsl, no forzar (evita "too late").
+            }
+        }
+    }
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}

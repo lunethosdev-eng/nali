@@ -1,0 +1,147 @@
+name: Build Linux, Flatpak and Windows desktop
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x86_64
+            runner: ubuntu-24.04
+            flutter_arch: x64
+            suffix: x64
+          - label: ARM64
+            runner: ubuntu-24.04-arm
+            flutter_arch: arm64
+            suffix: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        if: matrix.flutter_arch == 'x64'
+        with:
+          channel: stable
+          cache: true
+      - name: Install Flutter stable on Linux ARM64
+        if: matrix.flutter_arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --version
+          "$HOME/flutter/bin/flutter" precache --linux
+      - name: Apply Nali playback/provider fixes
+        run: python tool/apply_nali_functional_patch.py
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libsecret-1-dev libwebkit2gtk-4.1-dev
+      - name: Enable Linux desktop
+        run: flutter config --enable-linux-desktop
+      - run: flutter pub get
+      - name: Build Linux release
+        run: flutter build linux --release
+      - name: Package Linux bundle
+        run: tar -C build/linux/${{ matrix.flutter_arch }}/release -czf nali-linux-${{ matrix.suffix }}.tar.gz bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nali-linux-${{ matrix.suffix }}
+          path: nali-linux-${{ matrix.suffix }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Apply Nali playback/provider fixes
+        run: python tool/apply_nali_functional_patch.py
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - name: Patch third-party Windows C++ compatibility
+        shell: pwsh
+        run: ./tool/patch_windows_plugins.ps1
+      - name: Build Windows release
+        run: flutter build windows --release
+      - name: Package Windows bundle
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath nali-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nali-windows-x64
+          path: nali-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  flatpak:
+    name: Flatpak ${{ matrix.label }}
+    needs: [linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x86_64
+            runner: ubuntu-24.04
+            arch: x86_64
+            suffix: x64
+          - label: ARM64
+            runner: ubuntu-24.04-arm
+            arch: aarch64
+            suffix: arm64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: nali-linux-${{ matrix.suffix }}
+          path: linux-package
+      - name: Unpack Flutter Linux bundle
+        run: |
+          tar -xzf linux-package/nali-linux-${{ matrix.suffix }}.tar.gz
+          test -x bundle/nali
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: nali-linux-${{ matrix.suffix }}.flatpak
+          manifest-path: flatpak/io.github.lunethosdev_eng.Nali.yml
+          arch: ${{ matrix.arch }}
+          upload-artifact: true
+          artifact-name: nali-flatpak-${{ matrix.suffix }}
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, flatpak]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all desktop packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nali-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

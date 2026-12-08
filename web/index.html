@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0c0c0e">
+  <meta name="description" content="Nali — tu música, tu espacio.">
+  <!-- Generic static preview. GitHub Pages cannot render per-ID Open Graph
+       metadata for Flutter hash routes; see docs/SHARING.md. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Nali">
+  <meta property="og:title" content="Nali — tu música, tu espacio">
+  <meta property="og:description" content="Descubre y comparte música con Nali.">
+  <meta property="og:url" content="https://lunethosdev-eng.github.io/nali/">
+  <meta property="og:image" content="https://lunethosdev-eng.github.io/nali/icons/Icon-512.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Nali — tu música, tu espacio">
+  <meta name="twitter:description" content="Descubre y comparte música con Nali.">
+  <meta name="twitter:image" content="https://lunethosdev-eng.github.io/nali/icons/Icon-512.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Nali">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Nali</title>
+  <style>
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      width: 100%;
+      background: #0c0c0e;
+    }
+    body { min-height: 100vh; }
+    #nali-loading, #nali-load-error {
+      box-sizing: border-box;
+      min-height: 100vh;
+      padding: 28px;
+      color: #fff;
+      background: #0c0c0e;
+      font: 14px/1.5 system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      text-align: center;
+    }
+    #nali-loading p, #nali-load-error p { max-width: 520px; color: #aaa; }
+    #nali-spinner {
+      width: 30px;
+      height: 30px;
+      border: 3px solid #39393d;
+      border-top-color: #fc3c44;
+      border-radius: 50%;
+      animation: nali-spin .8s linear infinite;
+    }
+    @keyframes nali-spin { to { transform: rotate(360deg); } }
+    #nali-load-error { display: none; }
+  </style>
+</head>
+<body>
+  <div id="nali-loading" role="status" aria-live="polite">
+    <div id="nali-spinner" aria-hidden="true"></div>
+    <h2>Nali</h2>
+    <p>Iniciando la aplicación…</p>
+  </div>
+  <div id="nali-load-error" role="alert">
+    <h2>No se pudo iniciar Nali</h2>
+    <p id="nali-load-error-detail">Comprueba la conexión y vuelve a cargar la página. Si el problema continúa, revisa la consola del navegador.</p>
+    <button type="button" onclick="window.location.reload()" style="margin-top:12px;padding:10px 18px;border:0;border-radius:8px;background:#fc3c44;color:#fff;font-weight:600">Volver a intentar</button>
+  </div>
+  <script>
+    (function () {
+      var loading = document.getElementById('nali-loading');
+      var errorPanel = document.getElementById('nali-load-error');
+      var detail = document.getElementById('nali-load-error-detail');
+      var firstFrame = false;
+      var timer = window.setTimeout(function () {
+        if (!firstFrame) showError('Nali tardó demasiado en mostrar su primera pantalla. Comprueba la conexión y los recursos publicados en GitHub Pages.');
+      }, 25000);
+
+      function showError(message) {
+        loading.style.display = 'none';
+        detail.textContent = message;
+        errorPanel.style.display = 'flex';
+      }
+
+      window.addEventListener('flutter-first-frame', function () {
+        firstFrame = true;
+        window.clearTimeout(timer);
+        loading.style.display = 'none';
+      }, { once: true });
+
+      window.addEventListener('error', function (event) {
+        if (event.target && event.target.tagName === 'SCRIPT') {
+          showError('No se pudo descargar un archivo de la aplicación (' + (event.target.src || 'script') + ').');
+        } else if (event.message) {
+          console.error('Nali web error:', event.message, event.error || '');
+        }
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (event) {
+        console.error('Nali web unhandled rejection:', event.reason);
+      });
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
