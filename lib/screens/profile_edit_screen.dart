@@ -15,6 +15,9 @@ import 'package:nali/services/mangadex_service.dart';
 import 'package:nali/services/nali_share_cards.dart';
 // profile theme via SettingsService
 import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/widgets/liquid_share_sheet.dart';
+import 'package:nali/services/player_controller.dart';
+import 'package:nali/services/lyrics_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ProfileEditScreen extends StatefulWidget {
@@ -679,6 +682,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 SwitchListTile(value: _isPublic, activeColor: const Color(0xfffc3c44), title: Text(t('Perfil público', 'Public profile'), style: const TextStyle(color: Colors.white)), onChanged: (v) => setState(() => _isPublic = v)),
                 SwitchListTile(value: _showListening, activeColor: const Color(0xfffc3c44), title: Text(t('Mostrar actividad musical', 'Show listening activity'), style: const TextStyle(color: Colors.white)), onChanged: (v) => setState(() => _showListening = v)),
               ])),
+              if (_showListening) ...[
+                const SizedBox(height: 12),
+                _ListeningActivityPreview(t: t),
+              ],
               const SizedBox(height: 20),
               LiquidGlass(
                 blur: 14,
@@ -757,4 +764,144 @@ class _MangaPickerDialogState extends State<_MangaPickerDialog> {
     ])),
     actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(widget.strings('Cerrar', 'Done')))],
   );
+}
+
+/// Live preview of what others see when "Show listening activity" is on.
+class _ListeningActivityPreview extends StatefulWidget {
+  const _ListeningActivityPreview({required this.t});
+  final String Function(String, String) t;
+
+  @override
+  State<_ListeningActivityPreview> createState() =>
+      _ListeningActivityPreviewState();
+}
+
+class _ListeningActivityPreviewState extends State<_ListeningActivityPreview> {
+  String? _line;
+
+  @override
+  void initState() {
+    super.initState();
+    PlayerController.instance.addListener(_onPlayer);
+    _loadLine();
+  }
+
+  @override
+  void dispose() {
+    PlayerController.instance.removeListener(_onPlayer);
+    super.dispose();
+  }
+
+  void _onPlayer() {
+    if (mounted) setState(() {});
+    _loadLine();
+  }
+
+  Future<void> _loadLine() async {
+    final song = PlayerController.instance.currentSong;
+    if (song == null) {
+      if (mounted) setState(() => _line = null);
+      return;
+    }
+    try {
+      final raw = await LyricsService.fetch(
+        title: (song['title'] ?? '').toString(),
+        artist: (song['artist'] ?? '').toString(),
+      );
+      if (!mounted) return;
+      final pos = PlayerController.instance.position;
+      String? current;
+      if (raw != null && raw.isNotEmpty) {
+        // Simple LRC-ish: pick the last timestamp <= position.
+        final lines = raw.split(RegExp(r'\r?\n'));
+        Duration best = Duration.zero;
+        for (final line in lines) {
+          final m = RegExp(r'\[(\d+):(\d+)(?:\.(\d+))?\](.*)').firstMatch(line);
+          if (m == null) continue;
+          final d = Duration(
+            minutes: int.parse(m.group(1)!),
+            seconds: int.parse(m.group(2)!),
+            milliseconds: int.parse((m.group(3) ?? '0').padRight(3, '0').substring(0, 3)),
+          );
+          if (d <= pos && d >= best) {
+            best = d;
+            current = m.group(4)?.trim();
+          }
+        }
+      }
+      setState(() => _line = current);
+    } catch (_) {
+      if (mounted) setState(() => _line = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final song = PlayerController.instance.currentSong;
+    final t = widget.t;
+    return LiquidGlass(
+      blur: 16,
+      opacity: 0.10,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: song == null
+            ? Text(
+                t(
+                  'Cuando reproduzcas algo, aquí se verá la canción y la letra en el momento exacto.',
+                  'When you play something, the song and the lyric at the current time will appear here.',
+                ),
+                style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 13),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t('Actividad ahora', 'Listening now'),
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.45),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    (song['title'] ?? '').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    (song['artist'] ?? '').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.55),
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (_line != null && _line!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _line!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xfffc3c44),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
 }
