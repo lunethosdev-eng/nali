@@ -171,8 +171,21 @@ fun BitChordNowPlayingHost(
     )
 
     if (showMenu) {
+        // Approximate ⋯ button (top-right) so the Liquid drop menu anchors under
+        // the overflow control. Does NOT change NowPlayingScreen UI layout.
+        val density = context.resources.displayMetrics.density
+        val screenW = configuration.screenWidthDp * density
+        val topInset = 12f * density
+        val btn = 48f * density
+        val margin = 8f * density
+        val overflowAnchor = androidx.compose.ui.geometry.Rect(
+            left = screenW - margin - btn,
+            top = topInset,
+            right = screenW - margin,
+            bottom = topInset + btn,
+        )
         OverflowMenuSheet(
-            anchorRect = null,
+            anchorRect = overflowAnchor,
             onDismiss = { showMenu = false },
             onShareSong = {
                 showMenu = false
@@ -194,6 +207,7 @@ fun BitChordNowPlayingHost(
             onSleepTimer = { PlayerController.startSleepTimer(30); showMenu = false; Toast.makeText(context, "Temporizador de 30 minutos iniciado", Toast.LENGTH_SHORT).show() },
             onRemoveFromQueue = { PlayerController.removeQueueItem(queueIndex); showMenu = false },
             onSongInfo = { showMenu = false },
+            glass = true,
         )
     }
 }
