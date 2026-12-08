@@ -136,6 +136,8 @@ class SettingsService extends ChangeNotifier {
   bool libraryGrid = false;
   bool libraryRecentsFirst = true;
   bool showRadioTab = true;
+  /// Browse tab hidden by default; enable from Settings → Appearance.
+  bool showBrowseTab = false;
   bool searchHistory = true;
   bool compactHeaderOnScroll = true;
   bool navLabels = true;
@@ -168,6 +170,7 @@ class SettingsService extends ChangeNotifier {
     {'id': 'nav_bubble', 'cat': 'nav', 'es': 'Burbuja Liquid', 'en': 'Liquid bubble'},
     {'id': 'ui_compact_header', 'cat': 'nav', 'es': 'Header compacto al scroll', 'en': 'Compact header on scroll'},
     {'id': 'ui_show_radio', 'cat': 'nav', 'es': 'Mostrar Radio', 'en': 'Show Radio'},
+    {'id': 'ui_show_browse', 'cat': 'appearance', 'es': 'Mostrar Browse', 'en': 'Show Browse'},
     {'id': 'ui_search_history', 'cat': 'nav', 'es': 'Historial de búsqueda', 'en': 'Search history'},
     {'id': 'lib_grid', 'cat': 'library', 'es': 'Library en cuadrícula', 'en': 'Library grid'},
     {'id': 'lib_recents_first', 'cat': 'library', 'es': 'Recientes primero', 'en': 'Recents first'},
@@ -242,6 +245,7 @@ class SettingsService extends ChangeNotifier {
     libraryGrid = p.getBool('lib_grid') ?? false;
     libraryRecentsFirst = p.getBool('lib_recents') ?? true;
     showRadioTab = p.getBool('show_radio') ?? true;
+    showBrowseTab = p.getBool('show_browse') ?? false;
     searchHistory = p.getBool('search_history') ?? true;
     compactHeaderOnScroll = p.getBool('compact_header') ?? true;
     navLabels = p.getBool('nav_labels') ?? true;
@@ -274,6 +278,7 @@ class SettingsService extends ChangeNotifier {
     flags['nav_bubble'] = navBubble;
     flags['ui_compact_header'] = compactHeaderOnScroll;
     flags['ui_show_radio'] = showRadioTab;
+    flags['ui_show_browse'] = showBrowseTab;
     flags['ui_search_history'] = searchHistory;
     flags['lib_grid'] = libraryGrid;
     flags['lib_recents_first'] = libraryRecentsFirst;
@@ -361,6 +366,9 @@ class SettingsService extends ChangeNotifier {
         break;
       case 'ui_show_radio':
         showRadioTab = v;
+        break;
+      case 'ui_show_browse':
+        showBrowseTab = v;
         break;
       case 'ui_search_history':
         searchHistory = v;
@@ -533,6 +541,7 @@ class SettingsService extends ChangeNotifier {
     await p.setBool('lib_grid', libraryGrid);
     await p.setBool('lib_recents', libraryRecentsFirst);
     await p.setBool('show_radio', showRadioTab);
+    await p.setBool('show_browse', showBrowseTab);
     await p.setBool('search_history', searchHistory);
     await p.setBool('compact_header', compactHeaderOnScroll);
     await p.setBool('nav_labels', navLabels);
