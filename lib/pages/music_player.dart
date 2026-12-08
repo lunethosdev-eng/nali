@@ -25,6 +25,7 @@ import 'package:nali/services/ai_service.dart';
 import 'package:nali/services/headphone_service.dart';
 import 'package:nali/screens/playlist_detail_screen.dart';
 import 'package:nali/screens/mix_editor_screen.dart';
+import 'package:nali/widgets/liquid_share_sheet.dart';
 
 class MusicPlayer extends StatefulWidget {
   MusicPlayer({super.key});
@@ -2351,80 +2352,14 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     final artist = (s['artist'] ?? '').toString();
     final id = (s['id'] ?? s['youtube_id'] ?? '').toString();
     if (id.isEmpty) return;
-    final link = NaliLinks.song(id).toString();
-    final text = SettingsService.instance.locale == 'en'
-        ? 'Listen to "$title" by $artist on Nali\n$link'
-        : 'Escucha "$title" de $artist en Nali\n$link';
-    showLiquidSheet(
-      context: context,
-      maxHeightFactor: 0.45,
-      child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2)),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                    SettingsService.instance.locale == 'en'
-                        ? 'Share'
-                        : 'Compartir',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Text(text,
-                    style: TextStyle(
-                        color: Colors.white.withOpacity(0.7), fontSize: 13)),
-                const SizedBox(height: 16),
-                ListTile(
-                  leading: const Icon(Icons.copy, color: Colors.white70),
-                  title: Text(
-                      SettingsService.instance.locale == 'en'
-                          ? 'Copy link'
-                          : 'Copiar enlace',
-                      style: const TextStyle(color: Colors.white)),
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: link));
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                          content: Text(
-                              SettingsService.instance.locale == 'en'
-                                  ? 'Copied'
-                                  : 'Copiado')),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.ios_share, color: Colors.white70),
-                  title: Text(
-                      SettingsService.instance.locale == 'en'
-                          ? 'More apps…'
-                          : 'Más apps…',
-                      style: const TextStyle(color: Colors.white)),
-                  onTap: () {
-                    Navigator.pop(context);
-                    NaliLinks.share('"$title" — $artist',
-                        NaliLinks.song(id),
-                        description: text.split('\n').first);
-                  },
-                ),
-              ],
-            ),
-          ),
-      ),
+    showLiquidShareSheet(
+      context,
+      title: '"$title" — $artist',
+      link: NaliLinks.song(id),
+      subtitle: artist,
+      description: SettingsService.instance.locale == 'en'
+          ? 'Listen on Nali'
+          : 'Escucha en Nali',
     );
   }
 }
