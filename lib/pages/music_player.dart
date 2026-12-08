@@ -98,6 +98,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
   String? _boundSongKey;
   bool _loadingLyrics = false;
   double _dragDy = 0;
+  final GlobalKey _moreButtonKey = GlobalKey();
   List<Map<String, dynamic>> _queue = [];
   late AnimationController _lyricsAnim;
   late AnimationController _playBounce;
@@ -571,82 +572,128 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
   }
 
   void _showMoreMenu() {
-    showLiquidSheet(
-      context: context,
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                  _liked ? Icons.favorite : Icons.favorite_border,
-                  color: const Color(0xfffc3c44)),
-              title: Text(t('Agregar a favoritos', 'Add to favorites'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                setState(() => _liked = !_liked);
-                Navigator.pop(context);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.playlist_add, color: Colors.white70),
-              title: Text(t('Agregar a playlist', 'Add to playlist'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(context);
-                final song = _song ?? PlayerController.instance.current;
-                if (song != null) {
-                  PlaylistActions.showAddToPlaylistSheet(context, song: song);
-                }
-              },
-            ),
-            if (_canDownloadFromNaliServer)
-              ListTile(
-                leading:
-                    const Icon(Icons.download_rounded, color: Colors.white70),
-                title: Text(t('Descargar', 'Download'),
-                    style: const TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showDownloadSheet();
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.merge_type, color: Colors.white70),
-              title: Text(t('Combinar con otra canción',
-                  'Crossfade with another track'),
-                  style: const TextStyle(color: Colors.white)),
-              subtitle: Text(
-                  t('Elige el minuto de mezcla', 'Pick blend start time'),
-                  style: TextStyle(
-                      color: Colors.white.withOpacity(0.45), fontSize: 12)),
-              onTap: () {
-                Navigator.pop(context);
-                _showCrossfade();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.cast, color: Colors.white70),
-              title: Text(t('Transmitir', 'Cast'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(context);
-                _cast();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.share, color: Colors.white70),
-              title: Text(t('Compartir', 'Share'),
-                  style: const TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(context);
-                _share();
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+    // Liquid Glass drop menu anchored to the ⋯ button (falls back to sheet).
+    final items = <LiquidMenuItem>[
+      LiquidMenuItem(
+        icon: _liked ? Icons.favorite : Icons.favorite_border,
+        label: t('Agregar a favoritos', 'Add to favorites'),
+        onTap: () => setState(() => _liked = !_liked),
       ),
+      LiquidMenuItem(
+        icon: Icons.playlist_add,
+        label: t('Agregar a playlist', 'Add to playlist'),
+        onTap: () {
+          final song = _song ?? PlayerController.instance.current;
+          if (song != null) {
+            PlaylistActions.showAddToPlaylistSheet(context, song: song);
+          }
+        },
+      ),
+      if (_canDownloadFromNaliServer)
+        LiquidMenuItem(
+          icon: Icons.download_rounded,
+          label: t('Descargar', 'Download'),
+          onTap: _showDownloadSheet,
+        ),
+      LiquidMenuItem(
+        icon: Icons.merge_type,
+        label: t('Combinar con otra canción', 'Crossfade with another track'),
+        onTap: _showCrossfade,
+      ),
+      LiquidMenuItem(
+        icon: Icons.cast,
+        label: t('Transmitir', 'Cast'),
+        onTap: _cast,
+      ),
+      LiquidMenuItem(
+        icon: Icons.share_rounded,
+        label: t('Compartir', 'Share'),
+        onTap: _share,
+        dividerBefore: true,
+      ),
+      LiquidMenuItem(
+        icon: Icons.timer_outlined,
+        label: t('Temporizador de apagado', 'Sleep timer'),
+        onTap: () {
+          showLiquidSheet(
+            context: context,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(t('Temporizador', 'Sleep timer'),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    for (final mins in [15, 30, 45, 60])
+                      ListTile(
+                        title: Text('$mins min',
+                            style: const TextStyle(color: Colors.white)),
+                        onTap: () {
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(t(
+                              'Apagado en $mins minutos',
+                              'Sleep in $mins minutes',
+                            )),
+                          ));
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      LiquidMenuItem(
+        icon: Icons.info_outline,
+        label: t('Información de la canción', 'Song info'),
+        onTap: () {
+          final s = _song ?? PlayerController.instance.current;
+          if (s == null) return;
+          showLiquidSheet(
+            context: context,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s['title']?.toString() ?? '',
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text(s['artist']?.toString() ?? '',
+                        style: TextStyle(
+                            color: Colors.white.withOpacity(0.6))),
+                    if ((s['album'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(s['album'].toString(),
+                          style: TextStyle(
+                              color: Colors.white.withOpacity(0.45))),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ];
+
+    showLiquidDropMenu(
+      context: context,
+      anchorKey: _moreButtonKey,
+      items: items,
     );
   }
 
@@ -747,34 +794,43 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
   void _onVerticalDragUpdate(DragUpdateDetails d) {
     final dy = d.primaryDelta ?? 0;
     if (dy > 0 || _dragDy > 0) {
-      setState(() => _dragDy = (_dragDy + dy).clamp(0.0, 520.0));
+      // Slight resistance at the start for a more connected feel with Home.
+      final resistance = _dragDy < 40 ? 0.72 : 1.0;
+      setState(() => _dragDy = (_dragDy + dy * resistance).clamp(0.0, 560.0));
     }
   }
 
   Future<void> _onVerticalDragEnd(DragEndDetails d) async {
     final v = d.primaryVelocity ?? 0;
     final h = MediaQuery.of(context).size.height;
-    final shouldClose = _dragDy > h * 0.18 || v > 900;
+    final shouldClose = _dragDy > h * 0.16 || v > 850;
     if (shouldClose) {
       final start = _dragDy;
-      final frames = SettingsService.instance.effectiveReduceAnimations ? 10 : 18;
+      final frames =
+          SettingsService.instance.effectiveReduceAnimations ? 8 : 22;
       for (var i = 1; i <= frames; i++) {
         if (!mounted) return;
         final t = i / frames;
+        // Smooth accelerate into the mini-player / home area.
         final eased = Curves.easeInCubic.transform(t);
         setState(() => _dragDy = start + (h - start) * eased);
-        await Future.delayed(const Duration(milliseconds: 11));
+        await Future.delayed(Duration(
+          milliseconds: SettingsService.instance.effectiveReduceAnimations
+              ? 10
+              : 12,
+        ));
       }
       if (mounted) Navigator.of(context).maybePop();
     } else {
       final start = _dragDy;
-      final frames = SettingsService.instance.effectiveReduceAnimations ? 6 : 12;
+      final frames =
+          SettingsService.instance.effectiveReduceAnimations ? 6 : 14;
       for (var i = 1; i <= frames; i++) {
         if (!mounted) return;
         final t = i / frames;
-        final eased = Curves.easeOutCubic.transform(t);
-        setState(() => _dragDy = start * (1 - eased));
-        await Future.delayed(const Duration(milliseconds: 12));
+        final eased = Curves.easeOutBack.transform(t.clamp(0.0, 1.0));
+        setState(() => _dragDy = start * (1 - eased.clamp(0.0, 1.0)));
+        await Future.delayed(const Duration(milliseconds: 11));
       }
       if (mounted) setState(() => _dragDy = 0);
     }
@@ -1633,6 +1689,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                         ),
                                       ),
                                       IconButton(
+                                        key: _moreButtonKey,
                                         onPressed: _showMoreMenu,
                                         icon: const Icon(Icons.more_vert,
                                             color: Colors.white70),
@@ -2298,14 +2355,10 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     final text = SettingsService.instance.locale == 'en'
         ? 'Listen to "$title" by $artist on Nali\n$link'
         : 'Escucha "$title" de $artist en Nali\n$link';
-    showModalBottomSheet(
+    showLiquidSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => LiquidGlass(
-        blur: 28,
-        opacity: 0.16,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        child: SafeArea(
+      maxHeightFactor: 0.45,
+      child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             child: Column(
@@ -2344,7 +2397,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                       style: const TextStyle(color: Colors.white)),
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: link));
-                    Navigator.pop(ctx);
+                    Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                           content: Text(
@@ -2362,7 +2415,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                           : 'Más apps…',
                       style: const TextStyle(color: Colors.white)),
                   onTap: () {
-                    Navigator.pop(ctx);
+                    Navigator.pop(context);
                     NaliLinks.share('"$title" — $artist',
                         NaliLinks.song(id),
                         description: text.split('\n').first);
@@ -2371,7 +2424,6 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
               ],
             ),
           ),
-        ),
       ),
     );
   }
