@@ -476,7 +476,10 @@ class PlayerController extends ChangeNotifier {
           notifyListeners();
         }
         if (resolved.mimeType != null) selectedSong['mime_type'] = resolved.mimeType;
-        selectedSong['cover_url'] ??= 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+        // Prefer maxres → hq for YouTube covers when Apple has no match yet.
+        selectedSong['cover_url'] ??=
+            'https://i.ytimg.com/vi/$videoId/maxresdefault.jpg';
+        selectedSong['artwork_url'] ??= selectedSong['cover_url'];
         // Keep currentSong in sync so UI (cover, title, duration) updates
         // immediately even if the stream takes another moment to start.
         currentSong = Map<String, dynamic>.from(selectedSong);
