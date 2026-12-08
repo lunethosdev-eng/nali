@@ -2355,7 +2355,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     LiquidShareSheet.show(
       context,
       title: '"$title" — $artist',
-      link: NaliLinks.song(id),
+      link: NaliLinks.song(id).toString(),
       subtitle: artist,
       shareText: SettingsService.instance.locale == 'en'
           ? 'Listen on Nali'
