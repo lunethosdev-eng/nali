@@ -2352,12 +2352,12 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     final artist = (s['artist'] ?? '').toString();
     final id = (s['id'] ?? s['youtube_id'] ?? '').toString();
     if (id.isEmpty) return;
-    showLiquidShareSheet(
+    LiquidShareSheet.show(
       context,
       title: '"$title" — $artist',
       link: NaliLinks.song(id),
       subtitle: artist,
-      description: SettingsService.instance.locale == 'en'
+      shareText: SettingsService.instance.locale == 'en'
           ? 'Listen on Nali'
           : 'Escucha en Nali',
     );
