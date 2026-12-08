@@ -7,6 +7,7 @@ import 'package:nali/services/unified_search_service.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
+import 'package:nali/widgets/custom_app_background.dart';
 
 class SearchPage extends StatefulWidget {
   SearchPage({super.key});
@@ -93,9 +94,13 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0C0C0E),
+      backgroundColor: Colors.transparent,
       appBar: CompactHeader(title: t('Buscar', 'Search'), collapsed: _collapsed),
-      body: Column(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const CustomAppBackground(),
+          Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
@@ -218,6 +223,8 @@ class _SearchPageState extends State<SearchPage> {
                         },
                       ),
           ),
+        ],
+      ),
         ],
       ),
     );
