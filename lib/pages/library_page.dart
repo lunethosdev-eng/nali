@@ -9,6 +9,7 @@ import 'package:nali/screens/playlists_screen.dart';
 import 'package:nali/screens/notifications_screen.dart';
 import 'package:nali/screens/local_import_screen.dart';
 import 'package:nali/pages/artist_list.dart';
+import 'package:nali/widgets/custom_app_background.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 /// Completely redesigned Library — Liquid Glass, cleaner hierarchy, modern cards.
@@ -72,6 +73,7 @@ class _LibraryPageState extends State<LibraryPage> {
       backgroundColor: Colors.transparent,
       body: Stack(
         children: [
+          const Positioned.fill(child: CustomAppBackground()),
           Positioned(
             top: -80,
             left: -40,
