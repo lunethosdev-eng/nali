@@ -502,11 +502,41 @@ class _MixEditorScreenState extends State<MixEditorScreen>
                           fontWeight: FontWeight.w700,
                           fontSize: 13)),
                   const SizedBox(height: 6),
-                  _stemRow(t('Pista A', 'Track A'), _stemModeA,
-                      (v) async { setState(() => _stemModeA = v); if (trackA != null) await _prep(trackA!, true); }),
+                  _stemRow(t('Pista A', 'Track A'), _stemModeA, (v) async {
+                    final song = trackA;
+                    if (song != null &&
+                        (v == 'voice_only' || v == 'no_voice') &&
+                        _stemUrl(song, v) == null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(t(
+                            'Esta canción no tiene stems (vocal/instrumental) en el servidor. Se usa la pista completa.',
+                            'This song has no vocal/instrumental stems on the server. Using full track.',
+                          )),
+                        ));
+                      }
+                    }
+                    setState(() => _stemModeA = v);
+                    if (trackA != null) await _prep(trackA!, true);
+                  }),
                   const SizedBox(height: 4),
-                  _stemRow(t('Pista B', 'Track B'), _stemModeB,
-                      (v) async { setState(() => _stemModeB = v); if (trackB != null) await _prep(trackB!, false); }),
+                  _stemRow(t('Pista B', 'Track B'), _stemModeB, (v) async {
+                    final song = trackB;
+                    if (song != null &&
+                        (v == 'voice_only' || v == 'no_voice') &&
+                        _stemUrl(song, v) == null) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(t(
+                            'Esta canción no tiene stems (vocal/instrumental) en el servidor. Se usa la pista completa.',
+                            'This song has no vocal/instrumental stems on the server. Using full track.',
+                          )),
+                        ));
+                      }
+                    }
+                    setState(() => _stemModeB = v);
+                    if (trackB != null) await _prep(trackB!, false);
+                  }),
                 ],
               ),
             ),
