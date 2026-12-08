@@ -22,6 +22,7 @@ import 'package:nali/screens/font_manager_screen.dart';
 import 'package:nali/services/account_sessions_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/screens/account_sessions_screen.dart';
+import 'package:nali/widgets/custom_app_background.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String? category;
@@ -1085,9 +1086,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('advanced', Icons.tune_rounded, t('Funciones beta y herramientas', 'Beta features and tools'), const Color(0xffb0a0ff)),
     ];
     return Scaffold(
-      backgroundColor: const Color(0xff0c0c0e),
+      backgroundColor: Colors.transparent,
       appBar: AppBar(title: Text(t('Ajustes', 'Settings')), foregroundColor: Colors.white, backgroundColor: Colors.transparent),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 36), children: [
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const CustomAppBackground(),
+          ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 36), children: [
         Text(t('Todo en su sitio.', 'Everything in its place.'), style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         Text(t('Cada categoría abre sus propios controles.', 'Each category opens its own controls.'), style: const TextStyle(color: Colors.white54, fontSize: 13)),
@@ -1134,6 +1139,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
       ]),
+        ],
+      ),
     );
   }
 
