@@ -19,6 +19,7 @@ import 'package:nali/services/custom_provider_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/services/artist_image_service.dart';
 import 'package:nali/services/tops_service.dart';
+import 'package:nali/widgets/custom_app_background.dart';
 
 class HomePage extends StatefulWidget {
   HomePage({super.key});
@@ -295,52 +296,13 @@ class _HomePageState extends State<HomePage> {
     return AnimatedBuilder(
       animation: SettingsService.instance,
       builder: (context, _) {
-        final backgroundPath = SettingsService.instance.homeBackgroundPath;
-        final dataUrl = SettingsService.instance.homeBackgroundDataUrl;
-        final hasFileBg = !kIsWeb && backgroundPath != null && File(backgroundPath).existsSync();
-        Uint8List? webBytes;
-        if (kIsWeb && dataUrl != null && dataUrl.isNotEmpty) {
-          try {
-            final b64 = dataUrl.contains(',') ? dataUrl.split(',').last : dataUrl;
-            webBytes = base64Decode(b64);
-          } catch (_) {}
-        }
-        final hasBackground = hasFileBg || webBytes != null;
-        // Fondo fijo fuera del scroll: evita el glitch de 1 frame al scrollear
-        // (Image se reconstruía con el AnimatedBuilder / CustomScrollView).
+        // Shared custom background (GIF-stable) + content on top.
         return Scaffold(
-          backgroundColor: const Color(0xFF0C0C0E),
+          backgroundColor: Colors.transparent,
           body: Stack(
             fit: StackFit.expand,
             children: [
-              if (hasFileBg)
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    child: Image.file(
-                      File(backgroundPath!),
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.medium,
-                    ),
-                  ),
-                ),
-              if (webBytes != null)
-                Positioned.fill(
-                  child: RepaintBoundary(
-                    child: Image.memory(
-                      webBytes,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.medium,
-                    ),
-                  ),
-                ),
-              if (hasBackground)
-                const Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(color: Color(0x990C0C0E)),
-                  ),
-                ),
+              const CustomAppBackground(),
               _loading
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xfffc3c44)))
