@@ -501,8 +501,11 @@ class _NaliAppState extends State<NaliApp> {
             final song = args is Map<String, dynamic>
                 ? args
                 : <String, dynamic>{};
-            // Flutter MusicPlayer is the stable UI. Native BitChord opens via
-            // explicit bridge calls elsewhere; this route never handoffs in a loop.
+            // Prefer native BitChord full player on Android when available.
+            // Falls back to Flutter MusicPlayer if the activity cannot open.
+            if (NativePlayerBridge.instance.supported) {
+              NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+            }
             return MusicPlayer.route(song);
           }
           return null;
