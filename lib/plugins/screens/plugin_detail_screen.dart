@@ -5,6 +5,7 @@ import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import '../models/plugin_models.dart';
 import '../services/plugin_store_service.dart';
+import '../services/plugin_runtime_service.dart';
 
 class PluginDetailScreen extends StatefulWidget {
   final String pluginId;
@@ -45,16 +46,16 @@ class _PluginDetailScreenState extends State<PluginDetailScreen> {
   Future<void> _install() async {
     if (_plugin == null) return;
     setState(() => _installing = true);
-    // Show permissions sheet first in real implementation
-    final ok = await _service.requestInstall(_plugin!.id);
+    final result = await PluginRuntimeService.instance.installPlugin(_plugin!.id);
     if (!mounted) return;
     setState(() => _installing = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'Instalación iniciada' : 'No se pudo instalar'),
-        backgroundColor: ok ? Colors.green.shade800 : Colors.red.shade800,
+        content: Text(result.message),
+        backgroundColor: result.ok ? Colors.green.shade800 : Colors.red.shade800,
       ),
     );
+    if (result.ok) _load();
   }
 
   @override
