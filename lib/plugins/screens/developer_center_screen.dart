@@ -1,0 +1,218 @@
+// Nali Developer Center (skeleton)
+// Visible only to approved developers.
+
+import 'package:flutter/material.dart';
+import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/widgets/custom_app_background.dart';
+import '../services/plugin_store_service.dart';
+
+class DeveloperCenterScreen extends StatefulWidget {
+  const DeveloperCenterScreen({super.key});
+
+  @override
+  State<DeveloperCenterScreen> createState() => _DeveloperCenterScreenState();
+}
+
+class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
+  final _service = PluginStoreService.instance;
+  bool _isDev = false;
+  bool _loading = true;
+
+  // Application form
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _intentCtrl = TextEditingController();
+  final _expCtrl = TextEditingController();
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    final ok = await _service.isDeveloper();
+    if (!mounted) return;
+    setState(() {
+      _isDev = ok;
+      _loading = false;
+    });
+  }
+
+  Future<void> _submitApplication() async {
+    if (_nameCtrl.text.trim().isEmpty || _emailCtrl.text.trim().isEmpty || _intentCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Completa los campos obligatorios')));
+      return;
+    }
+    setState(() => _submitting = true);
+    final ok = await _service.applyAsDeveloper(
+      publicName: _nameCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      intent: _intentCtrl.text.trim(),
+      previousExperience: _expCtrl.text.trim().isEmpty ? null : _expCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _submitting = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? 'Solicitud enviada. Recibirás respuesta en el correo indicado (objetivo 24 h).'
+            : 'No se pudo enviar la solicitud. Intenta de nuevo.'),
+        backgroundColor: ok ? Colors.green.shade800 : Colors.red.shade800,
+      ),
+    );
+    if (ok) Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _intentCtrl.dispose();
+    _expCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomAppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: const Text('Developer Center', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
+            : _isDev
+                ? _buildDashboard()
+                : _buildApplicationForm(),
+      ),
+    );
+  }
+
+  Widget _buildApplicationForm() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+      children: [
+        LiquidGlass(
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Programa de Desarrolladores Nali',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Cualquier usuario registrado puede solicitar acceso. La aprobación se envía a lunethos.dev@gmail.com. Plazo objetivo: 24 horas.',
+                  style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 13, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        _field('Nombre público del desarrollador *', _nameCtrl),
+        _field('Correo electrónico *', _emailCtrl, keyboard: TextInputType.emailAddress),
+        _field('¿Qué deseas desarrollar? *', _intentCtrl, maxLines: 3),
+        _field('Experiencia previa (opcional)', _expCtrl, maxLines: 2),
+        const SizedBox(height: 12),
+        Text(
+          'Al enviar aceptas los términos: prohibido malware, robo de información, recopilación no autorizada, vulneración de privacidad, código malicioso, ocultación de comportamientos y violación de propiedad intelectual.',
+          style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11, height: 1.35),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xfffc3c44),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: _submitting ? null : _submitApplication,
+            child: _submitting
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Text('Enviar solicitud', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDashboard() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+      children: [
+        LiquidGlass(
+          borderRadius: BorderRadius.circular(16),
+          child: const Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Emblema: Nali Plugin Developer', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                SizedBox(height: 6),
+                Text('Tu cuenta está aprobada. Puedes publicar plugins y usar Nali AI Studio.', style: TextStyle(color: Colors.white54, fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla'),
+        _menuTile(Icons.auto_awesome_rounded, 'Nali AI Studio', 'Generación asistida por IA (próximamente)'),
+        _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones y envíos'),
+        _menuTile(Icons.analytics_rounded, 'Estadísticas', 'Descargas, valoraciones, consumo IA'),
+        _menuTile(Icons.description_rounded, 'Documentación', 'Guía de desarrollo y API de proveedores'),
+      ],
+    );
+  }
+
+  Widget _field(String label, TextEditingController ctrl, {TextInputType? keyboard, int maxLines = 1}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LiquidGlass(
+        borderRadius: BorderRadius.circular(12),
+        child: TextField(
+          controller: ctrl,
+          keyboardType: keyboard,
+          maxLines: maxLines,
+          style: const TextStyle(color: Colors.white),
+          decoration: InputDecoration(
+            labelText: label,
+            labelStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuTile(IconData icon, String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: LiquidGlass(
+        borderRadius: BorderRadius.circular(14),
+        child: ListTile(
+          leading: Icon(icon, color: const Color(0xfffc3c44)),
+          title: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+          subtitle: Text(subtitle, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          onTap: () {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Disponible en la siguiente fase de implementación')),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
