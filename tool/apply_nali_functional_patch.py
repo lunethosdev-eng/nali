@@ -221,15 +221,30 @@ def patch_search_page(text):
   @override
   Widget build(BuildContext context) {""",
         "SearchPage preview handlers")
-    text = replace_once(
-        text,
-        "                          return ListTile(",
-        """                          return GestureDetector(
+    if "onLongPressStart: (_) { _startPreview(s); }" not in text:
+        if "                          return ListTile(" in text:
+            text = replace_once(
+                text,
+                "                          return ListTile(",
+                """                          return GestureDetector(
                             onLongPressStart: (_) { _startPreview(s); },
                             onLongPressEnd: (_) => _stopPreview(),
                             onSecondaryTap: () { _startPreview(s); },
                             child: ListTile(""",
-        "SearchPage hold/right-click preview gesture")
+                "SearchPage hold/right-click preview gesture")
+        elif re.search(r"(?m)^\s*return\s+ListTile\(", text):
+            match = re.search(r"(?m)^(\s*)return\s+ListTile\(", text)
+            indent = match.group(1)
+            replacement = (
+                indent + "return GestureDetector(\n" +
+                indent + "  onLongPressStart: (_) { _startPreview(s); },\n" +
+                indent + "  onLongPressEnd: (_) => _stopPreview(),\n" +
+                indent + "  onSecondaryTap: () { _startPreview(s); },\n" +
+                indent + "  child: ListTile("
+            )
+            text = text[:match.start()] + replacement + text[match.end():]
+        elif "child: ListTile(" not in text:
+            print("SearchPage preview gesture skipped: result tile structure changed")
     text = replace_once(
         text,
         "                              final stream = (s['audio_url'] ?? s['stream_url'] ?? '').toString();",
