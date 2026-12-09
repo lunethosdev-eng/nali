@@ -3,6 +3,10 @@ package com.pokke.music.ui.player
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -169,6 +173,33 @@ fun BitChordNowPlayingHost(
         windowHeight = configuration.screenHeightDp.dp,
         menuOpen = { showMenu },
     )
+
+    // Small invisible top-edge drag target: it closes the native player with
+    // the familiar pull-down gesture without intercepting lyrics/queue scrolling.
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .size(width = 112.dp, height = 24.dp)
+                .pointerInput(onClose) {
+                    var drag = 0f
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, amount ->
+                            if (amount > 0) drag += amount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            if (drag > 72.dp.toPx()) onClose()
+                            drag = 0f
+                        },
+                        onDragCancel = { drag = 0f },
+                    )
+                },
+        )
+    }
 
     if (showMenu) {
         // Approximate ⋯ button (top-right) so the Liquid drop menu anchors under
