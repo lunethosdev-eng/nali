@@ -26,64 +26,121 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => Size.fromHeight(expandedHeight + 8);
 
   Future<void> _openCompactMenu(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    // Prefer the avatar's global position if available via context of the GestureDetector caller.
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: 'Header menu',
-      barrierColor: Colors.black.withOpacity(0.16),
-      transitionDuration: const Duration(milliseconds: 260),
+      barrierColor: Colors.black.withOpacity(0.18),
+      transitionDuration: const Duration(milliseconds: 320),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
-        return SafeArea(
-          child: Align(
-            alignment: Alignment.topRight,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 62, right: 16),
-              child: Material(
-                color: Colors.transparent,
-                child: LiquidGlass(
-                  blur: 26,
-                  opacity: 0.20,
-                  borderRadius: BorderRadius.circular(22),
-                  borderWidth: 0.8,
-                  enableSpecular: true,
-                  child: SizedBox(
-                    width: 238,
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
+        return const SizedBox.shrink();
+      },
+      transitionBuilder: (dialogContext, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: const Cubic(0.22, 1.15, 0.36, 1.0),
+          reverseCurve: const Cubic(0.4, 0.0, 0.6, 1.0),
+        );
+        final topPad = MediaQuery.paddingOf(dialogContext).top + 52;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(dialogContext).pop(),
+                behavior: HitTestBehavior.opaque,
+                child: FadeTransition(
+                  opacity: curved,
+                  child: Container(color: Colors.transparent),
+                ),
+              ),
+            ),
+            Positioned(
+              top: topPad,
+              right: 12,
+              child: FadeTransition(
+                opacity: curved,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.08, -0.12),
+                    end: Offset.zero,
+                  ).animate(curved),
+                  child: ScaleTransition(
+                    alignment: Alignment.topRight,
+                    scale: Tween<double>(begin: 0.18, end: 1.0).animate(curved),
+                    child: Material(
+                      color: Colors.transparent,
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          // Droplet stem connecting to avatar
+                          Container(
+                            margin: const EdgeInsets.only(right: 18),
+                            width: 14,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.12),
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
                             ),
                           ),
-                          _menuItem(
-                            icon: Icons.notifications_none_rounded,
-                            label: 'Notificaciones',
-                            onTap: () {
-                              Navigator.of(dialogContext).pop();
-                              Navigator.pushNamed(context, '/notifications');
-                            },
-                          ),
-                          _menuItem(
-                            icon: Icons.settings_outlined,
-                            label: 'Ajustes',
-                            onTap: () {
-                              Navigator.of(dialogContext).pop();
-                              if (onSettings != null) {
-                                onSettings!();
-                              } else {
-                                Navigator.pushNamed(context, '/settings');
-                              }
-                            },
+                          LiquidGlass(
+                            blur: 28,
+                            opacity: 0.20,
+                            borderRadius: BorderRadius.circular(22),
+                            borderWidth: 0.85,
+                            enableSpecular: true,
+                            child: SizedBox(
+                              width: 248,
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                                      child: Text(
+                                        title,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    _menuItem(
+                                      icon: Icons.person_outline_rounded,
+                                      label: SettingsService.instance.locale == 'en' ? 'Profile' : 'Perfil',
+                                      onTap: () {
+                                        Navigator.of(dialogContext).pop();
+                                        Navigator.pushNamed(context, '/profile');
+                                      },
+                                    ),
+                                    _menuItem(
+                                      icon: Icons.notifications_none_rounded,
+                                      label: 'Notificaciones',
+                                      onTap: () {
+                                        Navigator.of(dialogContext).pop();
+                                        Navigator.pushNamed(context, '/notifications');
+                                      },
+                                    ),
+                                    _menuItem(
+                                      icon: Icons.settings_outlined,
+                                      label: 'Ajustes',
+                                      onTap: () {
+                                        Navigator.of(dialogContext).pop();
+                                        if (onSettings != null) {
+                                          onSettings!();
+                                        } else {
+                                          Navigator.pushNamed(context, '/settings');
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -92,22 +149,7 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ),
             ),
-          ),
-        );
-      },
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutBack,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.82, end: 1).animate(curved),
-            alignment: Alignment.topRight,
-            child: child,
-          ),
+          ],
         );
       },
     );
@@ -256,7 +298,7 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
         if (compact) {
           _openCompactMenu(context);
         } else {
-          Navigator.pushNamed(context, '/profile_edit');
+          Navigator.pushNamed(context, '/profile');
         }
       },
       onLongPress: () {
