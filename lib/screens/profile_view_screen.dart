@@ -1,0 +1,281 @@
+// Vista de perfil (solo lectura). Editar abre ProfileEditScreen.
+
+import 'package:flutter/material.dart';
+import 'package:nali/services/supabase_service.dart';
+import 'package:nali/services/settings_service.dart';
+import 'package:nali/widgets/custom_app_background.dart';
+import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/widgets/listening_card.dart';
+import 'package:nali/widgets/liquid_share_sheet.dart';
+import 'package:nali/services/nali_links.dart';
+
+class ProfileViewScreen extends StatefulWidget {
+  const ProfileViewScreen({super.key});
+
+  @override
+  State<ProfileViewScreen> createState() => _ProfileViewScreenState();
+}
+
+class _ProfileViewScreenState extends State<ProfileViewScreen> {
+  Map<String, dynamic>? _profile;
+  bool _loading = true;
+
+  String t(String es, String en) =>
+      SettingsService.instance.locale == 'en' ? en : es;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      _profile = await SupabaseService.getProfile();
+    } catch (_) {
+      _profile = null;
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _openEditor() async {
+    await Navigator.pushNamed(context, '/profile_edit');
+    await _load();
+  }
+
+  Future<void> _share() async {
+    final p = _profile ?? {};
+    final name = (p['display_name'] ?? 'Nali').toString();
+    final id = SupabaseService.currentUser?.id ?? '';
+    if (id.isEmpty) return;
+    final handle = (p['username'] ?? name).toString();
+    final link = NaliLinks.profile(id).toString();
+    await LiquidShareSheet.show(
+      context,
+      title: name,
+      subtitle: '@$handle',
+      link: link,
+      shareText: '🎵 $name · Nali\n@$handle\n$link',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _profile ?? {};
+    final name = (p['display_name'] ?? t('Sin nombre', 'No name')).toString();
+    final username = (p['username'] ?? '').toString();
+    final bio = (p['bio'] ?? '').toString();
+    final avatar = p['avatar_url'] as String?;
+    final banner = p['banner_url'] as String?;
+    final theme = (p['theme'] ?? SettingsService.instance.profileTheme ?? 'default').toString();
+    final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
+    final showListening = p['show_listening'] != false;
+    final top = MediaQuery.paddingOf(context).top;
+
+    return CustomAppBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: true,
+        body: _loading
+            ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
+            : RefreshIndicator(
+                color: const Color(0xfffc3c44),
+                onRefresh: _load,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    // Banner + avatar header
+                    SliverToBoxAdapter(
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            height: top + 180,
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              image: banner != null && banner.isNotEmpty
+                                  ? DecorationImage(image: NetworkImage(banner), fit: BoxFit.cover)
+                                  : null,
+                              gradient: banner == null || banner.isEmpty
+                                  ? const LinearGradient(
+                                      colors: [Color(0xff2a1a2e), Color(0xff121018)],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    )
+                                  : null,
+                            ),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.black.withOpacity(0.25),
+                                    Colors.black.withOpacity(0.75),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: top + 8,
+                            left: 8,
+                            right: 8,
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  onPressed: () => Navigator.maybePop(context),
+                                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                                ),
+                                const Spacer(),
+                                TextButton(
+                                  onPressed: _share,
+                                  child: Text(t('Compartir', 'Share'),
+                                      style: const TextStyle(color: Colors.white70)),
+                                ),
+                                TextButton(
+                                  onPressed: _openEditor,
+                                  child: Text(t('Editar', 'Edit'),
+                                      style: const TextStyle(
+                                          color: Color(0xfffc3c44), fontWeight: FontWeight.w700)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            left: 20,
+                            bottom: -36,
+                            child: _Avatar(avatar: avatar, effect: effect),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 48, 20, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800)),
+                            if (username.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text('@$username',
+                                  style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 14)),
+                            ],
+                            if (bio.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Text(bio,
+                                  style: TextStyle(
+                                      color: Colors.white.withOpacity(0.8), fontSize: 14, height: 1.4)),
+                            ],
+                            const SizedBox(height: 18),
+                            // Theme chips (read-only)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _chip(Icons.palette_outlined, t('Tema', 'Theme'), theme),
+                                _chip(Icons.auto_awesome, t('Efecto', 'Effect'), effect),
+                              ],
+                            ),
+                            if (showListening) ...[
+                              const SizedBox(height: 22),
+                              Text(t('Escuchando ahora', 'Now listening'),
+                                  style: TextStyle(
+                                      color: Colors.white.withOpacity(0.55),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 10),
+                              ListeningCard(
+                                themeId: theme,
+                                editable: false,
+                              ),
+                            ],
+                            const SizedBox(height: 28),
+                            LiquidGlass(
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                leading: const Icon(Icons.edit_outlined, color: Color(0xfffc3c44)),
+                                title: Text(t('Editar perfil', 'Edit profile'),
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                subtitle: Text(
+                                  t('Avatar, banner, bio, tema y efectos',
+                                      'Avatar, banner, bio, theme and effects'),
+                                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
+                                ),
+                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                                onTap: _openEditor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _chip(IconData icon, String label, String value) {
+    return LiquidGlass(
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: Colors.white70),
+            const SizedBox(width: 6),
+            Text('$label · $value',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.avatar, required this.effect});
+  final String? avatar;
+  final String effect;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget a = CircleAvatar(
+      radius: 44,
+      backgroundColor: Colors.white12,
+      backgroundImage: avatar != null && avatar!.isNotEmpty ? NetworkImage(avatar!) : null,
+      child: avatar == null || avatar!.isEmpty
+          ? const Icon(Icons.person, size: 40, color: Colors.white38)
+          : null,
+    );
+    if (effect == 'glow') {
+      a = Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(color: const Color(0xfffc3c44).withOpacity(0.4), blurRadius: 16, spreadRadius: 1),
+          ],
+        ),
+        child: a,
+      );
+    } else if (effect == 'glass') {
+      a = Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withOpacity(0.45), width: 2),
+        ),
+        child: a,
+      );
+    }
+    return a;
+  }
+}
