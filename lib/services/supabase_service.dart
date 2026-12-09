@@ -259,6 +259,32 @@ class SupabaseService {
     return List<Map<String, dynamic>>.from(res);
   }
 
+  /// Artist matches for the search screen. Results are derived from the
+  /// existing songs catalog so no additional table or migration is required.
+  static Future<List<Map<String, dynamic>>> searchArtists(String query, {int limit = 12}) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    final rows = await ukiyo
+        .from('songs')
+        .select('artist, cover_url')
+        .ilike('artist', '%$q%')
+        .limit(limit * 4);
+    final unique = <String, Map<String, dynamic>>{};
+    for (final row in rows) {
+      final name = (row['artist'] ?? '').toString().trim();
+      if (name.isEmpty) continue;
+      final key = name.toLowerCase();
+      unique.putIfAbsent(key, () => {
+        'name': name,
+        'image_url': row['cover_url'],
+        'type': 'artist',
+      });
+    }
+    final result = unique.values.toList()
+      ..sort((a, b) => (a['name'] as String).toLowerCase().compareTo((b['name'] as String).toLowerCase()));
+    return result.take(limit).toList();
+  }
+
   static Future<Map<String, dynamic>?> getSongById(String id) async {
     final row = await ukiyo.from('songs').select().eq('id', id).maybeSingle();
     return row == null ? null : {...row, 'provider': 'supabase', 'source': 'supabase'};
