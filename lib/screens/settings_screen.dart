@@ -23,6 +23,9 @@ import 'package:nali/services/account_sessions_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/screens/account_sessions_screen.dart';
 import 'package:nali/widgets/custom_app_background.dart';
+import 'package:nali/plugins/screens/plugin_store_screen.dart';
+import 'package:nali/plugins/screens/my_plugins_screen.dart';
+import 'package:nali/plugins/screens/security_center_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String? category;
@@ -726,6 +729,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'Affects new playlists and the detail view.',
                 ),
                 onTap: () => _openPlaylistDefaults(),
+              ),
+
+              const SizedBox(height: 20),
+              // ── NALI PLUGIN STORE ──────────────────────────────
+              _section(t('Extensiones', 'Extensions')),
+              LiquidGlass(
+                borderRadius: BorderRadius.circular(14),
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.extension_rounded, color: Color(0xfffc3c44)),
+                      title: Text(t('Nali Plugin Store', 'Nali Plugin Store'),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
+                        t('Descubre e instala extensiones para personalizar Nali.',
+                            'Discover and install extensions to personalize Nali.'),
+                        style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const PluginStoreScreen()),
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.inventory_2_outlined, color: Colors.white70),
+                      title: Text(t('Mis plugins', 'My plugins'),
+                          style: const TextStyle(color: Colors.white)),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const MyPluginsScreen()),
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.shield_outlined, color: Colors.white70),
+                      title: Text(t('Centro de seguridad', 'Security Center'),
+                          style: const TextStyle(color: Colors.white)),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const SecurityCenterScreen()),
+                      ),
+                    ),
+                  ],
+                ),
               ),
 
               ],
