@@ -42,6 +42,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   String? _avatarUrl;
   String? _bannerUrl;
   File? _newAvatar;
+  Uint8List? _newAvatarBytes;
+  Uint8List? _newBannerBytes;
   File? _newBanner;
   bool _loading = true;
   bool _saving = false;
@@ -158,43 +160,57 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     // Custom in-app gallery (PhotoManager) — not system Google Photos.
     final bytes = await NaliGalleryPicker.pickImage(context);
     if (bytes == null) return;
-    final dir = await getTemporaryDirectory();
-    final f = File(
-        '${dir.path}/nali_${isAvatar ? 'avatar' : 'banner'}_${DateTime.now().millisecondsSinceEpoch}.jpg');
-    await f.writeAsBytes(bytes);
     setState(() {
       if (isAvatar) {
-        _newAvatar = f;
+        _newAvatarBytes = bytes;
+        _newBannerBytes = _newBannerBytes;
       } else {
-        _newBanner = f;
+        _newBannerBytes = bytes;
       }
     });
+    if (!kIsWeb) {
+      try {
+        final dir = await getTemporaryDirectory();
+        final f = File(
+            '${dir.path}/nali_${isAvatar ? 'avatar' : 'banner'}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        await f.writeAsBytes(bytes);
+        setState(() {
+          if (isAvatar) {
+            _newAvatar = f;
+          } else {
+            _newBanner = f;
+          }
+        });
+      } catch (e) {
+        debugPrint('temp file write failed (ok on web): $e');
+      }
+    }
   }
 
-  Future<String?> _uploadFile(File file, String folder) async {
+  Future<String?> _uploadBytes(Uint8List bytes, String folder) async {
     final userId = SupabaseService.currentUser?.id;
     if (userId == null) throw Exception('Debes iniciar sesión para subir fotos');
-    final ext = file.path.split('.').last.toLowerCase();
-    final safeExt = (ext == 'jpg' || ext == 'jpeg' || ext == 'png' || ext == 'gif' || ext == 'webp')
-        ? ext
-        : 'jpg';
-    final path = '$folder/$userId/${DateTime.now().millisecondsSinceEpoch}.$safeExt';
-    // Prefer dedicated bucket if it exists; fall back to avatars.
+    final path = '$folder/$userId/${DateTime.now().millisecondsSinceEpoch}.jpg';
     for (final bucket in [folder, 'avatars', 'public']) {
       try {
-        await SupabaseService.kokoro.storage.from(bucket).upload(
+        await SupabaseService.kokoro.storage.from(bucket).uploadBinary(
               path,
-              file,
+              bytes,
               fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'),
             );
         final url = SupabaseService.kokoro.storage.from(bucket).getPublicUrl(path);
         debugPrint('uploaded $folder via $bucket → $url');
         return url;
       } catch (e) {
-        debugPrint('upload $bucket failed: $e');
+        debugPrint('uploadBinary $bucket failed: $e');
       }
     }
-    throw Exception('No se pudo subir la imagen (storage). Revisa el bucket avatars en Supabase.');
+    throw Exception('No se pudo subir la imagen (storage). Revisa el bucket avatars/banners en Supabase y las políticas RLS.');
+  }
+
+  Future<String?> _uploadFile(File file, String folder) async {
+    final bytes = await file.readAsBytes();
+    return _uploadBytes(bytes, folder);
   }
 
   Future<void> _save() async {
@@ -202,8 +218,16 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     try {
       String? avatar = _avatarUrl;
       String? banner = _bannerUrl;
-      if (_newAvatar != null) avatar = await _uploadFile(_newAvatar!, 'avatars');
-      if (_newBanner != null) banner = await _uploadFile(_newBanner!, 'banners');
+      if (_newAvatarBytes != null) {
+        avatar = await _uploadBytes(_newAvatarBytes!, 'avatars');
+      } else if (_newAvatar != null) {
+        avatar = await _uploadFile(_newAvatar!, 'avatars');
+      }
+      if (_newBannerBytes != null) {
+        banner = await _uploadBytes(_newBannerBytes!, 'banners');
+      } else if (_newBanner != null) {
+        banner = await _uploadFile(_newBanner!, 'banners');
+      }
       await SupabaseService.updateProfile(
         displayName: _displayNameCtrl.text.trim(),
         bio: _bioCtrl.text.trim(),
@@ -251,18 +275,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     if (id.isEmpty) return;
     final link = NaliLinks.profile(id).toString();
     final handle = _usernameCtrl.text.trim().isEmpty ? name : _usernameCtrl.text.trim();
-    try {
-      await NaliShareCards.shareProfile(
-        displayName: name,
-        handle: handle,
+    // Custom Liquid Glass sheet (not the system "1 elemento" sheet).
+    await LiquidShareSheet.show(
+      context,
+      title: name,
+      subtitle: '@$handle',
         link: link,
-        avatarUrl: _avatarUrl,
-        bannerUrl: _bannerUrl,
-      );
-    } catch (e) {
-      // Fallback text if image render fails
-      await Share.share('🎵 $name\n@$handle\n$link');
-    }
+      shareText: '🎵 $name · Nali\n@$handle\n$link',
+    );
   }
 
 
@@ -395,16 +415,18 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       child: SizedBox(
                         height: 140,
                         width: double.infinity,
-                        child: _newBanner != null
-                            ? Image.file(_newBanner!, fit: BoxFit.cover)
-                            : (_bannerUrl != null
-                                ? Image.network(_bannerUrl!, fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(color: colors[1].withOpacity(0.4)))
-                                : Container(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(colors: colors),
-                                    ),
-                                  )),
+                        child: _newBannerBytes != null
+                            ? Image.memory(_newBannerBytes!, fit: BoxFit.cover)
+                            : (_newBanner != null
+                                ? Image.file(_newBanner!, fit: BoxFit.cover)
+                                : (_bannerUrl != null
+                                    ? Image.network(_bannerUrl!, fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Container(color: colors[1].withOpacity(0.4)))
+                                    : Container(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(colors: colors),
+                                        ),
+                                      ))),
                       ),
                     ),
                     Positioned(
@@ -433,10 +455,12 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       CircleAvatar(
                         radius: 48,
                         backgroundColor: Colors.white12,
-                        backgroundImage: _newAvatar != null
-                            ? FileImage(_newAvatar!)
-                            : (_avatarUrl != null ? NetworkImage(_avatarUrl!) as ImageProvider : null),
-                        child: (_newAvatar == null && _avatarUrl == null)
+                        backgroundImage: (_newAvatarBytes != null)
+                            ? MemoryImage(_newAvatarBytes!)
+                            : (_newAvatar != null
+                                ? FileImage(_newAvatar!)
+                                : (_avatarUrl != null ? NetworkImage(_avatarUrl!) as ImageProvider : null)),
+                        child: (_newAvatarBytes == null && _newAvatar == null && _avatarUrl == null)
                             ? const Icon(Icons.person, size: 40, color: Colors.white38)
                             : null,
                       ),
