@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import '../services/plugin_store_service.dart';
+import 'ai_studio_screen.dart';
 
 class DeveloperCenterScreen extends StatefulWidget {
   const DeveloperCenterScreen({super.key});
@@ -167,7 +168,19 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
         const SizedBox(height: 16),
         _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla'),
-        _menuTile(Icons.auto_awesome_rounded, 'Nali AI Studio', 'Generación asistida por IA (próximamente)'),
+        Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: LiquidGlass(
+        borderRadius: BorderRadius.circular(14),
+        child: ListTile(
+          leading: const Icon(Icons.auto_awesome_rounded, color: Color(0xfffc3c44)),
+          title: const Text('Nali AI Studio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+          subtitle: Text('Generación asistida por IA', style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())),
+        ),
+      ),
+    ),
         _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones y envíos'),
         _menuTile(Icons.analytics_rounded, 'Estadísticas', 'Descargas, valoraciones, consumo IA'),
         _menuTile(Icons.description_rounded, 'Documentación', 'Guía de desarrollo y API de proveedores'),
