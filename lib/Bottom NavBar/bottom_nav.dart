@@ -325,7 +325,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
           Positioned(
             top: 12, right: 22,
             child: SafeArea(child: GestureDetector(
-              onTap: () => Navigator.pushNamed(context, '/profile_edit'),
+              onTap: () => Navigator.pushNamed(context, '/profile'),
               child: FutureBuilder<Map<String, dynamic>?>(
                 future: _desktopProfileFuture,
                 builder: (context, snapshot) {
