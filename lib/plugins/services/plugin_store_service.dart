@@ -174,10 +174,63 @@ class PluginStoreService {
         'status': 'pending',
         'created_at': DateTime.now().toIso8601String(),
       });
-      // Admin notification is triggered by database webhook / Edge Function
+
+      // Notify admin (lunethos.dev@gmail.com) via Edge Function
+      try {
+        await _client.functions.invoke('nali-send-admin-notification', body: {
+          'type': 'developer_application',
+          'user_id': userId,
+          'public_name': publicName,
+          'summary': 'Nueva solicitud de desarrollador: $publicName ($email)',
+        });
+      } catch (_) {
+        // Non-fatal: application is stored even if email fails
+      }
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Submit a plugin version for review → triggers Guardian analysis.
+  Future<Map<String, dynamic>?> submitPluginForReview({
+    required String pluginId,
+    required String versionId,
+    Map<String, dynamic>? manifest,
+    List<String>? permissions,
+    List<String>? capabilities,
+    int? sizeBytes,
+    String? sha256,
+  }) async {
+    try {
+      // Mark as analyzing
+      await _client.from('plugin_versions').update({
+        'status': 'analyzing',
+      }).eq('id', versionId);
+
+      await _client.from('plugins').update({
+        'status': 'analyzing',
+      }).eq('id', pluginId);
+
+      // Call Guardian
+      final res = await _client.functions.invoke('nali-guardian-analyze', body: {
+        'plugin_id': pluginId,
+        'version_id': versionId,
+        if (manifest != null) 'manifest': manifest,
+        if (permissions != null) 'permissions': permissions,
+        if (capabilities != null) 'capabilities': capabilities,
+        'package_meta': {
+          if (sizeBytes != null) 'size_bytes': sizeBytes,
+          if (sha256 != null) 'sha256': sha256,
+        },
+      });
+
+      if (res.status == 200 && res.data is Map) {
+        return Map<String, dynamic>.from(res.data as Map);
+      }
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 
