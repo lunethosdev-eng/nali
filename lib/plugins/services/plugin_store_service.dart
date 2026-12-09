@@ -156,39 +156,76 @@ class PluginStoreService {
     }
   }
 
-  Future<bool> applyAsDeveloper({
+  /// Returns null on success, or an error message for the UI.
+  Future<String?> applyAsDeveloper({
     required String publicName,
     required String email,
     required String intent,
     String? previousExperience,
   }) async {
     final userId = _client.auth.currentUser?.id;
-    if (userId == null) return false;
+    if (userId == null) {
+      return 'Debes iniciar sesión con tu cuenta Nali.';
+    }
+
+    final payload = {
+      'user_id': userId,
+      'public_name': publicName,
+      'email': email,
+      'intent': intent,
+      'previous_experience': previousExperience,
+      'status': 'pending',
+      'created_at': DateTime.now().toIso8601String(),
+    };
+
+    // 1) Preferred: dedicated edge function (service role + email)
     try {
-      await _client.from('plugin_developer_applications').insert({
-        'user_id': userId,
+      final res = await _client.functions.invoke('nali-developer-apply', body: {
         'public_name': publicName,
         'email': email,
         'intent': intent,
         'previous_experience': previousExperience,
-        'status': 'pending',
-        'created_at': DateTime.now().toIso8601String(),
       });
+      if (res.status >= 200 && res.status < 300) {
+        return null;
+      }
+      final data = res.data;
+      final msg = data is Map ? (data['error']?.toString() ?? data.toString()) : res.data?.toString();
+      // fall through to direct insert
+      if (msg != null && msg.isNotEmpty) {
+        // continue
+      }
+    } catch (_) {
+      // function may not be deployed yet
+    }
 
-      // Notify admin (lunethos.dev@gmail.com) via Edge Function
+    // 2) Direct table insert
+    try {
+      await _client.from('plugin_developer_applications').insert(payload);
       try {
         await _client.functions.invoke('nali-send-admin-notification', body: {
           'type': 'developer_application',
           'user_id': userId,
           'public_name': publicName,
-          'summary': 'Nueva solicitud de desarrollador: $publicName ($email)',
+          'summary': 'Nueva solicitud de desarrollador: $publicName ($email)\nIntent: $intent',
         });
-      } catch (_) {
-        // Non-fatal: application is stored even if email fails
-      }
-      return true;
-    } catch (_) {
-      return false;
+      } catch (_) {}
+      return null;
+    } catch (e) {
+      // 3) Last resort: notification-only edge function with full payload
+      try {
+        final res = await _client.functions.invoke('nali-send-admin-notification', body: {
+          'type': 'developer_application',
+          'user_id': userId,
+          'public_name': publicName,
+          'summary':
+              'SOLICITUD DESARROLLADOR\nNombre: $publicName\nEmail: $email\nIntent: $intent\nExperiencia: ${previousExperience ?? "-"}\nUser: $userId',
+        });
+        if (res.status >= 200 && res.status < 300) {
+          return null; // at least admin got the email
+        }
+      } catch (_) {}
+      return 'No se pudo guardar la solicitud. ¿Aplicaste la migración SQL y desplegaste las Edge Functions? Detalle: $e';
     }
   }
 
