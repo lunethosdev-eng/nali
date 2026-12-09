@@ -1,0 +1,206 @@
+// Nali Plugin Store Service
+// Communicates only with Supabase (RLS + Edge Functions).
+// Never holds or exposes AI / Resend API keys.
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/plugin_models.dart';
+
+class PluginStoreService {
+  PluginStoreService._();
+  static final PluginStoreService instance = PluginStoreService._();
+
+  SupabaseClient get _client => Supabase.instance.client;
+
+  // ── Catalog ──────────────────────────────────────────────────────────────
+
+  Future<List<PluginListing>> fetchFeatured({int limit = 10}) async {
+    try {
+      final res = await _client
+          .from('plugins')
+          .select()
+          .eq('status', 'published')
+          .eq('is_featured', true)
+          .order('published_at', ascending: false)
+          .limit(limit);
+      return (res as List).map((e) => PluginListing.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<PluginListing>> fetchByCategory(PluginCategory category, {int limit = 30}) async {
+    try {
+      final res = await _client
+          .from('plugins')
+          .select()
+          .eq('status', 'published')
+          .eq('category', category.name)
+          .order('download_count', ascending: false)
+          .limit(limit);
+      return (res as List).map((e) => PluginListing.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<List<PluginListing>> search(String query, {int limit = 30}) async {
+    if (query.trim().isEmpty) return [];
+    try {
+      final res = await _client
+          .from('plugins')
+          .select()
+          .eq('status', 'published')
+          .ilike('name', '%${query.trim()}%')
+          .limit(limit);
+      return (res as List).map((e) => PluginListing.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<PluginListing?> getPlugin(String id) async {
+    try {
+      final res = await _client.from('plugins').select().eq('id', id).maybeSingle();
+      if (res == null) return null;
+      return PluginListing.fromJson(Map<String, dynamic>.from(res));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<PluginReview>> fetchReviews(String pluginId, {int limit = 20}) async {
+    try {
+      final res = await _client
+          .from('plugin_reviews')
+          .select()
+          .eq('plugin_id', pluginId)
+          .order('created_at', ascending: false)
+          .limit(limit);
+      return (res as List).map((e) => PluginReview.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // ── Installations (local + remote) ───────────────────────────────────────
+
+  Future<List<PluginListing>> fetchInstalled() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return [];
+    try {
+      final res = await _client
+          .from('plugin_installations')
+          .select('*, plugins(*)')
+          .eq('user_id', userId)
+          .eq('is_active', true);
+      return (res as List).map((e) {
+        final map = Map<String, dynamic>.from(e);
+        final plugin = map['plugins'] as Map<String, dynamic>? ?? {};
+        return PluginListing.fromJson({
+          ...plugin,
+          'is_installed': true,
+          'installed_version': map['version'] as String?,
+        });
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Requests installation. Actual package download + verification happens
+  /// through a controlled path (RPC + local verification of SHA-256).
+  Future<bool> requestInstall(String pluginId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    try {
+      // Call secure RPC that increments downloads and returns signed package URL
+      await _client.rpc('plugin_download', params: {'p_id': pluginId});
+      // Local installation + permission grant would continue here
+      // after package verification (not implemented in this skeleton).
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> uninstall(String pluginId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    try {
+      await _client
+          .from('plugin_installations')
+          .update({'is_active': false, 'uninstalled_at': DateTime.now().toIso8601String()})
+          .eq('user_id', userId)
+          .eq('plugin_id', pluginId);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── Developer Program ────────────────────────────────────────────────────
+
+  Future<bool> isDeveloper() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    try {
+      final res = await _client
+          .from('plugin_developers')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('status', 'approved')
+          .maybeSingle();
+      return res != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> applyAsDeveloper({
+    required String publicName,
+    required String email,
+    required String intent,
+    String? previousExperience,
+  }) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    try {
+      await _client.from('plugin_developer_applications').insert({
+        'user_id': userId,
+        'public_name': publicName,
+        'email': email,
+        'intent': intent,
+        'previous_experience': previousExperience,
+        'status': 'pending',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      // Admin notification is triggered by database webhook / Edge Function
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── Saved / Follows ──────────────────────────────────────────────────────
+
+  Future<void> toggleSaved(String pluginId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return;
+    try {
+      final existing = await _client
+          .from('plugin_saved_items')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('plugin_id', pluginId)
+          .maybeSingle();
+      if (existing != null) {
+        await _client.from('plugin_saved_items').delete().eq('id', existing['id']);
+      } else {
+        await _client.from('plugin_saved_items').insert({
+          'user_id': userId,
+          'plugin_id': pluginId,
+        });
+      }
+    } catch (_) {}
+  }
+}
