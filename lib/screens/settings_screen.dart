@@ -264,15 +264,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (context, _) {
         if (widget.category == null) return _buildCategoryDashboard(s);
         return Scaffold(
-          backgroundColor: const Color(0xff0c0c0e),
+          backgroundColor: Colors.transparent,
+          extendBodyBehindAppBar: true,
           appBar: AppBar(
             title: Text(_categoryTitle(widget.category!)),
             foregroundColor: Colors.white,
             backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
           ),
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+          body: Stack(
+            fit: StackFit.expand,
             children: [
+              const CustomAppBackground(scrimOpacity: 0.42),
+              ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                children: [
               if (widget.category == 'appearance') ...[
               // ── IDIOMA ────────────────────────────────────────
               _section(t('Tema de la aplicación', 'App theme')),
@@ -844,6 +851,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text(t('Historial local', 'Local listening history'), style: const TextStyle(color: Colors.white)),
                     value: s.historyLocal, onChanged: (value) => s.setFlag('priv_history_local', value),
                   ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Historial de búsqueda', 'Search history'), style: const TextStyle(color: Colors.white)),
+                    subtitle: Text(t('Se guarda únicamente en este dispositivo.', 'Saved only on this device.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    value: s.searchHistory,
+                    onChanged: (value) async {
+                      s.searchHistory = value;
+                      await s.save();
+                    },
+                  ),
                 ])),
                 _incompleteNote(t('Los controles de ubicación y permisos sociales requieren todavía una integración de consentimiento; no se comparte ubicación desde esta pantalla.', 'Location and social-consent controls still need integration; this screen does not share location.')),
               ],
@@ -977,6 +994,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Text('nali · 1.0.0',
                     style: TextStyle(
                         color: Colors.white.withOpacity(0.25), fontSize: 12)),
+              ),
+                ],
               ),
             ],
           ),
