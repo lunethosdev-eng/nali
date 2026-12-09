@@ -73,12 +73,12 @@ fun OverflowMenuSheet(
     LaunchedEffect(Unit) { visible = true }
 
     val scaleX by animateFloatAsState(
-        targetValue = if (visible) 1f else if (useLiquidMenu) .24f else .94f,
-        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow) else tween(170), label = "menuScaleX"
+        targetValue = if (visible) 1f else if (useLiquidMenu) .16f else .94f,
+        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.55f, stiffness = 380f) else tween(170), label = "menuScaleX"
     )
     val scaleY by animateFloatAsState(
-        targetValue = if (visible) 1f else if (useLiquidMenu) .12f else .94f,
-        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow) else tween(170), label = "menuScaleY"
+        targetValue = if (visible) 1f else if (useLiquidMenu) .08f else .94f,
+        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.52f, stiffness = 320f) else tween(170), label = "menuScaleY"
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (useLiquidMenu) 220 else 130), label = "menuAlpha")
     val radius by animateDpAsState(if (visible && useLiquidMenu) 22.dp else 18.dp, tween(330), label = "menuRadius")
@@ -96,8 +96,10 @@ fun OverflowMenuSheet(
                     this.alpha = alpha
                     this.scaleX = scaleX
                     this.scaleY = scaleY
-                    transformOrigin = TransformOrigin(0.92f, 0.02f)
-                    translationY = if (useLiquidMenu) (1f - scaleY) * -10f else 0f
+                    transformOrigin = TransformOrigin(0.92f, 0.0f)
+                    // Droplet detaching from the ⋯ button (top-right)
+                    translationY = if (useLiquidMenu) (1f - scaleY) * -18f else 0f
+                    translationX = if (useLiquidMenu) (1f - scaleX) * 8f else 0f
                 }
                 .shadow(if (useLiquidMenu) 28.dp else 16.dp, shape, clip = false)
                 .clip(shape)
