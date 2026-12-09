@@ -18,11 +18,14 @@ def edit(relative_path, transform):
         print(f"Already patched: {relative_path}")
 
 
-def replace_once(text, old, new, label):
+def replace_once(text, old, new, label, required=True):
     if new in text:
         return text
     if old not in text:
-        raise RuntimeError(f"Could not locate expected source block: {label}")
+        if required:
+            raise RuntimeError(f"Could not locate expected source block: {label}")
+        print(f"Skip (block not found): {label}")
+        return text
     return text.replace(old, new, 1)
 
 
@@ -183,16 +186,16 @@ def patch_provider_settings(text):
 def patch_search_page(text):
     text = replace_once(text, "import 'package:flutter/material.dart';",
                         "import 'package:flutter/material.dart';\nimport 'package:audioplayers/audioplayers.dart';",
-                        "SearchPage audio preview import")
+                        "SearchPage audio preview import", required=False)
     text = replace_once(text, "import 'package:nali/services/native_player_bridge.dart';",
                         "import 'package:nali/services/native_player_bridge.dart';\nimport 'package:nali/services/provider_service.dart';",
-                        "SearchPage provider service import")
+                        "SearchPage provider service import", required=False)
     text = replace_once(text, "  Timer? _debounce;",
                         "  Timer? _debounce;\n  Timer? _previewStopTimer;\n  final AudioPlayer _previewPlayer = AudioPlayer();",
-                        "SearchPage preview player state")
+                        "SearchPage preview player state", required=False)
     text = replace_once(text, "    _debounce?.cancel();\n    _searchCtrl.dispose();",
                         "    _debounce?.cancel();\n    _previewStopTimer?.cancel();\n    unawaited(_previewPlayer.dispose());\n    _searchCtrl.dispose();",
-                        "SearchPage preview player disposal")
+                        "SearchPage preview player disposal", required=False)
     text = replace_once(
         text,
         "  @override\n  Widget build(BuildContext context) {",
@@ -220,7 +223,7 @@ def patch_search_page(text):
 
   @override
   Widget build(BuildContext context) {""",
-        "SearchPage preview handlers")
+        "SearchPage preview handlers", required=False)
     if "onLongPressStart: (_) { _startPreview(s); }" not in text:
         if "                          return ListTile(" in text:
             text = replace_once(
@@ -231,7 +234,7 @@ def patch_search_page(text):
                             onLongPressEnd: (_) => _stopPreview(),
                             onSecondaryTap: () { _startPreview(s); },
                             child: ListTile(""",
-                "SearchPage hold/right-click preview gesture")
+                "SearchPage hold/right-click preview gesture", required=False)
         elif re.search(r"(?m)^\s*return\s+ListTile\(", text):
             match = re.search(r"(?m)^(\s*)return\s+ListTile\(", text)
             indent = match.group(1)
@@ -261,7 +264,7 @@ def patch_search_page(text):
                                 return;
                               }
                               final stream = (s['audio_url'] ?? s['stream_url'] ?? '').toString();""",
-        "SearchPage tap-preview preference check")
+        "SearchPage tap-preview preference check", required=False)
     text = replace_once(
         text,
         """                              Navigator.pushNamed(context, '/player', arguments: s);
@@ -271,7 +274,7 @@ def patch_search_page(text):
                             },
                           ),
                           );""",
-        "SearchPage GestureDetector closing")
+        "SearchPage GestureDetector closing", required=False)
     return text
 
 
