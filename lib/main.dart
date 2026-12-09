@@ -39,6 +39,7 @@ import 'package:nali/pages/dj_player_page.dart';
 import 'package:nali/pages/search_page.dart';
 import 'package:nali/pages/library_page.dart';
 import 'package:nali/screens/profile_edit_screen.dart' show ProfileEditScreen;
+import 'package:nali/screens/profile_view_screen.dart' show ProfileViewScreen;
 import 'package:nali/screens/admin_screen.dart';
 import 'package:nali/screens/settings_screen.dart';
 import 'package:nali/screens/mix_editor_screen.dart';
@@ -482,6 +483,7 @@ class _NaliAppState extends State<NaliApp> {
           '/artist': (context) => ArtistPage(),
           '/artistlist': (context) => ArtistList(),
           '/musiclist': (context) => MusicList(),
+          '/profile': (context) => const ProfileViewScreen(),
           '/profile_edit': (context) => const ProfileEditScreen(),
           '/admin': (context) => const AdminScreen(),
           '/settings': (context) => const SettingsScreen(),
