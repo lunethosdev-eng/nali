@@ -25,6 +25,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
   final _intentCtrl = TextEditingController();
   final _expCtrl = TextEditingController();
   bool _submitting = false;
+  bool _termsAccepted = false;
 
   @override
   void initState() {
@@ -44,6 +45,10 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
   Future<void> _submitApplication() async {
     if (_nameCtrl.text.trim().isEmpty || _emailCtrl.text.trim().isEmpty || _intentCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Completa los campos obligatorios')));
+      return;
+    }
+    if (!_termsAccepted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Debes aceptar los términos de desarrollador')));
       return;
     }
     setState(() => _submitting = true);
@@ -111,7 +116,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Cualquier usuario registrado puede solicitar acceso. La aprobación se envía a lunethos.dev@gmail.com. Plazo objetivo: 24 horas.',
+                  'Usas la misma cuenta Nali con la que ya iniciaste sesión. No se crea otra cuenta. La aprobación se notifica a lunethos.dev@gmail.com (objetivo 24 h). Nali AI Studio solo se habilita si eres aprobado.',
                   style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 13, height: 1.4),
                 ),
               ],
@@ -128,7 +133,21 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
           'Al enviar aceptas los términos: prohibido malware, robo de información, recopilación no autorizada, vulneración de privacidad, código malicioso, ocultación de comportamientos y violación de propiedad intelectual.',
           style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11, height: 1.35),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
+        LiquidGlass(
+          borderRadius: BorderRadius.circular(12),
+          child: CheckboxListTile(
+            value: _termsAccepted,
+            activeColor: const Color(0xfffc3c44),
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(
+              'Acepto los términos: prohíbo malware, robo de datos, recolección no autorizada, vulneración de privacidad, código malicioso y violación de PI.',
+              style: TextStyle(color: Colors.white.withOpacity(0.75), fontSize: 12, height: 1.35),
+            ),
+            onChanged: (v) => setState(() => _termsAccepted = v ?? false),
+          ),
+        ),
+        const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           height: 48,
