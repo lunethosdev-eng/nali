@@ -180,7 +180,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                       'Tus colecciones y mezclas',
                                       'Your collections & mixes',
                                     ),
-                                    accent: const Color(0xfffc3c44),
+                                    accent: const Color(0xffd9e0ec),
                                     onTap: () => Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -196,7 +196,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                       'Artistas guardados y seguidos',
                                       'Saved & followed artists',
                                     ),
-                                    accent: const Color(0xff8b5cf6),
+                                    accent: const Color(0xffd9e0ec),
                                     onTap: () => Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -213,7 +213,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                             'Archivos de este dispositivo',
                                             'Files on this device',
                                           ),
-                                    accent: const Color(0xff10b981),
+                                    accent: const Color(0xffd9e0ec),
                                     onTap: () => Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -232,7 +232,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                             'Novedades y actividad',
                                             'Updates & activity',
                                           ),
-                                    accent: const Color(0xfff59e0b),
+                                    accent: const Color(0xffd9e0ec),
                                     badge: unread > 0 ? unread : null,
                                     onTap: () => Navigator.push(
                                       context,
@@ -408,6 +408,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }) {
     return LiquidGlass(
       borderRadius: BorderRadius.circular(18),
+      opacity: 0.18,
+      blur: 26,
+      borderWidth: 0.65,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -437,7 +440,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: accent,
+                          color: const Color(0xfffc3c44),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
