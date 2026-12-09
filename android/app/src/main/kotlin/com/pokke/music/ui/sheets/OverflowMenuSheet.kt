@@ -3,6 +3,8 @@ package com.pokke.music.ui.sheets
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,16 +73,16 @@ fun OverflowMenuSheet(
     LaunchedEffect(Unit) { visible = true }
 
     val scaleX by animateFloatAsState(
-        targetValue = if (visible) 1f else if (useLiquidMenu) .72f else .94f,
-        animationSpec = tween(if (useLiquidMenu) 360 else 170), label = "menuScaleX"
+        targetValue = if (visible) 1f else if (useLiquidMenu) .24f else .94f,
+        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow) else tween(170), label = "menuScaleX"
     )
     val scaleY by animateFloatAsState(
-        targetValue = if (visible) 1f else if (useLiquidMenu) .30f else .94f,
-        animationSpec = tween(if (useLiquidMenu) 390 else 170), label = "menuScaleY"
+        targetValue = if (visible) 1f else if (useLiquidMenu) .12f else .94f,
+        animationSpec = if (useLiquidMenu) spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessLow) else tween(170), label = "menuScaleY"
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (useLiquidMenu) 220 else 130), label = "menuAlpha")
     val radius by animateDpAsState(if (visible && useLiquidMenu) 22.dp else 18.dp, tween(330), label = "menuRadius")
-    val shape = RoundedCornerShape(topStart = radius, topEnd = 12.dp, bottomStart = radius, bottomEnd = radius)
+    val shape = RoundedCornerShape(topStart = radius, topEnd = 14.dp, bottomStart = radius, bottomEnd = radius)
 
     val positionProvider = remember(anchorRect) { AnchorAwareMenuPositionProvider(anchorRect) }
     Popup(
@@ -101,8 +103,8 @@ fun OverflowMenuSheet(
                 .clip(shape)
                 .then(
                     if (useLiquidMenu) Modifier
-                        .background(Brush.linearGradient(listOf(Color(0xF03B3B49), Color(0xE91D1D28), Color(0xF02D2939))))
-                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.36f), Color.White.copy(.08f), Color.White.copy(.22f))), shape)
+                        .background(Brush.linearGradient(listOf(Color(0xE84A4A58), Color(0xD9272732), Color(0xE83A3545))))
+                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.42f), Color.White.copy(.09f), Color.White.copy(.26f))), shape)
                     else Modifier
                         .background(Color(0xF51D1D23))
                         .border(.6.dp, Color.White.copy(.12f), shape)
@@ -131,10 +133,10 @@ private fun MenuItem(icon: ImageVector, label: String, liquid: Boolean, onClick:
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
             .background(if (liquid) Color.White.copy(alpha = .001f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = if (liquid) 12.dp else 11.dp),
+            .padding(horizontal = 17.dp, vertical = if (liquid) 13.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(21.dp))
+        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
         Text(label, color = Color.White, fontSize = 14.sp)
     }
