@@ -27,6 +27,8 @@ import 'package:nali/plugins/screens/plugin_store_screen.dart';
 import 'package:nali/plugins/screens/my_plugins_screen.dart';
 import 'package:nali/plugins/screens/security_center_screen.dart';
 import 'package:nali/plugins/screens/external_providers_screen.dart';
+import 'package:nali/plugins/screens/developer_center_screen.dart';
+import 'package:nali/plugins/screens/plugin_safety_terms_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String? category;
@@ -276,13 +278,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             backgroundColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
+            surfaceTintColor: Colors.transparent,
+            forceMaterialTransparency: true,
           ),
           body: Stack(
             fit: StackFit.expand,
             children: [
               const CustomAppBackground(scrimOpacity: 0.42),
               ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + kToolbarHeight + 8, 16, 40),
                 children: [
               if (widget.category == 'appearance') ...[
               // ── IDIOMA ────────────────────────────────────────
@@ -732,67 +736,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: () => _openPlaylistDefaults(),
               ),
 
-              const SizedBox(height: 20),
-              // ── NALI PLUGIN STORE ──────────────────────────────
-              _section(t('Extensiones', 'Extensions')),
-              LiquidGlass(
-                borderRadius: BorderRadius.circular(14),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.extension_rounded, color: Color(0xfffc3c44)),
-                      title: Text(t('Nali Plugin Store', 'Nali Plugin Store'),
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
-                      subtitle: Text(
-                        t('Descubre e instala extensiones para personalizar Nali.',
-                            'Discover and install extensions to personalize Nali.'),
-                        style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
-                      ),
-                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const PluginStoreScreen()),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.inventory_2_outlined, color: Colors.white70),
-                      title: Text(t('Mis plugins', 'My plugins'),
-                          style: const TextStyle(color: Colors.white)),
-                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const MyPluginsScreen()),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.shield_outlined, color: Colors.white70),
-                      title: Text(t('Centro de seguridad', 'Security Center'),
-                          style: const TextStyle(color: Colors.white)),
-                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const SecurityCenterScreen()),
-                      ),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.podcasts_rounded, color: Colors.white70),
-                      title: Text(t('Proveedores externos', 'External providers'),
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(
-                        t('Proveedores añadidos por plugins.', 'Providers added by plugins.'),
-                        style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
-                      ),
-                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const ExternalProvidersScreen()),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
               ],
+              
+              if (widget.category == 'extensions') ...[
+                _section(t('Nali Plugin Store', 'Nali Plugin Store')),
+                Text(
+                  t(
+                    'Personaliza Nali con extensiones de la comunidad. Usa tu cuenta actual; no hace falta crear otra.',
+                    'Personalize Nali with community extensions. Use your current account; no new account needed.',
+                  ),
+                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                LiquidGlass(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.extension_rounded, color: Color(0xfffc3c44)),
+                        title: Text(t('Abrir tienda', 'Open store'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+                        subtitle: Text(t('Descubrir e instalar plugins', 'Discover and install plugins'), style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginStoreScreen())),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.inventory_2_outlined, color: Colors.white70),
+                        title: Text(t('Mis plugins', 'My plugins'), style: const TextStyle(color: Colors.white)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyPluginsScreen())),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.shield_outlined, color: Colors.white70),
+                        title: Text(t('Centro de seguridad', 'Security Center'), style: const TextStyle(color: Colors.white)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SecurityCenterScreen())),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _section(t('Desarrolladores', 'Developers')),
+                LiquidGlass(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.badge_outlined, color: Color(0xfffc3c44)),
+                        title: Text(t('Convertirse en desarrollador', 'Become a developer'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
+                        subtitle: Text(t('Solicitud con tu cuenta Nali actual', 'Apply with your current Nali account'), style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperCenterScreen())),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.auto_awesome_rounded, color: Colors.white70),
+                        title: Text(t('Nali AI Studio', 'Nali AI Studio'), style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(t('Solo desarrolladores verificados', 'Verified developers only'), style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperCenterScreen())),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _section(t('Seguridad y términos', 'Safety and terms')),
+                LiquidGlass(
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    leading: const Icon(Icons.info_outline_rounded, color: Colors.white70),
+                    title: Text(t('Términos de plugins', 'Plugin terms'), style: const TextStyle(color: Colors.white)),
+                    subtitle: Text(
+                      t('Riesgos, verificación y buenas prácticas', 'Risks, verification and best practices'),
+                      style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginSafetyTermsScreen())),
+                  ),
+                ),
+              ],
+
               if (widget.category == 'account') ...[
               // ── ACCOUNT ───────────────────────────────────────
               _section(t('Cuenta', 'Account')),
@@ -940,6 +961,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _section(t('Proveedores de letras', 'Lyrics providers')),
                 _incompleteNote(t('Los proveedores de letras personalizados se consultan primero por prioridad y después Nali usa LRCLIB como alternativa. Las claves y headers se guardan en almacenamiento seguro del dispositivo.', 'Custom lyrics providers are queried by priority first, then Nali falls back to LRCLIB. API keys and headers are stored in the device secure storage.')),
               ],
+              
+                const SizedBox(height: 12),
+                _section(t('Proveedores externos (plugins)', 'External providers (plugins)')),
+                LiquidGlass(
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    leading: const Icon(Icons.podcasts_rounded, color: Color(0xfffc3c44)),
+                    title: Text(t('Proveedores de plugins', 'Plugin providers'), style: const TextStyle(color: Colors.white)),
+                    subtitle: Text(
+                      t('Streaming o letras añadidos por plugins instalados.', 'Streaming or lyrics added by installed plugins.'),
+                      style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExternalProvidersScreen())),
+                  ),
+                ),
+
               if (widget.category == 'social') ...[
                 _section(t('Funciones sociales', 'Social features')),
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.headphones_rounded, color: Color(0xfffc3c44)), title: Text(t('Escuchar juntos', 'Listen together'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Salas de escucha compartida.', 'Shared listening rooms.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListenTogetherScreen())))),
@@ -1149,7 +1187,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'privacy' => t('Privacidad', 'Privacy'), 'personalization' => t('Personalización', 'Personalization'),
     'playback' => t('Reproducción', 'Playback'), 'lyrics' => t('Letras', 'Lyrics'),
     'library' => t('Biblioteca', 'Library'), 'notifications' => t('Notificaciones', 'Notifications'),
-    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'),
+    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'),
     _ => t('Ajustes', 'Settings'),
   };
 
@@ -1166,16 +1204,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('social', Icons.people_outline_rounded, t('Escucha compartida y comunidad', 'Shared listening and community'), const Color(0xff7fc4c9)),
       ('dj', Icons.podcasts_rounded, t('Radio de voz', 'Voice radio'), const Color(0xfffc3c44)),
       ('canvas', Icons.movie_outlined, t('Apple Music, Spotify y portadas animadas', 'Apple Music, Spotify and animated covers'), const Color(0xffb0a0ff)),
+      ('extensions', Icons.extension_rounded, t('Tienda, plugins y seguridad', 'Store, plugins and security'), const Color(0xfffc3c44)),
       ('advanced', Icons.tune_rounded, t('Funciones beta y herramientas', 'Beta features and tools'), const Color(0xffb0a0ff)),
     ];
+    final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(title: Text(t('Ajustes', 'Settings')), foregroundColor: Colors.white, backgroundColor: Colors.transparent),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        title: Text(t('Ajustes', 'Settings')),
+        foregroundColor: Colors.white,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        forceMaterialTransparency: true,
+      ),
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const CustomAppBackground(),
-          ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 36), children: [
+          const CustomAppBackground(scrimOpacity: 0.42),
+          ListView(padding: EdgeInsets.fromLTRB(16, topInset + kToolbarHeight + 8, 16, 36), children: [
         Text(t('Todo en su sitio.', 'Everything in its place.'), style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         Text(t('Cada categoría abre sus propios controles.', 'Each category opens its own controls.'), style: const TextStyle(color: Colors.white54, fontSize: 13)),
