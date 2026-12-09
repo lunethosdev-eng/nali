@@ -29,6 +29,7 @@ import 'package:nali/plugins/screens/security_center_screen.dart';
 import 'package:nali/plugins/screens/external_providers_screen.dart';
 import 'package:nali/plugins/screens/developer_center_screen.dart';
 import 'package:nali/plugins/screens/plugin_safety_terms_screen.dart';
+import 'package:nali/plugins/screens/plugin_report_request_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String? category;
@@ -795,15 +796,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _section(t('Seguridad y términos', 'Safety and terms')),
                 LiquidGlass(
                   borderRadius: BorderRadius.circular(14),
-                  child: ListTile(
-                    leading: const Icon(Icons.info_outline_rounded, color: Colors.white70),
-                    title: Text(t('Términos de plugins', 'Plugin terms'), style: const TextStyle(color: Colors.white)),
-                    subtitle: Text(
-                      t('Riesgos, verificación y buenas prácticas', 'Risks, verification and best practices'),
-                      style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
-                    ),
-                    trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginSafetyTermsScreen())),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.info_outline_rounded, color: Colors.white70),
+                        title: Text(t('Términos de plugins', 'Plugin terms'), style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(
+                          t('Riesgos, verificación y buenas prácticas', 'Risks, verification and best practices'),
+                          style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginSafetyTermsScreen())),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.flag_outlined, color: Colors.white70),
+                        title: Text(t('Reportar plugin o desarrollador', 'Report plugin or developer'), style: const TextStyle(color: Colors.white)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginReportRequestScreen(kind: PluginFeedbackKind.report))),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.lightbulb_outline, color: Color(0xfffc3c44)),
+                        title: Text(t('Pedir función oficial', 'Request official feature'), style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(
+                          t('Proveedor o tema nativo; agrupamos votos', 'Native provider or theme; we aggregate votes'),
+                          style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginReportRequestScreen(kind: PluginFeedbackKind.officialRequest))),
+                      ),
+                    ],
                   ),
                 ),
               ],
