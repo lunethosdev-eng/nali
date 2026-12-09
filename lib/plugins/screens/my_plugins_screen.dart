@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import '../models/plugin_models.dart';
 import '../services/plugin_store_service.dart';
+import '../services/plugin_runtime_service.dart';
 import 'plugin_detail_screen.dart';
 
 class MyPluginsScreen extends StatefulWidget {
@@ -26,10 +27,32 @@ class _MyPluginsScreenState extends State<MyPluginsScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final list = await _service.fetchInstalled();
+    await PluginRuntimeService.instance.load();
+    final local = PluginRuntimeService.instance.installed;
+    final remote = await _service.fetchInstalled();
+    // Prefer local records; fall back to remote catalog entries
+    final byId = {for (final p in remote) p.id: p};
+    final merged = <PluginListing>[];
+    for (final r in local) {
+      final base = byId[r.id];
+      merged.add(PluginListing(
+        id: r.id,
+        manifest: base?.manifest ?? PluginManifest(
+          id: r.id,
+          name: r.name,
+          version: r.version,
+          developerId: '',
+          developerName: '',
+          category: PluginCategory.utilities,
+          description: '',
+        ),
+        isInstalled: true,
+        installedVersion: r.version,
+      ));
+    }
     if (!mounted) return;
     setState(() {
-      _installed = list;
+      _installed = merged.isNotEmpty ? merged : remote;
       _loading = false;
     });
   }
@@ -92,7 +115,7 @@ class _MyPluginsScreenState extends State<MyPluginsScreen> {
                   if (value == 'detail') {
                     Navigator.push(context, MaterialPageRoute(builder: (_) => PluginDetailScreen(pluginId: p.id, initial: p)));
                   } else if (value == 'uninstall') {
-                    await _service.uninstall(p.id);
+                    await PluginRuntimeService.instance.uninstall(p.id);
                     _load();
                   }
                 },
