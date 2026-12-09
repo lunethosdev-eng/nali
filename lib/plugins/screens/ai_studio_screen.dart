@@ -39,8 +39,11 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
             {
               'role': 'system',
               'content':
-                  'Eres el asistente de Nali AI Studio. Ayudas a crear plugins declarativos para Nali (formato plugin.json + assets). '
-                  'Responde con estructura clara: manifiesto sugerido, permisos, capacidades y pasos. No generes código ejecutable arbitrario.',
+                  'Eres el asistente de Nali AI Studio. Creas plugins DECLARATIVOS para Nali (plugin.json + assets/). '
+                  'NUNCA generes código ejecutable, DEX, JS ni scripts. '
+                  'Responde en este orden: 1) Resumen 2) plugin.json completo válido 3) Lista de assets sugeridos 4) Permisos/capabilities 5) Pasos de prueba. '
+                  'Capacidades permitidas: ui.theme, ui.home_widgets, ui.icons, audio.visualizer, player.extension, lyrics.provider, music.provider, social, utility. '
+                  'Si el usuario pide un proveedor musical, incluye un bloque providers[] con endpoint, kind (music|lyrics), paths y headers de ejemplo.',
             },
             {'role': 'user', 'content': prompt},
           ],
