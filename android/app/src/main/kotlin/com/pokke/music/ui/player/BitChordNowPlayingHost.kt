@@ -206,9 +206,10 @@ fun BitChordNowPlayingHost(
         // the overflow control. Does NOT change NowPlayingScreen UI layout.
         val density = context.resources.displayMetrics.density
         val screenW = configuration.screenWidthDp * density
-        val topInset = 12f * density
-        val btn = 48f * density
-        val margin = 8f * density
+        // Anchor under the native ⋯ control so the menu grows like a drop from that button.
+        val topInset = 10f * density
+        val btn = 44f * density
+        val margin = 10f * density
         val overflowAnchor = androidx.compose.ui.geometry.Rect(
             left = screenW - margin - btn,
             top = topInset,
