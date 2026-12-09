@@ -9,6 +9,9 @@ import android.util.Rational
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,12 +41,24 @@ class BitChordPlayerActivity : ComponentActivity() {
         // Belt-and-suspenders: also mutate activity resources.
         forceEnglishResources()
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = false
         PlayerController.init(applicationContext)
         val auth = AuthRepository(applicationContext)
         setContent {
             MaterialTheme {
                 var showQueue by remember { mutableStateOf(false) }
                 var showLyrics by remember { mutableStateOf(false) }
+                BackHandler(enabled = true) {
+                    when {
+                        showLyrics -> showLyrics = false
+                        showQueue -> showQueue = false
+                        else -> finish()
+                    }
+                }
                 LaunchedEffect(auth) { auth.restoreSession() }
                 when {
                     showQueue -> QueueScreen(onBack = { showQueue = false })
