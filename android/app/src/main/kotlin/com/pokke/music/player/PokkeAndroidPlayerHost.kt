@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.media.AudioManager
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import com.music.bitchord.ui.player.CanvasVideoSpec
 import com.music.bitchord.ui.player.PlayerHost
 import com.music.bitchord.ui.player.PlayerPlatform
 import com.music.bitchord.ui.player.PlayerSettingsSource
+import com.music.bitchord.ui.player.SystemVolume
 import com.music.bitchord.ui.player.PokkeDefaultPlayerHost
 import com.pokke.music.data.model.Song
 import com.pokke.music.auth.external.ExternalAuthStore
@@ -48,6 +50,24 @@ private class CanvasPlayback {
 /** Supplies Pokke animated cover URLs to the original BitChord player surface. */
 class PokkeAndroidPlayerHost(context: Context) : PlayerHost by PokkeDefaultPlayerHost {
     private val app = context.applicationContext
+    private val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val volumeLevel = MutableStateFlow(
+        audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1).toFloat()
+    )
+    override val volume: SystemVolume = object : SystemVolume {
+        override val level: StateFlow<Float> = volumeLevel
+        override fun set(level: Float) {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (level.coerceIn(0f, 1f) * max).toInt().coerceIn(0, max)
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            volumeLevel.value = target.toFloat() / max.toFloat()
+        }
+        override fun refresh() {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            volumeLevel.value = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.toFloat()
+        }
+    }
     private val preferenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val canvasEnabledState = MutableStateFlow(true)
     @Volatile private var localCanvasEnabled: Boolean = true
@@ -71,9 +91,8 @@ class PokkeAndroidPlayerHost(context: Context) : PlayerHost by PokkeDefaultPlaye
         }
     }
 
-    // volume is provided by PokkeDefaultPlayerHost (PlayerHost delegation).
-    // Custom SystemVolume override removed: SystemVolume symbol is not always
-    // visible to the app module from bitchord-sharedui KMP on AGP 9.
+    // Bind BitChord's volume slider to Android STREAM_MUSIC instead of the
+    // no-op volume implementation from PokkeDefaultPlayerHost.
 
     override fun cachedCanvas(song: BitChordSong): CanvasArtwork? = canvasForSong(song)
 
