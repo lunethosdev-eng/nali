@@ -55,9 +55,18 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
         _lastProvider = data['provider']?.toString();
         _lastModel = data['model']?.toString();
         final choices = data['choices'] as List?;
-        final content = choices != null && choices.isNotEmpty
-            ? (choices[0] as Map)['message']?['content']?.toString() ?? ''
-            : data.toString();
+        String content = data.toString();
+        if (choices != null && choices.isNotEmpty) {
+          final first = choices[0];
+          if (first is Map) {
+            final message = first['message'];
+            if (message is Map && message['content'] != null) {
+              content = message['content'].toString();
+            } else if (message != null) {
+              content = message.toString();
+            }
+          }
+        }
         _resultCtrl.text = content;
       } else {
         _resultCtrl.text = 'Error: ${res.data ?? res.status}';
