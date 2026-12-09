@@ -320,7 +320,11 @@ class PluginRuntimeService {
 
   Future<({bool ok, String message})> uninstall(String pluginId) async {
     await load();
-    final record = _installed.where((p) => p.id == pluginId).firstOrNull;
+    final matches = _installed.where((p) => p.id == pluginId).toList();
+    if (matches.isEmpty) {
+      // keep message below
+    }
+    final record = matches.isEmpty ? null : matches.first;
     if (record == null) {
       return (ok: false, message: 'Plugin no encontrado localmente.');
     }
