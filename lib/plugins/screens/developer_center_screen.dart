@@ -52,7 +52,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
       return;
     }
     setState(() => _submitting = true);
-    final ok = await _service.applyAsDeveloper(
+    final error = await _service.applyAsDeveloper(
       publicName: _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
       intent: _intentCtrl.text.trim(),
@@ -60,12 +60,14 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
     );
     if (!mounted) return;
     setState(() => _submitting = false);
+    final ok = error == null;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(ok
-            ? 'Solicitud enviada. Recibirás respuesta en el correo indicado (objetivo 24 h).'
-            : 'No se pudo enviar la solicitud. Intenta de nuevo.'),
+            ? 'Solicitud enviada. La revisión llega a administración (objetivo 24 h).'
+            : error),
         backgroundColor: ok ? Colors.green.shade800 : Colors.red.shade800,
+        duration: Duration(seconds: ok ? 4 : 8),
       ),
     );
     if (ok) Navigator.pop(context);
