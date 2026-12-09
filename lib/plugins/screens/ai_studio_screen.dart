@@ -1,3 +1,4 @@
+import 'dart:convert';
 // Nali AI Studio — assisted plugin creation (Phase 4 foundation)
 // All AI calls go through nali-ai-router Edge Function.
 
@@ -19,6 +20,8 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
   bool _loading = false;
   String? _lastProvider;
   String? _lastModel;
+  List<String> _detectedPermissions = [];
+  List<String> _detectedCapabilities = [];
 
   Future<void> _generate() async {
     final prompt = _promptCtrl.text.trim();
@@ -68,6 +71,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
           }
         }
         _resultCtrl.text = content;
+        _extractManifestHints(content);
       } else {
         _resultCtrl.text = 'Error: ${res.data ?? res.status}';
       }
@@ -77,6 +81,47 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
     }
 
     if (mounted) setState(() => _loading = false);
+  }
+
+
+  void _extractManifestHints(String content) {
+    final perms = <String>{};
+    final caps = <String>{};
+    // Try fenced JSON first
+    final fence = RegExp(r'```(?:json)?\s*([\s\S]*?)```', multiLine: true);
+    final matches = fence.allMatches(content);
+    final blobs = <String>[
+      for (final m in matches) m.group(1) ?? '',
+      content,
+    ];
+    for (final blob in blobs) {
+      try {
+        final start = blob.indexOf('{');
+        final end = blob.lastIndexOf('}');
+        if (start < 0 || end <= start) continue;
+        final decoded = jsonDecode(blob.substring(start, end + 1));
+        if (decoded is Map) {
+          final p = decoded['permissions'];
+          final c = decoded['capabilities'];
+          if (p is List) perms.addAll(p.map((e) => e.toString()));
+          if (c is List) caps.addAll(c.map((e) => e.toString()));
+          // Infer from providers block
+          if (decoded['providers'] is List) {
+            for (final prov in decoded['providers'] as List) {
+              if (prov is Map) {
+                final kind = (prov['kind'] ?? '').toString();
+                if (kind == 'music') caps.add('music.provider');
+                if (kind == 'lyrics') caps.add('lyrics.provider');
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    setState(() {
+      _detectedPermissions = perms.toList()..sort();
+      _detectedCapabilities = caps.toList()..sort();
+    });
   }
 
   @override
@@ -164,7 +209,34 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                   controller: _resultCtrl,
                   maxLines: 18,
                   readOnly: true,
-                  style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13, height: 1.4),
+                // permissions extracted after generate
+                  style: TextStyle(color: Colors.white.withOpacity(0.85),
+            if (_detectedPermissions.isNotEmpty || _detectedCapabilities.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Permisos / capabilities detectados automáticamente',
+                  style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in _detectedPermissions)
+                    Chip(
+                      label: Text(p, style: const TextStyle(fontSize: 11, color: Colors.white)),
+                      backgroundColor: const Color(0xfffc3c44).withOpacity(0.35),
+                      side: BorderSide.none,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  for (final c in _detectedCapabilities)
+                    Chip(
+                      label: Text(c, style: const TextStyle(fontSize: 11, color: Colors.white)),
+                      backgroundColor: Colors.white.withOpacity(0.12),
+                      side: BorderSide.none,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ], fontSize: 13, height: 1.4),
                   decoration: const InputDecoration(border: InputBorder.none),
                 ),
               ),
