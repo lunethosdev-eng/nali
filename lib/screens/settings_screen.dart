@@ -787,13 +787,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         trailing: const Icon(Icons.chevron_right, color: Colors.white38),
                         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperCenterScreen())),
                       ),
-                      ListTile(
-                        leading: const Icon(Icons.auto_awesome_rounded, color: Colors.white70),
-                        title: Text(t('Nali AI Studio', 'Nali AI Studio'), style: const TextStyle(color: Colors.white)),
-                        subtitle: Text(t('Solo desarrolladores verificados', 'Verified developers only'), style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12)),
-                        trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperCenterScreen())),
-                      ),
+
                     ],
                   ),
                 ),
@@ -960,8 +954,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 20),
                 _section(t('Proveedores de letras', 'Lyrics providers')),
                 _incompleteNote(t('Los proveedores de letras personalizados se consultan primero por prioridad y después Nali usa LRCLIB como alternativa. Las claves y headers se guardan en almacenamiento seguro del dispositivo.', 'Custom lyrics providers are queried by priority first, then Nali falls back to LRCLIB. API keys and headers are stored in the device secure storage.')),
-              ],
-              
                 const SizedBox(height: 12),
                 _section(t('Proveedores externos (plugins)', 'External providers (plugins)')),
                 LiquidGlass(
@@ -977,6 +969,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExternalProvidersScreen())),
                   ),
                 ),
+              ],
 
               if (widget.category == 'social') ...[
                 _section(t('Funciones sociales', 'Social features')),
