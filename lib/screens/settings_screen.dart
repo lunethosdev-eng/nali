@@ -26,6 +26,7 @@ import 'package:nali/widgets/custom_app_background.dart';
 import 'package:nali/plugins/screens/plugin_store_screen.dart';
 import 'package:nali/plugins/screens/my_plugins_screen.dart';
 import 'package:nali/plugins/screens/security_center_screen.dart';
+import 'package:nali/plugins/screens/external_providers_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final String? category;
@@ -771,6 +772,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const SecurityCenterScreen()),
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.podcasts_rounded, color: Colors.white70),
+                      title: Text(t('Proveedores externos', 'External providers'),
+                          style: const TextStyle(color: Colors.white)),
+                      subtitle: Text(
+                        t('Proveedores añadidos por plugins.', 'Providers added by plugins.'),
+                        style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const ExternalProvidersScreen()),
                       ),
                     ),
                   ],
