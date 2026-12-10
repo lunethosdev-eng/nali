@@ -1,6 +1,7 @@
 // Vista de perfil (solo lectura). Editar abre ProfileEditScreen.
 
 import 'package:flutter/material.dart';
+import 'profile_edit_screen.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/widgets/custom_app_background.dart';
@@ -40,7 +41,34 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   }
 
   Future<void> _openEditor() async {
-    await Navigator.pushNamed(context, '/profile_edit');
+    await Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 420),
+        reverseTransitionDuration: const Duration(milliseconds: 340),
+        pageBuilder: (_, animation, secondaryAnimation) =>
+            const ProfileEditScreen(),
+        transitionsBuilder: (_, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeInOutCubicEmphasized,
+            reverseCurve: Curves.easeInOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.035),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.985, end: 1).animate(curved),
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
     await _load();
   }
 
@@ -197,21 +225,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                               ),
                             ],
                             const SizedBox(height: 28),
-                            LiquidGlass(
-                              borderRadius: BorderRadius.circular(16),
-                              child: ListTile(
-                                leading: const Icon(Icons.edit_outlined, color: Color(0xfffc3c44)),
-                                title: Text(t('Editar perfil', 'Edit profile'),
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                                subtitle: Text(
-                                  t('Avatar, banner, bio, tema y efectos',
-                                      'Avatar, banner, bio, theme and effects'),
-                                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
-                                ),
-                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                                onTap: _openEditor,
-                              ),
-                            ),
+
                           ],
                         ),
                       ),
