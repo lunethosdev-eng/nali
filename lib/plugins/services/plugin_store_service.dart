@@ -178,7 +178,9 @@ class PluginStoreService {
       'created_at': DateTime.now().toIso8601String(),
     };
 
-    // 1) Preferred: dedicated edge function (service role + email)
+    // 1) Preferred: dedicated Edge Function (service role + email).
+    // Preserve the server error so the UI can show the actual configuration/RLS issue.
+    String? edgeFunctionError;
     try {
       final res = await _client.functions.invoke('nali-developer-apply', body: {
         'public_name': publicName,
@@ -190,13 +192,11 @@ class PluginStoreService {
         return null;
       }
       final data = res.data;
-      final msg = data is Map ? (data['error']?.toString() ?? data.toString()) : res.data?.toString();
-      // fall through to direct insert
-      if (msg != null && msg.isNotEmpty) {
-        // continue
-      }
-    } catch (_) {
-      // function may not be deployed yet
+      edgeFunctionError = data is Map
+          ? (data['error']?.toString() ?? data.toString())
+          : (res.data?.toString() ?? 'HTTP ${res.status}');
+    } catch (e) {
+      edgeFunctionError = e.toString();
     }
 
     // 2) Direct table insert
@@ -225,7 +225,8 @@ class PluginStoreService {
           return null; // at least admin got the email
         }
       } catch (_) {}
-      return 'No se pudo guardar la solicitud. ¿Aplicaste la migración SQL y desplegaste las Edge Functions? Detalle: $e';
+      final server = edgeFunctionError == null ? '' : '\nEdge Function: $edgeFunctionError';
+      return 'No se pudo registrar la solicitud. Revisa la migración SQL, el despliegue de nali-developer-apply y la variable SUPABASE_SERVICE_ROLE_KEY. Detalle: $e$server';
     }
   }
 
