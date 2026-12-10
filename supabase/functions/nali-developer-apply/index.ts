@@ -39,28 +39,47 @@ serve(async (req) => {
       : null;
 
     if (!publicName || !email || !intent) {
-      return json({ error: "public_name, email e intent son obligatorios" }, 400);
+      return json({ error: "Nombre público, correo e intención son obligatorios." }, 400);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json({ error: "El correo electrónico no tiene un formato válido." }, 400);
     }
 
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serviceRoleKey) {
+      return json({ error: "Configuración incompleta: falta SUPABASE_SERVICE_ROLE_KEY en la Edge Function." }, 500);
+    }
     const admin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+      serviceRoleKey,
+      { auth: { persistSession: false, autoRefreshToken: false } },
     );
 
     let stored = false;
     let storeError: string | null = null;
     try {
-      const { error } = await admin.from("plugin_developer_applications").insert({
-        user_id: user.id,
-        public_name: publicName,
-        email,
-        intent,
-        previous_experience: previousExperience,
-        status: "pending",
-        created_at: new Date().toISOString(),
-      });
-      if (error) storeError = error.message;
-      else stored = true;
+      const { data: existing, error: lookupError } = await admin
+        .from("plugin_developer_applications")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("status", "pending")
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existing) {
+        stored = true; // Existing pending application is already registered.
+      } else {
+        const { error } = await admin.from("plugin_developer_applications").insert({
+          user_id: user.id,
+          public_name: publicName,
+          email,
+          intent,
+          previous_experience: previousExperience,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        });
+        if (error) storeError = error.message;
+        else stored = true;
+      }
     } catch (e) {
       storeError = String(e);
     }
