@@ -82,7 +82,7 @@ fun OverflowMenuSheet(
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (useLiquidMenu) 220 else 130), label = "menuAlpha")
     val radius by animateDpAsState(if (visible && useLiquidMenu) 22.dp else 18.dp, tween(330), label = "menuRadius")
-    val shape = RoundedCornerShape(topStart = radius, topEnd = 14.dp, bottomStart = radius, bottomEnd = radius)
+    val shape = RoundedCornerShape(18.dp)
 
     val positionProvider = remember(anchorRect) { AnchorAwareMenuPositionProvider(anchorRect) }
     Popup(
@@ -91,7 +91,7 @@ fun OverflowMenuSheet(
         properties = PopupProperties(focusable = true)
     ) {
         Box(
-            Modifier.width(286.dp)
+            Modifier.width(280.dp)
                 .graphicsLayer {
                     this.alpha = alpha
                     this.scaleX = scaleX
@@ -138,9 +138,9 @@ private fun MenuItem(icon: ImageVector, label: String, liquid: Boolean, onClick:
             .padding(horizontal = 17.dp, vertical = if (liquid) 13.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = .94f), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = Color.White, fontSize = 14.sp)
+        Text(label, color = Color.White, fontSize = 15.sp)
     }
 }
 
