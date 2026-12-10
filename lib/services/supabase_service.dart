@@ -198,6 +198,9 @@ class SupabaseService {
     String? linkUrl,
     bool? showListening,
     String? favoriteMangas,
+    String? theme,
+    String? effect,
+    String? frame,
   }) async {
     if (currentUser == null) return;
     final data = <String, dynamic>{
@@ -222,7 +225,28 @@ class SupabaseService {
     if (linkUrl != null) data['link_url'] = linkUrl.trim();
     if (showListening != null) data['show_listening'] = showListening;
     if (favoriteMangas != null) data['favorite_mangas'] = favoriteMangas;
-    await kokoro.from('profiles').update(data).eq('id', currentUser!.id);
+    if (theme != null) data['theme'] = theme;
+    if (effect != null) data['effect'] = effect;
+    if (frame != null) data['frame'] = frame;
+
+    // Request the updated row so an RLS/no-row failure cannot look like success.
+    final updated = await kokoro
+        .from('profiles')
+        .update(data)
+        .eq('id', currentUser!.id)
+        .select('id, avatar_url, banner_url')
+        .maybeSingle();
+    if (updated == null) {
+      throw StateError(
+        'No se guardó el perfil. Comprueba que exista tu fila en profiles y que RLS permita actualizarla.',
+      );
+    }
+    if (avatarUrl != null && updated['avatar_url'] != avatarUrl) {
+      throw StateError('Supabase no confirmó el guardado de la foto de perfil.');
+    }
+    if (bannerUrl != null && updated['banner_url'] != bannerUrl) {
+      throw StateError('Supabase no confirmó el guardado del banner.');
+    }
   }
 
   // Real music from Ukiyo
