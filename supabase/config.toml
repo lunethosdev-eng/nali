@@ -26,3 +26,15 @@ verify_jwt = true
 
 [functions.internet-archive-catalog]
 verify_jwt = true
+
+[functions.nali-developer-apply]
+verify_jwt = true
+
+[functions.nali-plugin-feedback]
+verify_jwt = true
+
+[functions.nali-guardian-analyze]
+verify_jwt = true
+
+[functions.nali-send-admin-notification]
+verify_jwt = true
