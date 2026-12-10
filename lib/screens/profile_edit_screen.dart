@@ -190,22 +190,25 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   Future<String?> _uploadBytes(Uint8List bytes, String folder) async {
     final userId = SupabaseService.currentUser?.id;
     if (userId == null) throw Exception('Debes iniciar sesión para subir fotos');
-    final path = '$folder/$userId/${DateTime.now().millisecondsSinceEpoch}.jpg';
-    for (final bucket in [folder, 'avatars', 'public']) {
-      try {
-        await SupabaseService.kokoro.storage.from(bucket).uploadBinary(
-              path,
-              bytes,
-              fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'),
-            );
-        final url = SupabaseService.kokoro.storage.from(bucket).getPublicUrl(path);
-        debugPrint('uploaded $folder via $bucket → $url');
-        return url;
-      } catch (e) {
-        debugPrint('uploadBinary $bucket failed: $e');
-      }
+    final bucket = folder == 'banners' ? 'banners' : 'avatars';
+    final path = '$userId/${DateTime.now().millisecondsSinceEpoch}.jpg';
+    try {
+      await SupabaseService.kokoro.storage.from(bucket).uploadBinary(
+        path,
+        bytes,
+        fileOptions: const FileOptions(
+          upsert: true,
+          contentType: 'image/jpeg',
+          cacheControl: '3600',
+        ),
+      );
+      return SupabaseService.kokoro.storage.from(bucket).getPublicUrl(path);
+    } catch (e) {
+      throw Exception(
+        'No se pudo subir ${folder == 'banners' ? 'el banner' : 'el avatar'} al bucket $bucket. '
+        'Comprueba que exista y que sus políticas Storage permitan subir archivos al directorio del usuario. Detalle: $e',
+      );
     }
-    throw Exception('No se pudo subir la imagen (storage). Revisa el bucket avatars/banners en Supabase y las políticas RLS.');
   }
 
   Future<String?> _uploadFile(File file, String folder) async {
@@ -242,18 +245,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         linkUrl: _linkUrlCtrl.text,
         showListening: _showListening,
         favoriteMangas: _mangaJsonFromSelected(),
+        theme: _theme,
+        effect: _effect,
+        frame: _frame,
       );
-      // theme column best-effort
       SettingsService.instance.profileTheme = _theme;
       SettingsService.instance.profileEffect = _effect;
+      SettingsService.instance.profileFrame = _frame;
       await SettingsService.instance.save();
-      try {
-        await SupabaseService.kokoro.from('profiles').update({
-          'theme': _theme,
-          'effect': _effect,
-          'frame': _frame,
-        }).eq('id', SupabaseService.currentUser!.id);
-      } catch (_) {}
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(t('Perfil guardado', 'Profile saved')), backgroundColor: const Color(0xfffc3c44)),
