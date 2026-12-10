@@ -65,7 +65,7 @@ class _PluginReportRequestScreenState extends State<PluginReportRequestScreen> {
     setState(() => _sending = true);
     try {
       final res = await Supabase.instance.client.functions.invoke(
-        'nali-plugin-feedback',
+        'nali-plugin-feedback-v2',
         body: {
           'kind': widget.kind == PluginFeedbackKind.report ? 'report' : 'official_request',
           'title': _titleCtrl.text.trim(),
