@@ -1,7 +1,7 @@
 // Vista de perfil (solo lectura). Editar abre ProfileEditScreen.
 
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'profile_edit_screen.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/widgets/custom_app_background.dart';
@@ -41,34 +41,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   }
 
   Future<void> _openEditor() async {
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 420),
-        reverseTransitionDuration: const Duration(milliseconds: 340),
-        pageBuilder: (_, animation, secondaryAnimation) =>
-            const ProfileEditScreen(),
-        transitionsBuilder: (_, animation, secondaryAnimation, child) {
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeInOutCubicEmphasized,
-            reverseCurve: Curves.easeInOutCubic,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.035),
-                end: Offset.zero,
-              ).animate(curved),
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.985, end: 1).animate(curved),
-                child: child,
-              ),
-            ),
-          );
-        },
-      ),
-    );
+    await Navigator.pushNamed(context, '/profile_edit');
     await _load();
   }
 
@@ -100,6 +73,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
     final showListening = p['show_listening'] != false;
     final top = MediaQuery.paddingOf(context).top;
+    final customBlocks = _buildCustomBlocks(p, bio, showListening, theme, MediaQuery.sizeOf(context).width - 40);
 
     return CustomAppBackground(
       child: Scaffold(
@@ -195,12 +169,8 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                               Text('@$username',
                                   style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 14)),
                             ],
-                            if (bio.isNotEmpty) ...[
-                              const SizedBox(height: 12),
-                              Text(bio,
-                                  style: TextStyle(
-                                      color: Colors.white.withOpacity(0.8), fontSize: 14, height: 1.4)),
-                            ],
+                            const SizedBox(height: 18),
+                            customBlocks,
                             const SizedBox(height: 18),
                             // Theme chips (read-only)
                             Wrap(
@@ -211,21 +181,33 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                                 _chip(Icons.auto_awesome, t('Efecto', 'Effect'), effect),
                               ],
                             ),
-                            if (showListening) ...[
-                              const SizedBox(height: 22),
-                              Text(t('Escuchando ahora', 'Now listening'),
-                                  style: TextStyle(
-                                      color: Colors.white.withOpacity(0.55),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 10),
-                              ListeningCard(
-                                themeId: theme,
-                                editable: false,
-                              ),
-                            ],
                             const SizedBox(height: 28),
-
+                            LiquidGlass(
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                leading: const Icon(Icons.edit_outlined, color: Color(0xfffc3c44)),
+                                title: Text(t('Editar perfil', 'Edit profile'),
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                subtitle: Text(
+                                  t('Avatar, banner, bio, tema y efectos',
+                                      'Avatar, banner, bio, theme and effects'),
+                                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
+                                ),
+                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                                onTap: _openEditor,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            LiquidGlass(
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                leading: const Icon(Icons.dashboard_customize_rounded, color: Color(0xfffc3c44)),
+                                title: Text(t('Personalizar distribución', 'Customize layout'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                subtitle: Text(t('Mover, redimensionar y ordenar bloques', 'Move, resize and reorder blocks'), style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
+                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                                onTap: () async { await Navigator.pushNamed(context, '/profile_layout'); await _load(); },
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -235,6 +217,58 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
               ),
       ),
     );
+  }
+
+
+  Widget _buildCustomBlocks(Map<String, dynamic> profile, String bio, bool showListening, String theme, double availableWidth) {
+    final raw = profile['profile_layout'];
+    List<Map<String, dynamic>> blocks = [];
+    try {
+      final decoded = raw is String ? jsonDecode(raw) : raw;
+      if (decoded is List) blocks = decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {}
+    if (blocks.isEmpty) {
+      blocks = [
+        {'id':'bio','span':2,'height':112.0,'visible':true},
+        {'id':'listening','span':2,'height':126.0,'visible':true},
+        {'id':'manga','span':1,'height':150.0,'visible':true},
+        {'id':'links','span':2,'height':92.0,'visible':true},
+      ];
+    }
+    final mangaRaw = profile['favorite_mangas'];
+    List<dynamic> mangas = [];
+    try { final decoded = mangaRaw is String ? jsonDecode(mangaRaw) : mangaRaw; if (decoded is List) mangas = decoded; } catch (_) {}
+    final children = <Widget>[];
+    for (final block in blocks) {
+      if (block['visible'] == false) continue;
+      final id = block['id']?.toString();
+      Widget? child;
+      switch (id) {
+        case 'bio':
+          if (bio.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.all(14), child: Text(bio, style: TextStyle(color: Colors.white.withOpacity(0.82), fontSize: 14, height: 1.4))));
+          break;
+        case 'listening':
+          if (showListening) child = ListeningCard(themeId: theme, editable: false);
+          break;
+        case 'manga':
+          if (mangas.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[Text(t('Mangas favoritos','Favorite manga'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),const SizedBox(height:8),Wrap(spacing:6,runSpacing:6,children:[for(final item in mangas.take(8)) if(item is Map && (item['title']?.toString().isNotEmpty ?? false)) Chip(label:Text(item['title'].toString(),maxLines:1,overflow:TextOverflow.ellipsis),backgroundColor:Colors.white10,labelStyle:const TextStyle(color:Colors.white,fontSize:11))])])));
+          break;
+        case 'links':
+          final url = profile['link_url']?.toString() ?? '';
+          if (url.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: ListTile(dense:true,leading:const Icon(Icons.link_rounded,color:Color(0xfffc3c44)),title:Text((profile['link_label']?.toString().isNotEmpty ?? false)?profile['link_label'].toString():url,style:const TextStyle(color:Colors.white),maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text(url,style:const TextStyle(color:Colors.white54,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)));
+          break;
+        case 'favorites':
+          final favorites = profile['favorite_artists'];
+          if (favorites is List && favorites.isNotEmpty) child = LiquidGlass(borderRadius:BorderRadius.circular(16),child:Padding(padding:const EdgeInsets.all(12),child:Text(favorites.join(' · '),style:const TextStyle(color:Colors.white70))));
+          break;
+      }
+      if (child != null) {
+        final span = (block['span'] as num?)?.toInt() ?? 2;
+        final height = (block['height'] as num?)?.toDouble() ?? 120;
+        children.add(SizedBox(width: span == 2 ? availableWidth : (availableWidth - 10) / 2, height: height.clamp(80, 320).toDouble(), child: child));
+      }
+    }
+    return Wrap(spacing:10,runSpacing:10,children:children);
   }
 
   Widget _chip(IconData icon, String label, String value) {
