@@ -6,6 +6,7 @@ import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import '../services/plugin_store_service.dart';
 import 'ai_studio_screen.dart';
+import 'listening_card_theme_publish_screen.dart';
 
 class DeveloperCenterScreen extends StatefulWidget {
   const DeveloperCenterScreen({super.key});
@@ -189,6 +190,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
         const SizedBox(height: 16),
         _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla'),
+        _menuTile(Icons.style_rounded, 'Publicar tema Listening Card', 'Enviar un tema visual declarativo a revisión', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListeningCardThemePublishScreen()))),
         Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: LiquidGlass(
@@ -230,7 +232,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
     );
   }
 
-  Widget _menuTile(IconData icon, String title, String subtitle) {
+  Widget _menuTile(IconData icon, String title, String subtitle, {VoidCallback? onTap}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: LiquidGlass(
@@ -240,7 +242,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
           title: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500)),
           subtitle: Text(subtitle, style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
           trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-          onTap: () {
+          onTap: onTap ?? () {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('Disponible en la siguiente fase de implementación')),
             );
