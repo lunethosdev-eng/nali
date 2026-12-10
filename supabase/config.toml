@@ -27,14 +27,11 @@ verify_jwt = true
 [functions.internet-archive-catalog]
 verify_jwt = true
 
-[functions.nali-developer-apply]
-verify_jwt = true
+[functions.nali-plugin-feedback-v2]
+verify_jwt = false
 
-[functions.nali-plugin-feedback]
-verify_jwt = true
+[functions.nali-publish-listening-theme]
+verify_jwt = false
 
-[functions.nali-guardian-analyze]
-verify_jwt = true
-
-[functions.nali-send-admin-notification]
-verify_jwt = true
+[functions.nali-plugin-request-digest]
+verify_jwt = false
