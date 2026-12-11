@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import '../services/plugin_store_service.dart';
+import '../../services/supabase_service.dart';
+import 'developer_applications_admin_screen.dart';
+import '../../screens/profile_style_marketplace_screen.dart';
 import 'ai_studio_screen.dart';
 import 'listening_card_theme_publish_screen.dart';
 
@@ -18,6 +21,7 @@ class DeveloperCenterScreen extends StatefulWidget {
 class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
   final _service = PluginStoreService.instance;
   bool _isDev = false;
+  bool _isAdmin = false;
   bool _loading = true;
 
   // Application form
@@ -39,6 +43,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
     if (!mounted) return;
     setState(() {
       _isDev = ok;
+      _isAdmin = SupabaseService.isOwner;
       _loading = false;
     });
   }
@@ -65,7 +70,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(ok
-            ? 'Solicitud enviada. La revisión llega a administración (objetivo 24 h).'
+            ? 'Solicitud enviada. Puedes recibir una decisión antes de 24 horas; ese plazo es solo el objetivo máximo de revisión.'
             : error),
         backgroundColor: ok ? Colors.green.shade800 : Colors.red.shade800,
         duration: Duration(seconds: ok ? 4 : 8),
@@ -95,12 +100,20 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
-            : _isDev
-                ? _buildDashboard()
-                : _buildApplicationForm(),
+            : _isAdmin
+                ? _buildAdminDashboard()
+                : _isDev
+                    ? _buildDashboard()
+                    : _buildApplicationForm(),
       ),
     );
   }
+
+  Widget _buildAdminDashboard() => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
+    LiquidGlass(borderRadius: BorderRadius.circular(16), child: const Padding(padding: EdgeInsets.all(16), child: Text('Panel de administración · Las solicitudes pueden aprobarse o rechazarse inmediatamente. El objetivo de 24 horas no es un temporizador obligatorio.', style: TextStyle(color: Colors.white70, height: 1.4)))),
+    const SizedBox(height: 14),
+    LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.fact_check_rounded, color: Color(0xfffc3c44)), title: const Text('Revisar solicitudes', style: TextStyle(color: Colors.white)), subtitle: const Text('Consultar el formulario completo y aprobar o rechazar', style: TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperApplicationsAdminScreen())))),
+  ]);
 
   Widget _buildApplicationForm() {
     return ListView(
@@ -119,7 +132,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Usas la misma cuenta Nali con la que ya iniciaste sesión. No se crea otra cuenta. La aprobación se notifica a lunethos.dev@gmail.com (objetivo 24 h). Nali AI Studio solo se habilita si eres aprobado.',
+                  'Usas la misma cuenta Nali con la que ya iniciaste sesión. No se crea otra cuenta. La revisión suele completarse dentro de 24 horas, pero administración puede aprobar o rechazar antes; no tienes que esperar ese plazo. Nali AI Studio solo se habilita si eres aprobado.',
                   style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 13, height: 1.4),
                 ),
               ],
@@ -190,6 +203,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
         const SizedBox(height: 16),
         _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla'),
+        _menuTile(Icons.palette_outlined, 'Crear estilo de perfil', 'Publicar un estilo visual para el marketplace', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileStyleMarketplaceScreen(allowPublish: true)))),
         _menuTile(Icons.style_rounded, 'Publicar tema Listening Card', 'Enviar un tema visual declarativo a revisión', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListeningCardThemePublishScreen()))),
         Padding(
       padding: const EdgeInsets.only(bottom: 8),
