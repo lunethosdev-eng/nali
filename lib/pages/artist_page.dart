@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/artist_image_service.dart';
+import 'package:nali/services/music_discovery_service.dart';
+import 'package:nali/services/youtube_catalog_service.dart';
+import 'package:nali/services/music_discovery_service.dart';
+import 'package:nali/services/youtube_catalog_service.dart';
 import 'package:nali/services/follow_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/player_controller.dart';
@@ -22,6 +26,14 @@ class _ArtistPageState extends State<ArtistPage> {
   bool _loading = true;
   bool _following = false;
   String? _bio;
+  String? _deezerArtistId;
+  int _fans = 0;
+  int _albums = 0;
+  List<Map<String, dynamic>> _relatedArtists = [];
+  String? _deezerArtistId;
+  int _fans = 0;
+  int _albums = 0;
+  List<Map<String, dynamic>> _relatedArtists = [];
   bool _bioExpanded = false;
 
   String t(String es, String en) =>
@@ -34,8 +46,11 @@ class _ArtistPageState extends State<ArtistPage> {
     final args = ModalRoute.of(context)?.settings.arguments;
     if (args is Map) {
       _name = (args['name'] ?? args['artist'] ?? '').toString();
-      _imageUrl =
-          args['image_url']?.toString() ?? args['artist_img']?.toString();
+      _imageUrl = args['image_url']?.toString() ?? args['artist_img']?.toString();
+      _deezerArtistId = args['deezer_artist_id']?.toString() ?? (args['provider'] == 'deezer' ? args['id']?.toString() : null);
+      _bio = args['bio']?.toString();
+      _fans = int.tryParse('${args['fans'] ?? 0}') ?? 0;
+      _albums = int.tryParse('${args['album_count'] ?? 0}') ?? 0;
       _load();
     } else if (args is String) {
       _name = args;
@@ -46,13 +61,25 @@ class _ArtistPageState extends State<ArtistPage> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      if (_deezerArtistId != null && _deezerArtistId!.isNotEmpty) {
+        _songs = await MusicDiscoveryService.instance.artistTracks(_deezerArtistId!, limit: 50);
+        _relatedArtists = await MusicDiscoveryService.instance.relatedArtists(_deezerArtistId!, limit: 12);
+      }
+      // Artist pages always resolve full-track candidates through YouTube Music,
+      // even when the user's general YouTube Music search toggle is disabled.
+      try {
+        final yt = await YoutubeCatalogService.instance.search(_name, limit: 50);
+        final filtered = yt.where((track) => (track['artist'] ?? '').toString().toLowerCase().contains(_name.toLowerCase()) || _name.toLowerCase().contains((track['artist'] ?? '').toString().toLowerCase())).toList();
+        _songs = [..._songs, ...filtered];
+      } catch (_) {}
+      if (_songs.isEmpty) {
       final songs = await SupabaseService.ukiyo
           .from('songs')
           .select()
           .ilike('artist', _name)
           .order('created_at', ascending: false)
           .limit(80);
-      _songs = _deduplicateArtistSongs(List<Map<String, dynamic>>.from(songs));
+      _songs = List<Map<String, dynamic>>.from(songs);
       if (_songs.isEmpty && _name.isNotEmpty) {
         final all = await SupabaseService.ukiyo
             .from('songs')
@@ -60,11 +87,14 @@ class _ArtistPageState extends State<ArtistPage> {
             .order('created_at', ascending: false)
             .limit(400);
         final q = _name.toLowerCase();
-        _songs = _deduplicateArtistSongs(List<Map<String, dynamic>>.from(all)
+        _songs = List<Map<String, dynamic>>.from(all)
             .where((s) =>
                 (s['artist'] ?? '').toString().toLowerCase().contains(q))
-            .toList());
+            .toList();
       }
+      }
+      final seenTracks = <String>{};
+      _songs = _songs.where((track) { final key = '${track['title'] ?? ''}|${track['artist'] ?? ''}'.toLowerCase().trim(); return key.isNotEmpty && seenTracks.add(key); }).toList();
       if ((_imageUrl == null || _imageUrl!.isEmpty) && _songs.isNotEmpty) {
         _imageUrl = _songs.first['cover_url']?.toString();
       }
@@ -92,21 +122,6 @@ class _ArtistPageState extends State<ArtistPage> {
       } catch (_) {}
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
-  }
-
-  List<Map<String, dynamic>> _deduplicateArtistSongs(List<Map<String, dynamic>> input) {
-    final seen = <String>{};
-    final output = <Map<String, dynamic>>[];
-    for (final song in input) {
-      final title = (song['title'] ?? '').toString().trim().toLowerCase();
-      final artist = (song['artist'] ?? _name).toString().trim().toLowerCase();
-      final album = (song['album'] ?? '').toString().trim().toLowerCase();
-      final stableId = (song['youtube_id'] ?? song['video_id'] ?? song['id'] ?? '').toString().trim();
-      final key = stableId.isNotEmpty ? stableId : '$title|$artist|$album';
-      if (title.isEmpty || !seen.add(key)) continue;
-      output.add(song);
-    }
-    return output;
   }
 
   Future<void> _toggleFollow() async {
@@ -505,6 +520,13 @@ class _ArtistPageState extends State<ArtistPage> {
                     ),
                   ),
 
+                if (_relatedArtists.isNotEmpty) SliverToBoxAdapter(
+                  child: Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('Artistas similares', 'Similar artists'), style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    SizedBox(height: 112, child: ListView.separated(scrollDirection: Axis.horizontal, itemCount: _relatedArtists.length, separatorBuilder: (_, __) => const SizedBox(width: 12), itemBuilder: (ctx, i) { final a = _relatedArtists[i]; final image = a['image_url']?.toString() ?? ''; return GestureDetector(onTap: () => Navigator.pushNamed(context, '/artist', arguments: {'name': a['name'], 'id': a['id'], 'provider': 'deezer', 'image_url': image, 'fans': a['fans'], 'album_count': a['album_count']}), child: SizedBox(width: 76, child: Column(children: [ClipOval(child: image.startsWith('http') ? Image.network(image, width: 66, height: 66, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 33, child: Icon(Icons.person))) : const CircleAvatar(radius: 33, child: Icon(Icons.person))), const SizedBox(height: 6), Text(a['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11))]))); }))
+                  ])),
+                ),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
