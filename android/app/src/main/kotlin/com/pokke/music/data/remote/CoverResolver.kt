@@ -10,9 +10,12 @@ object CoverResolver {
     fun cached(songId: String): String? = cache.get(songId)
     suspend fun resolve(song: Song): String? = withContext(Dispatchers.IO) {
         cached(song.id)?.let { return@withContext it }
-        song.displayCoverUrl?.let {
-            cache.put(song.id, it)
-            return@withContext it
+        song.displayCoverUrl?.let { raw ->
+            val absolute = CoverUrls.absolute(raw)
+            if (!absolute.isNullOrBlank()) {
+                cache.put(song.id, absolute)
+                return@withContext absolute
+            }
         }
         val resolved = CoverUrls.resolveBest(song.coverUrl, song.youtubeId, song.title, song.artist)
         if (!resolved.isNullOrBlank()) cache.put(song.id, resolved)
