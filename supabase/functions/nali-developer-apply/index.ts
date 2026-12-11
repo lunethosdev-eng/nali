@@ -11,7 +11,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const ADMIN_EMAIL = "lunethos.dev@gmail.com";
+const ADMIN_EMAIL = Deno.env.get("NALI_ADMIN_EMAIL") ?? "lunethos.dev@gmail.com";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -88,7 +88,8 @@ serve(async (req) => {
     let emailed = false;
     const resendKey = Deno.env.get("RESEND_API_KEY");
     if (resendKey) {
-      const fromAddress = Deno.env.get("RESEND_FROM") ?? "Nali Plugin Store <onboarding@resend.dev>";
+      const fromAddress = Deno.env.get("NALI_EMAIL_FROM");
+      if (!fromAddress) { /* database registration remains successful; email is reported as unavailable */ }
       const html = `
         <h2>Nueva solicitud de desarrollador</h2>
         <p><strong>Nombre:</strong> ${escapeHtml(publicName)}</p>
@@ -100,6 +101,7 @@ serve(async (req) => {
         <p style="color:#666;font-size:12px;">Nali Developer Program · ${new Date().toISOString()}</p>
       `;
       try {
+        if (!fromAddress) throw new Error("NALI_EMAIL_FROM not configured");
         const res = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
