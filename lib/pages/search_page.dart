@@ -8,6 +8,7 @@ import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/widgets/custom_app_background.dart';
+import 'package:nali/screens/profile_view_screen.dart';
 
 class SearchPage extends StatefulWidget {
   SearchPage({super.key});
@@ -21,6 +22,8 @@ class _SearchPageState extends State<SearchPage> {
   final _scrollCtrl = ScrollController();
   final _focus = FocusNode();
   List<Map<String, dynamic>> _results = [];
+  List<Map<String, dynamic>> _artists = [];
+  List<Map<String, dynamic>> _users = [];
   bool _searching = false;
   bool _collapsed = false;
   String? _status;
@@ -54,6 +57,8 @@ class _SearchPageState extends State<SearchPage> {
     if (q.trim().length < 3) {
       setState(() {
         _results = [];
+        _artists = [];
+        _users = [];
         _status = null;
       });
       return;
@@ -67,6 +72,8 @@ class _SearchPageState extends State<SearchPage> {
       _searching = true;
       _status = t('Buscando en tus proveedores…', 'Searching your providers…');
       _results = [];
+      _artists = [];
+      _users = [];
     });
     try {
       final result = await UnifiedSearchService.instance.search(
@@ -78,7 +85,9 @@ class _SearchPageState extends State<SearchPage> {
       if (mounted) {
         setState(() {
           _results = result.all;
-          _status = result.all.isEmpty
+          _artists = result.artists;
+          _users = result.users;
+          _status = result.all.isEmpty && result.artists.isEmpty && result.users.isEmpty
               ? t('No hay resultados en los proveedores activados.', 'No results from enabled providers.')
               : null;
         });
@@ -87,6 +96,8 @@ class _SearchPageState extends State<SearchPage> {
       if (mounted) {
         setState(() {
           _results = [];
+          _artists = [];
+          _users = [];
           _status = t('No se pudo completar la búsqueda.', 'Search could not be completed.');
         });
       }
@@ -153,6 +164,27 @@ class _SearchPageState extends State<SearchPage> {
           if (_status != null) Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
             child: Align(alignment: Alignment.centerLeft, child: Text(_status!, style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12))),
+          ),
+          if (_artists.isNotEmpty || _users.isNotEmpty) SizedBox(
+            height: 142,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), children: [
+              for (final artist in _artists) Padding(padding: const EdgeInsets.only(right: 10), child: GestureDetector(
+                onTap: () => Navigator.pushNamed(context, '/artist', arguments: {'name': artist['name'] ?? artist['title'], 'id': artist['id'], 'provider': 'deezer', 'image_url': artist['image_url'], 'fans': artist['fans'], 'album_count': artist['album_count']}),
+                child: SizedBox(width: 104, child: Column(children: [
+                  ClipOval(child: (artist['image_url']?.toString().startsWith('http') ?? false) ? Image.network(artist['image_url'].toString(), width: 78, height: 78, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _searchPlaceholder()) : _searchPlaceholder()),
+                  const SizedBox(height: 6), Text(artist['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                  const Text('Artista · Deezer', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                ])),
+              )),
+              for (final user in _users) Padding(padding: const EdgeInsets.only(right: 10), child: GestureDetector(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileViewScreen(userId: user['id']?.toString()))),
+                child: SizedBox(width: 104, child: Column(children: [
+                  ClipOval(child: (user['avatar_url']?.toString().startsWith('http') ?? false) ? Image.network(user['avatar_url'].toString(), width: 78, height: 78, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _searchPlaceholder()) : _searchPlaceholder()),
+                  const SizedBox(height: 6), Text((user['display_name'] ?? user['username'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('@${user['username'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                ])),
+              )),
+            ]),
           ),
           Expanded(
             child: _searching && _results.isEmpty
@@ -236,4 +268,7 @@ class _SearchPageState extends State<SearchPage> {
       ),
     );
   }
+
+  Widget _searchPlaceholder() => Container(width: 78, height: 78, color: Colors.white10, alignment: Alignment.center, child: const Icon(Icons.person_outline_rounded, color: Colors.white38));
+
 }
