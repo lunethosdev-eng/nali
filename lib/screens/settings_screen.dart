@@ -44,7 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _appleCanvas = false;
   bool _spotifyCanvas = false;
   bool _externalCanvas = true;
-  bool _canvasRepeat = true;
+  bool _canvasRepeat = false;
   bool _animatedCovers = true;
 
   @override
@@ -63,7 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _appleCanvas = values['appleMusic'] ?? false;
         _spotifyCanvas = values['spotify'] ?? false;
         _externalCanvas = values['external'] ?? true;
-        _canvasRepeat = values['repeat'] ?? true;
+        _canvasRepeat = values['repeat'] ?? false;
         _animatedCovers = values['animatedCovers'] ?? true;
       });
     }).catchError((error) => debugPrint('Canvas preferences: $error'));
@@ -524,7 +524,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _canvasSwitch('appleMusic', t('Canvas de Apple Music', 'Apple Music Canvas'), _appleCanvas),
                   _canvasSwitch('spotify', t('Canvas de Spotify', 'Spotify Canvas'), _spotifyCanvas),
                   _canvasSwitch('external', t('Fuentes externas', 'External sources'), _externalCanvas),
-                  _canvasSwitch('repeat', t('Repetir Canvas', 'Repeat Canvas'), _canvasRepeat),
+                  _canvasSwitch('repeat', t('Mantener Canvas durante toda la canción', 'Keep Canvas playing for the whole song'), _canvasRepeat),
                   _canvasSwitch('animatedCovers', t('Portadas animadas', 'Animated covers'), _animatedCovers),
                 ])),
                 _incompleteNote(t('Las preferencias se guardan en este dispositivo. La reproducción de Canvas depende de la fuente y de las capacidades de la plataforma.', 'Preferences are saved on this device. Canvas playback depends on source and platform capabilities.')),
