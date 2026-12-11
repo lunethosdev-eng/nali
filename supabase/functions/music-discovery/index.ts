@@ -48,6 +48,56 @@ async function deezerSearch(query: string, limit: number): Promise<Track[]> {
   });
 }
 
+
+async function deezerArtistSearch(query: string, limit: number): Promise<Track[]> {
+  const url = new URL("https://api.deezer.com/search/artist");
+  url.searchParams.set("q", query); url.searchParams.set("limit", String(limit));
+  const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Nali/1.1" }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`Deezer artist HTTP ${response.status}`);
+  const body = await response.json();
+  const rows = Array.isArray(body?.data) ? body.data : [];
+  return rows.map((row: Record<string, unknown>) => ({
+    id: String(row.id ?? ""), type: "artist", provider: "deezer", source: "deezer",
+    name: String(row.name ?? "Artist"), title: String(row.name ?? "Artist"),
+    image_url: row.picture_big ?? row.picture_medium ?? row.picture ?? null,
+    cover_url: row.picture_big ?? row.picture_medium ?? row.picture ?? null,
+    fans: row.nb_fan ?? 0, album_count: row.nb_album ?? 0,
+    permalink_url: row.link ?? null,
+  }));
+}
+
+async function deezerRelatedArtists(artistId: string, limit: number): Promise<Track[]> {
+  if (!/^\d{1,20}$/.test(artistId)) throw new Error("invalid_deezer_artist_id");
+  const url = new URL(`https://api.deezer.com/artist/${artistId}/related`);
+  url.searchParams.set("limit", String(limit));
+  const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Nali/1.1" }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`Deezer related HTTP ${response.status}`);
+  const body = await response.json();
+  const rows = Array.isArray(body?.data) ? body.data : [];
+  return rows.map((row: Record<string, unknown>) => ({ id: String(row.id ?? ""), type: "artist", provider: "deezer", source: "deezer", name: String(row.name ?? "Artist"), title: String(row.name ?? "Artist"), image_url: row.picture_big ?? row.picture_medium ?? row.picture ?? null, cover_url: row.picture_big ?? row.picture_medium ?? row.picture ?? null, fans: row.nb_fan ?? 0, album_count: row.nb_album ?? 0, permalink_url: row.link ?? null }));
+}
+
+async function deezerArtistTracks(artistId: string, limit: number): Promise<Track[]> {
+  if (!/^\d{1,20}$/.test(artistId)) throw new Error("invalid_deezer_artist_id");
+  const url = new URL(`https://api.deezer.com/artist/${artistId}/top`);
+  url.searchParams.set("limit", String(limit));
+  const response = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "Nali/1.1" }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`Deezer tracks HTTP ${response.status}`);
+  const body = await response.json();
+  const rows = Array.isArray(body?.data) ? body.data : [];
+  return rows.map((row: Record<string, unknown>) => {
+    const artist = row.artist && typeof row.artist === "object" ? row.artist as Record<string, unknown> : {};
+    const album = row.album && typeof row.album === "object" ? row.album as Record<string, unknown> : {};
+    return { id: `deezer_${row.id ?? crypto.randomUUID()}`, provider: "deezer", source: "deezer",
+      title: String(row.title ?? "Track"), artist: String(artist.name ?? "Artist"),
+      album: String(album.title ?? ""), cover_url: album.cover_big ?? album.cover_medium ?? null,
+      audio_url: row.preview ?? null, stream_url: row.preview ?? null,
+      duration: row.duration ?? 30, duration_ms: Number(row.duration ?? 30) * 1000,
+      permalink_url: row.link ?? null, preview_only: true, downloadable: false };
+  });
+}
+
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: CORS });
@@ -56,11 +106,16 @@ Deno.serve(async (request: Request) => {
     const provider = String(body?.provider ?? "").toLowerCase();
     const query = String(body?.query ?? "").trim();
     const limit = Math.max(1, Math.min(30, Number(body?.limit) || 20));
-    if (query.length < 2 || query.length > 120 || !["apple", "deezer"].includes(provider)) {
+    if (query.length < 2 || query.length > 120 || !["apple", "deezer", "deezer_artists", "deezer_artist_tracks", "deezer_related_artists"].includes(provider)) {
       return Response.json({ error: "invalid_request" }, { status: 400, headers: CORS });
     }
-    const results = provider === "apple" ? await appleSearch(query, limit) : await deezerSearch(query, limit);
-    return Response.json({ provider, results, preview_only: true }, { headers: { ...CORS, "Cache-Control": "public, max-age=60" } });
+    let results: Track[] = [];
+    if (provider === "apple") results = await appleSearch(query, limit);
+    else if (provider === "deezer") results = await deezerSearch(query, limit);
+    else if (provider === "deezer_artists") results = await deezerArtistSearch(query, limit);
+    else if (provider === "deezer_related_artists") results = await deezerRelatedArtists(query, limit);
+    else results = await deezerArtistTracks(query, limit);
+    return Response.json({ provider, results, preview_only: provider === "deezer" }, { headers: { ...CORS, "Cache-Control": "public, max-age=60" } });
   } catch (error) {
     return Response.json({ error: "music_provider_unavailable", detail: String(error).slice(0, 180) }, { status: 502, headers: CORS });
   }
