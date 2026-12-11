@@ -185,7 +185,7 @@ fun BitChordNowPlayingHost(
         Box(
             modifier = Modifier
                 .padding(top = 8.dp)
-                .size(width = 112.dp, height = 24.dp)
+                .size(width = 160.dp, height = 42.dp)
                 .pointerInput(onClose) {
                     var drag = 0f
                     detectVerticalDragGestures(
@@ -239,9 +239,8 @@ private fun Song.toBitChordSong(resolvedCover: String? = null) = BitChordSong(
     videoId = youtubeId ?: id,
     title = title,
     artist = artist,
-    thumbnailUrl = resolvedCover?.takeIf { it.isNotBlank() }
-        ?: coverUrl?.takeIf { it.isNotBlank() }
-        ?: displayCoverUrl
+    thumbnailUrl = resolvedCover?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        ?: displayCoverUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         ?: youtubeId?.takeIf { it.isNotBlank() }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
     durationText = durationSeconds.takeIf { it > 0 }?.let { seconds -> "%d:%02d".format(seconds / 60, seconds % 60) },
     albumName = album,
