@@ -139,6 +139,21 @@ class UnifiedSearchService {
     catch (e) { debugPrint('UnifiedSearch custom providers error: $e'); }
     if (token != _searchToken) return UnifiedSearchResult.empty(q);
 
+    // Artist discovery is a catalog feature, not a playback-provider toggle.
+    List<Map<String, dynamic>> artistResults = [];
+    List<Map<String, dynamic>> userResults = [];
+    try {
+      artistResults = await MusicDiscoveryService.instance.searchArtists(q, limit: 10);
+    } catch (e) { debugPrint('UnifiedSearch artist error: $e'); }
+    try {
+      final rows = await SupabaseService.kokoro.from('profiles')
+          .select('id, username, display_name, avatar_url, is_public')
+          .or('username.ilike.%$q%,display_name.ilike.%$q%')
+          .eq('is_public', true).limit(10);
+      userResults = List<Map<String, dynamic>>.from(rows).map((u) => {...u, 'type': 'user'}).toList();
+    } catch (e) { debugPrint('UnifiedSearch user error: $e'); }
+    if (token != _searchToken) return UnifiedSearchResult.empty(q);
+
     final merged = _mergeResults([
       supabaseResults,
       youtubeResults,
@@ -154,6 +169,8 @@ class UnifiedSearchService {
       supabase: supabaseResults,
       youtube: youtubeResults,
       remote: [...youtubeResults, ...soundCloudResults, ...spotifyResults, ...discoveryResults, ...customResults],
+      artists: artistResults,
+      users: userResults,
     );
   }
 
@@ -284,6 +301,8 @@ class UnifiedSearchResult {
   final List<Map<String, dynamic>> supabase;
   final List<Map<String, dynamic>> youtube;
   final List<Map<String, dynamic>> remote;
+  final List<Map<String, dynamic>> artists;
+  final List<Map<String, dynamic>> users;
 
   const UnifiedSearchResult({
     required this.query,
@@ -291,6 +310,8 @@ class UnifiedSearchResult {
     required this.supabase,
     required this.youtube,
     required this.remote,
+    this.artists = const [],
+    this.users = const [],
   });
 
   factory UnifiedSearchResult.empty(String query) => UnifiedSearchResult(
@@ -299,8 +320,10 @@ class UnifiedSearchResult {
         supabase: const [],
         youtube: const [],
         remote: const [],
+        artists: const [],
+        users: const [],
       );
 
-  bool get isEmpty => all.isEmpty;
-  bool get isNotEmpty => all.isNotEmpty;
+  bool get isEmpty => all.isEmpty && artists.isEmpty && users.isEmpty;
+  bool get isNotEmpty => !isEmpty;
 }
