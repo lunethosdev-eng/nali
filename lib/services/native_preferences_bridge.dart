@@ -15,7 +15,7 @@ class NativePreferencesBridge {
     'appleMusic': false,
     'spotify': false,
     'external': true,
-    'repeat': true,
+    'repeat': false,
     'animatedCovers': true,
   };
 
