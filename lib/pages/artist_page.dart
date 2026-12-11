@@ -52,7 +52,7 @@ class _ArtistPageState extends State<ArtistPage> {
           .ilike('artist', _name)
           .order('created_at', ascending: false)
           .limit(80);
-      _songs = List<Map<String, dynamic>>.from(songs);
+      _songs = _deduplicateArtistSongs(List<Map<String, dynamic>>.from(songs));
       if (_songs.isEmpty && _name.isNotEmpty) {
         final all = await SupabaseService.ukiyo
             .from('songs')
@@ -60,10 +60,10 @@ class _ArtistPageState extends State<ArtistPage> {
             .order('created_at', ascending: false)
             .limit(400);
         final q = _name.toLowerCase();
-        _songs = List<Map<String, dynamic>>.from(all)
+        _songs = _deduplicateArtistSongs(List<Map<String, dynamic>>.from(all)
             .where((s) =>
                 (s['artist'] ?? '').toString().toLowerCase().contains(q))
-            .toList();
+            .toList());
       }
       if ((_imageUrl == null || _imageUrl!.isEmpty) && _songs.isNotEmpty) {
         _imageUrl = _songs.first['cover_url']?.toString();
@@ -92,6 +92,21 @@ class _ArtistPageState extends State<ArtistPage> {
       } catch (_) {}
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
+  }
+
+  List<Map<String, dynamic>> _deduplicateArtistSongs(List<Map<String, dynamic>> input) {
+    final seen = <String>{};
+    final output = <Map<String, dynamic>>[];
+    for (final song in input) {
+      final title = (song['title'] ?? '').toString().trim().toLowerCase();
+      final artist = (song['artist'] ?? _name).toString().trim().toLowerCase();
+      final album = (song['album'] ?? '').toString().trim().toLowerCase();
+      final stableId = (song['youtube_id'] ?? song['video_id'] ?? song['id'] ?? '').toString().trim();
+      final key = stableId.isNotEmpty ? stableId : '$title|$artist|$album';
+      if (title.isEmpty || !seen.add(key)) continue;
+      output.add(song);
+    }
+    return output;
   }
 
   Future<void> _toggleFollow() async {
