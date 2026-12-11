@@ -2099,6 +2099,8 @@ fun NowPlayingScreen(
                             canvas = canvas,
                             canvasRendered = canvasRendered,
                             isPlaying = isPlaying,
+                            trackPositionMs = { position.positionMs },
+                            trackDurationMs = durationMs,
                             onCanvasRenderedChange = { canvasRendered = it },
                             // A clip decoding behind a player on its way to the
                             // bar is work nobody sees — see [dockMoving].
@@ -2473,6 +2475,8 @@ fun NowPlayingScreen(
                             // setting off with the end of the movement.
                             resumeDelayMs = if (clipFullscreen) SPOTIFY_CANVAS_RESUME_DELAY_MS else 0L,
                             startPositionMs = stillStart?.positionMs ?: 0L,
+                            trackPositionMs = { position.positionMs },
+                            trackDurationMs = durationMs,
                             revealInstantly = stillStart != null,
                             captureStill = stillMoving && !clipFullscreen,
                             onStillCaptured = onStillCaptured,
@@ -3446,6 +3450,8 @@ fun NowPlayingScreen(
                                         // the still is drawn by the sleeve around it.
                                         presentationAlpha = { if (stillTakesOver()) 0f else 1f },
                                         startPositionMs = stillStart?.positionMs ?: 0L,
+                                        trackPositionMs = { position.positionMs },
+                                        trackDurationMs = durationMs,
                                         revealInstantly = stillStart != null,
                                         captureStill = stillMoving,
                                         onStillCaptured = onStillCaptured,
