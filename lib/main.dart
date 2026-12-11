@@ -365,6 +365,13 @@ class _NaliAppState extends State<NaliApp> {
             brightness: Brightness.light,
           ),
           fontFamily: SettingsService.instance.fontFamily,
+          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+          }),
           scaffoldBackgroundColor: const Color(0xfff5f5f7),
           appBarTheme: const AppBarTheme(
             backgroundColor: Colors.transparent,
@@ -377,6 +384,13 @@ class _NaliAppState extends State<NaliApp> {
             brightness: Brightness.dark,
           ),
           fontFamily: SettingsService.instance.fontFamily,
+          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+          }),
           scaffoldBackgroundColor: const Color.fromARGB(255, 12, 12, 14),
           appBarTheme: const AppBarTheme(
             backgroundColor: Colors.transparent,
