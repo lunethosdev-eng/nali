@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import com.pokke.music.data.model.LyricLine
 import com.pokke.music.data.model.Song
+import com.pokke.music.data.remote.CoverUrls
+import com.pokke.music.data.remote.KokoroConfig
 import com.pokke.music.player.PlayerController
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -134,18 +136,34 @@ class FlutterPlayerBridge(private val activity: Activity, engine: FlutterEngine)
             val text = line["text"]?.toString()
             if (time == null || text == null) null else LyricLine(time.toLong(), text)
         }
+        val audioUrl = (m["audio_url"] ?: m["audioUrl"] ?: m["stream_url"] ?: m["path"] ?: m["url"])?.toString()
+        val rawCover = (m["cover_url"] ?: m["coverUrl"] ?: m["thumbnail_url"] ?: m["artwork_url"] ?: m["artwork"] ?: m["cover"])?.toString()
+        val sourceBase = audioUrl?.let(::supabaseOriginFromUrl) ?: KokoroConfig.SUPABASE_URL
+        // Flutter sends the cover field as stored in the catalogue. It may be an
+        // absolute URL or a Storage object path; BitChord/Coil requires a fetchable
+        // absolute URL, unlike some Flutter ImageProvider paths.
+        val normalizedCover = CoverUrls.absolute(rawCover, sourceBase)
+        val rawAnimated = (m["animated_cover_url"] ?: m["animatedCoverUrl"] ?: m["canvas_url"])?.toString()
+        val normalizedAnimated = CoverUrls.absolute(rawAnimated, sourceBase)
         return Song(
             id = (m["id"] ?: m["video_id"] ?: m["youtube_id"] ?: m["title"] ?: "unknown").toString(),
             title = m["title"]?.toString().orEmpty(), artist = m["artist"]?.toString().orEmpty(),
             album = (m["album"] ?: m["album_name"])?.toString(),
-            coverUrl = (m["cover_url"] ?: m["coverUrl"] ?: m["thumbnail_url"] ?: m["artwork_url"])?.toString(),
-            animatedCoverUrl = (m["animated_cover_url"] ?: m["animatedCoverUrl"] ?: m["canvas_url"])?.toString(),
-            audioUrl = (m["audio_url"] ?: m["audioUrl"] ?: m["stream_url"] ?: m["path"] ?: m["url"])?.toString(),
+            coverUrl = normalizedCover,
+            animatedCoverUrl = normalizedAnimated,
+            audioUrl = audioUrl,
             durationSeconds = ((m["duration_seconds"] ?: m["duration"] ?: m["durationSeconds"]) as? Number)?.toInt() ?: 0,
             lyricsText = m["lyrics_text"]?.toString(), lyricsUrl = m["lyrics_url"]?.toString(),
             genre = m["genre"]?.toString(), youtubeId = (m["youtube_id"] ?: m["video_id"])?.toString(), lyrics = lines,
         )
     }
+    private fun supabaseOriginFromUrl(raw: String): String? = runCatching {
+        val uri = android.net.Uri.parse(raw)
+        val host = uri.host ?: return@runCatching null
+        if (!host.endsWith(".supabase.co")) return@runCatching null
+        "${uri.scheme ?: "https"}://$host"
+    }.getOrNull()
+
     private fun songMap(s: Song): Map<String, Any?> = mapOf(
         "id" to s.id, "title" to s.title, "artist" to s.artist, "album" to s.album,
         "cover_url" to s.coverUrl, "animated_cover_url" to s.animatedCoverUrl, "audio_url" to s.audioUrl,
