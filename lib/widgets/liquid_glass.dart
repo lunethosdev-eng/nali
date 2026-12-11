@@ -20,7 +20,7 @@ class LiquidGlass extends StatelessWidget {
   const LiquidGlass({
     super.key,
     required this.child,
-    this.blur = 24.0,
+    this.blur = 18.0,
     this.opacity = 0.12,
     this.borderRadius,
     this.padding,
@@ -106,6 +106,27 @@ class LiquidGlass extends StatelessWidget {
       ),
       child: Stack(
         children: [
+          if (specularOn)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        const Color(0xffff526b).withOpacity(.035),
+                        const Color(0xffffd166).withOpacity(.025),
+                        const Color(0xffa78bfa).withOpacity(.04),
+                        const Color(0xff67d7ff).withOpacity(.025),
+                      ],
+                      stops: const [0, .32, .68, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (specularOn)
             Positioned(
               top: 0,
