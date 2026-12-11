@@ -29,11 +29,11 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song as BitChordSong
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.LyricsProviderState
-import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.pokke.music.data.model.Song
 import com.pokke.music.data.remote.MusicMetadataApi
 import com.pokke.music.data.remote.CoverResolver
+import com.pokke.music.data.remote.CoverUrls
 import com.pokke.music.data.repository.AuthRepository
 import com.pokke.music.data.repository.LocalLibraryStore
 import com.pokke.music.player.PlayerController
@@ -71,7 +71,6 @@ fun BitChordNowPlayingHost(
     var favorite by remember(current?.id) { mutableStateOf(false) }
     var accountName by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
-    var overflowAnchorRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val library = remember(context) { LocalLibraryStore(context.applicationContext) }
 
     LaunchedEffect(positionMs, isPlaying) {
@@ -105,14 +104,14 @@ fun BitChordNowPlayingHost(
         return
     }
     PokkeAndroidPlayerHost.register(song)
-    var resolvedCover by remember(song.id) { mutableStateOf(song.displayCoverUrl ?: CoverResolver.cached(song.id)) }
+    var resolvedCover by remember(song.id) { mutableStateOf(CoverUrls.absolute(song.displayCoverUrl) ?: CoverResolver.cached(song.id)) }
     LaunchedEffect(song.id) {
         if (resolvedCover.isNullOrBlank()) {
             resolvedCover = withContext(Dispatchers.IO) { CoverResolver.resolve(song) }
         }
     }
     val bitSong = remember(song, resolvedCover) { song.toBitChordSong(resolvedCover) }
-    val bitQueue = remember(queue) { queue.map { it.toBitChordSong(CoverResolver.cached(it.id)) } }
+    val bitQueue = remember(queue) { queue.map { it.toBitChordSong(CoverUrls.absolute(it.displayCoverUrl) ?: CoverResolver.cached(it.id)) } }
     val lyricSource = if (lyrics.isNullOrEmpty()) null else LyricsSource.LRCLIB
 
     fun toggleFavorite() {
@@ -159,7 +158,7 @@ fun BitChordNowPlayingHost(
         onRemoveFromQueue = PlayerController::removeQueueItem,
         onMoveInQueue = PlayerController::moveQueueItem,
         onClearQueue = PlayerController::clearQueue,
-        onOpenMenu = { overflowAnchorRect = MenuAnchor.consume(); showMenu = true },
+        onOpenMenu = { showMenu = true },
         onOpenAlbum = {},
         onOpenArtist = { _, name -> if (name.isNotBlank()) onOpenArtist(name) },
         onOpenPlaybackSource = onClose,
@@ -185,7 +184,7 @@ fun BitChordNowPlayingHost(
         Box(
             modifier = Modifier
                 .padding(top = 8.dp)
-                .size(width = 160.dp, height = 42.dp)
+                .size(width = 190.dp, height = 42.dp)
                 .pointerInput(onClose) {
                     var drag = 0f
                     detectVerticalDragGestures(
@@ -194,7 +193,7 @@ fun BitChordNowPlayingHost(
                             change.consume()
                         },
                         onDragEnd = {
-                            if (drag > 72.dp.toPx()) onClose()
+                            if (drag > 64.dp.toPx()) onClose()
                             drag = 0f
                         },
                         onDragCancel = { drag = 0f },
@@ -204,11 +203,22 @@ fun BitChordNowPlayingHost(
     }
 
     if (showMenu) {
-        // The original BitChord menuAnchor modifier records the exact pressed
-        // overflow button bounds. Consume them here so the menu grows from the
-        // actual ⋯ control rather than an estimated top-right coordinate.
+        // Approximate ⋯ button (top-right) so the Liquid drop menu anchors under
+        // the overflow control. Does NOT change NowPlayingScreen UI layout.
+        val density = context.resources.displayMetrics.density
+        val screenW = configuration.screenWidthDp * density
+        // Anchor under the native ⋯ control so the menu grows like a drop from that button.
+        val topInset = 10f * density
+        val btn = 44f * density
+        val margin = 10f * density
+        val overflowAnchor = androidx.compose.ui.geometry.Rect(
+            left = screenW - margin - btn,
+            top = topInset,
+            right = screenW - margin,
+            bottom = topInset + btn,
+        )
         OverflowMenuSheet(
-            anchorRect = overflowAnchorRect,
+            anchorRect = overflowAnchor,
             onDismiss = { showMenu = false },
             onShareSong = {
                 showMenu = false
@@ -239,8 +249,9 @@ private fun Song.toBitChordSong(resolvedCover: String? = null) = BitChordSong(
     videoId = youtubeId ?: id,
     title = title,
     artist = artist,
-    thumbnailUrl = resolvedCover?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-        ?: displayCoverUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    thumbnailUrl = resolvedCover?.takeIf { it.isNotBlank() }
+        ?: coverUrl?.takeIf { it.isNotBlank() }
+        ?: displayCoverUrl
         ?: youtubeId?.takeIf { it.isNotBlank() }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" },
     durationText = durationSeconds.takeIf { it > 0 }?.let { seconds -> "%d:%02d".format(seconds / 60, seconds % 60) },
     albumName = album,
