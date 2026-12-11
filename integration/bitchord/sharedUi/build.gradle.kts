@@ -65,6 +65,10 @@ kotlin {
             implementation("androidx.core:core-ktx:1.15.0")
             implementation("androidx.appcompat:appcompat:1.7.0")
             implementation("androidx.palette:palette-ktx:1.0.0")
+            // Coil 3 intentionally ships without a network transport in coil-compose.
+            // BitChord's Now Playing artwork is remote (Supabase/Deezer/YouTube),
+            // so Android needs the OkHttp fetcher registered at runtime.
+            implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
         }
     }
 }
