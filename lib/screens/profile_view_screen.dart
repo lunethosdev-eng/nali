@@ -4,11 +4,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
-import 'package:nali/widgets/custom_app_background.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/listening_card.dart';
 import 'package:nali/widgets/liquid_share_sheet.dart';
 import 'package:nali/services/nali_links.dart';
+import 'package:nali/screens/profile_edit_screen.dart';
 
 class ProfileViewScreen extends StatefulWidget {
   const ProfileViewScreen({super.key});
@@ -41,7 +41,21 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   }
 
   Future<void> _openEditor() async {
-    await Navigator.pushNamed(context, '/profile_edit');
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 430),
+      reverseTransitionDuration: const Duration(milliseconds: 330),
+      pageBuilder: (_, animation, secondaryAnimation) => const ProfileEditScreen(),
+      transitionsBuilder: (_, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    ));
     await _load();
   }
 
@@ -64,8 +78,10 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _profile ?? {};
-    final name = (p['display_name'] ?? t('Sin nombre', 'No name')).toString();
-    final username = (p['username'] ?? '').toString();
+    final metadata = SupabaseService.currentUser?.userMetadata ?? const <String, dynamic>{};
+    final name = (p['display_name'] ?? metadata['display_name'] ?? metadata['full_name'] ?? metadata['name'] ?? t('Sin nombre', 'No name')).toString();
+    final username = (p['username'] ?? metadata['username'] ?? '').toString();
+    final nickname = (p['nickname'] ?? p['display_name'] ?? metadata['nickname'] ?? '').toString();
     final bio = (p['bio'] ?? '').toString();
     final avatar = p['avatar_url'] as String?;
     final banner = p['banner_url'] as String?;
@@ -75,13 +91,49 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     final top = MediaQuery.paddingOf(context).top;
     final customBlocks = _buildCustomBlocks(p, bio, showListening, theme, MediaQuery.sizeOf(context).width - 40);
 
-    return CustomAppBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
+    final profileBackground = (p['profile_background_url'] ?? p['background_url'] ?? '').toString();
+    final themeColors = <String, List<Color>>{
+      'default': [const Color(0xff111116), const Color(0xff08090d)],
+      'ocean': [const Color(0xff173f61), const Color(0xff071322)],
+      'sunset': [const Color(0xff6a342c), const Color(0xff160d17)],
+      'violet': [const Color(0xff45245e), const Color(0xff100b1c)],
+      'mint': [const Color(0xff174c40), const Color(0xff081712)],
+      'gold': [const Color(0xff59471c), const Color(0xff151107)],
+      'rose': [const Color(0xff63213d), const Color(0xff190b13)],
+      'cyber': [const Color(0xff123e4c), const Color(0xff070a17)],
+      'ember': [const Color(0xff65331a), const Color(0xff160c08)],
+    };
+    final colors = themeColors[theme] ?? themeColors['default']!;
+    return Scaffold(
+        backgroundColor: const Color(0xff090a0e),
         extendBodyBehindAppBar: true,
-        body: _loading
-            ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
-            : RefreshIndicator(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xff090a0e),
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [colors.first.withOpacity(.32), const Color(0xff090a0e), colors.last]),
+                image: profileBackground.isNotEmpty
+                    ? DecorationImage(image: NetworkImage(profileBackground), fit: BoxFit.cover, opacity: .30)
+                    : null,
+              ),
+            ),
+            if (profileBackground.isNotEmpty)
+              const Positioned.fill(child: IgnorePointer(child: ColoredBox(color: Color(0x55000000)))),
+            if (_loading)
+              const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
+            else
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: .0, end: 1),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, child) => Opacity(
+                  opacity: value,
+                  child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child),
+                ),
+                child: RefreshIndicator(
                 color: const Color(0xfffc3c44),
                 onRefresh: _load,
                 child: CustomScrollView(
@@ -164,6 +216,10 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                                     color: Colors.white,
                                     fontSize: 24,
                                     fontWeight: FontWeight.w800)),
+                            if (nickname.isNotEmpty && nickname != name) ...[
+                              const SizedBox(height: 3),
+                              Text(nickname, style: TextStyle(color: Colors.white.withOpacity(.68), fontSize: 14)),
+                            ],
                             if (username.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text('@$username',
@@ -172,42 +228,6 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                             const SizedBox(height: 18),
                             customBlocks,
                             const SizedBox(height: 18),
-                            // Theme chips (read-only)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _chip(Icons.palette_outlined, t('Tema', 'Theme'), theme),
-                                _chip(Icons.auto_awesome, t('Efecto', 'Effect'), effect),
-                              ],
-                            ),
-                            const SizedBox(height: 28),
-                            LiquidGlass(
-                              borderRadius: BorderRadius.circular(16),
-                              child: ListTile(
-                                leading: const Icon(Icons.edit_outlined, color: Color(0xfffc3c44)),
-                                title: Text(t('Editar perfil', 'Edit profile'),
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                                subtitle: Text(
-                                  t('Avatar, banner, bio, tema y efectos',
-                                      'Avatar, banner, bio, theme and effects'),
-                                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
-                                ),
-                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                                onTap: _openEditor,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            LiquidGlass(
-                              borderRadius: BorderRadius.circular(16),
-                              child: ListTile(
-                                leading: const Icon(Icons.dashboard_customize_rounded, color: Color(0xfffc3c44)),
-                                title: Text(t('Personalizar distribución', 'Customize layout'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                                subtitle: Text(t('Mover, redimensionar y ordenar bloques', 'Move, resize and reorder blocks'), style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
-                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                                onTap: () async { await Navigator.pushNamed(context, '/profile_layout'); await _load(); },
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -215,8 +235,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                   ],
                 ),
               ),
-      ),
-    );
+          ],
+        ),
+      );
   }
 
 
@@ -271,23 +292,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     return Wrap(spacing:10,runSpacing:10,children:children);
   }
 
-  Widget _chip(IconData icon, String label, String value) {
-    return LiquidGlass(
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: Colors.white70),
-            const SizedBox(width: 6),
-            Text('$label · $value',
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ],
-        ),
-      ),
-    );
-  }
+
 }
 
 class _Avatar extends StatelessWidget {
