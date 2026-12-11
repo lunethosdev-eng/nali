@@ -139,7 +139,10 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const Text('Nali AI Studio', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          title: const Text(
+            'Nali AI Studio',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
         ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
@@ -153,12 +156,20 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                   children: [
                     const Text(
                       'Describe lo que quieres construir',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Ejemplos: “tema oscuro con animación de ondas”, “visualizador de audio circular”, “proveedor de letras”.',
-                      style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12, height: 1.35),
+                      'Ejemplos: “tema oscuro con animación de ondas”, '
+                      '“visualizador de audio circular”, “proveedor de letras”.',
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.45),
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -167,7 +178,8 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Escribe aquí…',
-                        hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
+                        hintStyle:
+                            TextStyle(color: Colors.white.withOpacity(0.3)),
                         border: InputBorder.none,
                       ),
                     ),
@@ -183,23 +195,45 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xfffc3c44),
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 onPressed: _loading ? null : _generate,
                 child: _loading
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Generar con IA', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Generar con IA',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
               ),
             ),
             if (_lastProvider != null) ...[
               const SizedBox(height: 8),
               Text(
                 'Proveedor: $_lastProvider · Modelo: $_lastModel',
-                style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11),
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.4),
+                  fontSize: 11,
+                ),
               ),
             ],
             const SizedBox(height: 18),
-            const Text('Resultado', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+            const Text(
+              'Resultado',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            ),
             const SizedBox(height: 8),
             LiquidGlass(
               borderRadius: BorderRadius.circular(14),
@@ -209,38 +243,59 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                   controller: _resultCtrl,
                   maxLines: 18,
                   readOnly: true,
-                // permissions extracted after generate
-                  style: TextStyle(color: Colors.white.withOpacity(0.85),
-            if (_detectedPermissions.isNotEmpty || _detectedCapabilities.isNotEmpty) ...[
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.85),
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                  ),
+                ),
+              ),
+            ),
+            if (_detectedPermissions.isNotEmpty ||
+                _detectedCapabilities.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('Permisos / capabilities detectados automáticamente',
-                  style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12, fontWeight: FontWeight.w600)),
+              Text(
+                'Permisos / capabilities detectados automáticamente',
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.55),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final p in _detectedPermissions)
+                  for (final permission in _detectedPermissions)
                     Chip(
-                      label: Text(p, style: const TextStyle(fontSize: 11, color: Colors.white)),
-                      backgroundColor: const Color(0xfffc3c44).withOpacity(0.35),
+                      label: Text(
+                        permission,
+                        style:
+                            const TextStyle(fontSize: 11, color: Colors.white),
+                      ),
+                      backgroundColor:
+                          const Color(0xfffc3c44).withOpacity(0.35),
                       side: BorderSide.none,
                       visualDensity: VisualDensity.compact,
                     ),
-                  for (final c in _detectedCapabilities)
+                  for (final capability in _detectedCapabilities)
                     Chip(
-                      label: Text(c, style: const TextStyle(fontSize: 11, color: Colors.white)),
+                      label: Text(
+                        capability,
+                        style:
+                            const TextStyle(fontSize: 11, color: Colors.white),
+                      ),
                       backgroundColor: Colors.white.withOpacity(0.12),
                       side: BorderSide.none,
                       visualDensity: VisualDensity.compact,
                     ),
                 ],
               ),
-            ], fontSize: 13, height: 1.4),
-                  decoration: const InputDecoration(border: InputBorder.none),
-                ),
-              ),
-            ),
+            ],
           ],
         ),
       ),
