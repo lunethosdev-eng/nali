@@ -1,21 +1,22 @@
-project_id = "bxeaxqswfgqrsqrjaoym"
-
-[functions.soundcloud-catalog]
+[functions.acrcloud-humming]
 verify_jwt = true
 
-[functions.youtube-music-catalog]
-verify_jwt = true
-
-[functions.music-discovery]
+[functions.delete-account]
 verify_jwt = true
 
 [functions.mangadex-search]
 verify_jwt = false
 
-[functions.acrcloud-humming]
+[functions.youtube-music-catalog]
 verify_jwt = true
 
-[functions.delete-account]
+[functions.soundcloud-link]
+verify_jwt = true
+
+[functions.soundcloud-catalog]
+verify_jwt = true
+
+[functions.music-discovery]
 verify_jwt = true
 
 [functions.youtube-music-stream]
@@ -27,11 +28,5 @@ verify_jwt = true
 [functions.internet-archive-catalog]
 verify_jwt = true
 
-[functions.nali-plugin-feedback-v2]
-verify_jwt = false
-
-[functions.nali-publish-listening-theme]
-verify_jwt = false
-
-[functions.nali-plugin-request-digest]
-verify_jwt = false
+[functions.nali-developer-review]
+verify_jwt = true
