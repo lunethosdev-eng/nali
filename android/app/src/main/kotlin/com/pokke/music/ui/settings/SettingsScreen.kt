@@ -58,7 +58,7 @@ fun SettingsScreen(
     val localCanvas by prefs.pokkeAnimatedCoversEnabled.collectAsState(initial = true)
     val externalCanvas by prefs.externalCanvasEnabled.collectAsState(initial = true)
     val spotifyCanvas by prefs.spotifyCanvasEnabled.collectAsState(initial = false)
-    val canvasRepeat by prefs.canvasRepeatEnabled.collectAsState(initial = true)
+    val canvasRepeat by prefs.canvasRepeatEnabled.collectAsState(initial = false)
     val performance by prefs.liquidPerformanceMode.collectAsState(initial = true)
     val chatsEnabled by prefs.experimentalChatsEnabled.collectAsState(initial = false)
     val mapsEnabled by prefs.experimentalMapsEnabled.collectAsState(initial = false)
