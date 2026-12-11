@@ -5,6 +5,7 @@ import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/music_api_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../widgets/admin_profile_style_moderation.dart';
 
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key});
@@ -110,6 +111,12 @@ class _AdminScreenState extends State<AdminScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          const Text('Moderación del marketplace de estilos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          const Text('Revisa los estilos enviados por desarrolladores. Puedes aprobarlos o rechazarlos inmediatamente; no hay una espera obligatoria de 24 horas.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.45)),
+          const SizedBox(height: 12),
+          const AdminProfileStyleModerationPanel(),
+          const SizedBox(height: 28),
           const Text('Servidor de música (túnel)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Text('Cuando el link de Cloudflare expire, pega el nuevo aquí. Aplica a todos los usuarios.',
