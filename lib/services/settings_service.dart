@@ -11,7 +11,7 @@ class SettingsService extends ChangeNotifier {
   String themeModePreference = 'dark';
   bool liquidGlassEnabled = true;
   double glassOpacity = 0.14;
-  double glassBlur = 24;
+  double glassBlur = 18;
   bool reduceAnimations = false;
   /// low | balanced | high — controls expensive visual effects and cache budget.
   String performanceProfile = 'balanced';
@@ -192,7 +192,7 @@ class SettingsService extends ChangeNotifier {
     themeModePreference = p.getString('theme_mode') ?? 'dark';
     liquidGlassEnabled = p.getBool('lg_enabled') ?? true;
     glassOpacity = p.getDouble('lg_opacity') ?? 0.14;
-    glassBlur = p.getDouble('lg_blur') ?? 24;
+    glassBlur = p.getDouble('lg_blur') ?? 18;
     reduceAnimations = p.getBool('reduce_anim') ?? false;
     performanceProfile = p.getString('performance_profile') ?? 'balanced';
     if (!const {'ultra_low', 'low', 'balanced', 'high', 'ultra'}.contains(performanceProfile)) performanceProfile = 'balanced';
