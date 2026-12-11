@@ -392,6 +392,10 @@ class CanvasVideoSpec(
     val pausedForTransition: Boolean,
     val resumeDelayMs: Long,
     val startPositionMs: Long,
+    /** Live BitChord playhead; read by the platform Canvas surface, never copied into UI state. */
+    val trackPositionMs: () -> Long,
+    /** Duration of the active BitChord audio item. */
+    val trackDurationMs: Long,
     val revealInstantly: Boolean,
     val captureStill: Boolean,
     val onStillCaptured: (ImageBitmap?, Long) -> Unit,
@@ -428,6 +432,8 @@ fun CanvasArtworkPlayer(
     resumeDelayMs: Long = 0L,
     /** Where in the clip to start — a still's position, so its first frame is that still. */
     startPositionMs: Long = 0L,
+    trackPositionMs: () -> Long = { 0L },
+    trackDurationMs: Long = 0L,
     /** Shows the first frame at once rather than fading it in: there is a still under it that it matches. */
     revealInstantly: Boolean = false,
     /**
@@ -459,6 +465,8 @@ fun CanvasArtworkPlayer(
             pausedForTransition = pausedForTransition,
             resumeDelayMs = resumeDelayMs,
             startPositionMs = startPositionMs,
+            trackPositionMs = trackPositionMs,
+            trackDurationMs = trackDurationMs,
             revealInstantly = revealInstantly,
             captureStill = captureStill,
             onStillCaptured = onStillCaptured,
