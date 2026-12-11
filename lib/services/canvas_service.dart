@@ -11,7 +11,7 @@ class CanvasService extends ChangeNotifier {
   bool appleMusic = false;
   bool spotify = false;
   bool external = true;
-  bool repeat = true;
+  bool repeat = false;
   bool animatedCovers = true;
   bool _loaded = false;
 
@@ -22,7 +22,7 @@ class CanvasService extends ChangeNotifier {
       appleMusic = values['appleMusic'] ?? false;
       spotify = values['spotify'] ?? false;
       external = values['external'] ?? true;
-      repeat = values['repeat'] ?? true;
+      repeat = values['repeat'] ?? false;
       animatedCovers = values['animatedCovers'] ?? true;
     } catch (_) {}
     _loaded = true;
