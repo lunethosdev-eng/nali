@@ -52,7 +52,7 @@ class PokkeCanvasPlayerHost private constructor(
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) {
         val preferences = remember(appContext) { UserPreferences(appContext) }
-        val repeatCanvas by preferences.canvasRepeatEnabled.collectAsState(initial = true)
+        val repeatCanvas by preferences.canvasRepeatEnabled.collectAsState(initial = false)
         CanvasVideoSurface(
             context = appContext,
             spec = spec,
@@ -182,6 +182,18 @@ private fun CanvasVideoSurface(
         }
     }
 
+    LaunchedEffect(spec.canvas.url, shouldPlay, spec.trackDurationMs, playback) {
+        // BitChord remains the only audio/session clock. This muted surface is
+        // periodically corrected against its playhead, including after seeks,
+        // track transitions and long buffering stalls.
+        if (shouldPlay && spec.trackDurationMs > 0L) {
+            while (true) {
+                playback.syncToTrack(spec.trackPositionMs(), spec.trackDurationMs)
+                delay(500)
+            }
+        }
+    }
+
     LaunchedEffect(spec.refreshFrameEveryMs, spec.frameCapturePx, shouldPlay, playback) {
         // The BitChord surface requests a conservative cadence. A one-second
         // ceiling keeps the ambient colours following motion without a per-frame
@@ -202,7 +214,7 @@ private fun CanvasVideoSurface(
 
 private class CanvasSurfacePlayback {
     @Volatile var spec: CanvasVideoSpec? = null
-    @Volatile var repeatCanvas: Boolean = true
+    @Volatile var repeatCanvas: Boolean = false
     @Volatile var shouldPlay: Boolean = false
     @Volatile private var prepared: Boolean = false
     @Volatile private var wasPaused: Boolean = false
@@ -342,6 +354,26 @@ private class CanvasSurfacePlayback {
     }
 
     fun positionMs(): Long = runCatching { player?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L)
+
+    fun syncToTrack(trackPositionMs: Long, trackDurationMs: Long) {
+        val mp = player ?: return
+        if (!prepared || completed || trackDurationMs <= 0L) return
+        val clipDuration = runCatching { mp.duration.toLong() }.getOrDefault(0L)
+        if (clipDuration <= 0L) return
+        val boundedTrackPosition = trackPositionMs.coerceIn(0L, trackDurationMs)
+        if (!repeatCanvas && boundedTrackPosition >= clipDuration) {
+            pause()
+            completed = true
+            prepared = false
+            onRendered(false)
+            return
+        }
+        val expected = if (repeatCanvas) boundedTrackPosition % clipDuration else boundedTrackPosition
+        val actual = positionMs()
+        if (kotlin.math.abs(expected - actual) > 900L) {
+            runCatching { mp.seekTo(expected.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+        }
+    }
 
     fun captureFrame(maxEdge: Int): androidx.compose.ui.graphics.ImageBitmap? {
         if (maxEdge <= 0) return null
