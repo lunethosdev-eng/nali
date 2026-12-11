@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:nali/services/supabase_service.dart';
-import 'package:nali/widgets/custom_app_background.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 
 /// Visual profile canvas. Blocks can be reordered and resized; layout is persisted
@@ -63,7 +62,7 @@ class _ProfileLayoutEditorScreenState extends State<ProfileLayoutEditorScreen> {
   void _move(int from, int to) { setState(() { final item = _blocks.removeAt(from); _blocks.insert(to.clamp(0,_blocks.length).toInt(),item); }); }
 
   @override
-  Widget build(BuildContext context) => CustomAppBackground(child:Scaffold(
+  Widget build(BuildContext context) => Scaffold(
     backgroundColor:Colors.transparent,
     appBar:AppBar(backgroundColor:Colors.transparent,title:const Text('Diseño del perfil',style:TextStyle(color:Colors.white)),actions:[TextButton(onPressed:_saving?null:_save,child:_saving?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Text('Guardar'))]),
     body:_loading?const Center(child:CircularProgressIndicator()):LayoutBuilder(builder:(context,c)=>ListView(padding:const EdgeInsets.all(16),children:[
@@ -77,12 +76,13 @@ class _ProfileLayoutEditorScreenState extends State<ProfileLayoutEditorScreen> {
       for(final b in _blocks) Padding(padding:const EdgeInsets.only(top:8),child:LiquidGlass(borderRadius:BorderRadius.circular(14),child:SwitchListTile(value:b['visible']==true,title:Text(b['label'],style:const TextStyle(color:Colors.white)),activeColor:const Color(0xfffc3c44),onChanged:(v)=>setState(()=>b['visible']=v)))),
       const SizedBox(height:12),Text('Mantén pulsado un bloque para moverlo. Usa los controles para cambiar su ancho y altura.',style:TextStyle(color:Colors.white.withOpacity(.45),fontSize:12)),
     ])),
-  ));
+  );
 
   Widget _blockCard(Map<String,dynamic> b,{bool preview=false}) => LiquidGlass(borderRadius:BorderRadius.circular(18),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[Icon(b['icon'] as IconData,color:const Color(0xfffc3c44)),const SizedBox(width:8),Expanded(child:Text(b['label'],style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600))),if(!preview)const Icon(Icons.drag_indicator,color:Colors.white38)]),
     SizedBox(height:(b['height'] as double)-58),
     if(!preview) Row(children:[const Text('Ancho',style:TextStyle(color:Colors.white54,fontSize:11)),const Spacer(),IconButton(visualDensity:VisualDensity.compact,onPressed:()=>setState(()=>b['span']=1),icon:Icon(Icons.view_week_outlined,color:b['span']==1?const Color(0xfffc3c44):Colors.white38)),IconButton(visualDensity:VisualDensity.compact,onPressed:()=>setState(()=>b['span']=2),icon:Icon(Icons.view_agenda_outlined,color:b['span']==2?const Color(0xfffc3c44):Colors.white38))]),
-    if(!preview) Row(children:[const Text('Altura',style:TextStyle(color:Colors.white54,fontSize:11)),Expanded(child:Slider(min:80,max:260,value:(b['height'] as double).clamp(80,260).toDouble(),activeColor:const Color(0xfffc3c44),onChanged:(v)=>setState(()=>b['height']=v)))])
+    if(!preview) Row(children:[const Text('Altura',style:TextStyle(color:Colors.white54,fontSize:11)),Expanded(child:Slider(min:80,max:260,value:(b['height'] as double).clamp(80,260).toDouble(),activeColor:const Color(0xfffc3c44),onChanged:(v)=>setState(()=>b['height']=v)))]),
+    if(!preview) Align(alignment:Alignment.centerRight,child:GestureDetector(behavior:HitTestBehavior.opaque,onPanUpdate:(d)=>setState(()=>b['height']=((b['height'] as double)+d.delta.dy).clamp(80,320)),child:const Padding(padding:EdgeInsets.all(6),child:Icon(Icons.open_in_full_rounded,color:Color(0xfffc3c44),size:18))))
   ])));
 }
