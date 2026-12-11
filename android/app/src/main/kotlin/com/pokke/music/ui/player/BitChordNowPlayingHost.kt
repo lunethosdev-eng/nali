@@ -29,6 +29,7 @@ import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song as BitChordSong
 import com.music.bitchord.playback.PlaybackPosition
 import com.music.bitchord.ui.LyricsProviderState
+import com.music.bitchord.ui.components.MenuAnchor
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.pokke.music.data.model.Song
 import com.pokke.music.data.remote.MusicMetadataApi
@@ -70,6 +71,7 @@ fun BitChordNowPlayingHost(
     var favorite by remember(current?.id) { mutableStateOf(false) }
     var accountName by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
+    var overflowAnchorRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val library = remember(context) { LocalLibraryStore(context.applicationContext) }
 
     LaunchedEffect(positionMs, isPlaying) {
@@ -157,7 +159,7 @@ fun BitChordNowPlayingHost(
         onRemoveFromQueue = PlayerController::removeQueueItem,
         onMoveInQueue = PlayerController::moveQueueItem,
         onClearQueue = PlayerController::clearQueue,
-        onOpenMenu = { showMenu = true },
+        onOpenMenu = { overflowAnchorRect = MenuAnchor.consume(); showMenu = true },
         onOpenAlbum = {},
         onOpenArtist = { _, name -> if (name.isNotBlank()) onOpenArtist(name) },
         onOpenPlaybackSource = onClose,
@@ -202,22 +204,11 @@ fun BitChordNowPlayingHost(
     }
 
     if (showMenu) {
-        // Approximate ⋯ button (top-right) so the Liquid drop menu anchors under
-        // the overflow control. Does NOT change NowPlayingScreen UI layout.
-        val density = context.resources.displayMetrics.density
-        val screenW = configuration.screenWidthDp * density
-        // Anchor under the native ⋯ control so the menu grows like a drop from that button.
-        val topInset = 10f * density
-        val btn = 44f * density
-        val margin = 10f * density
-        val overflowAnchor = androidx.compose.ui.geometry.Rect(
-            left = screenW - margin - btn,
-            top = topInset,
-            right = screenW - margin,
-            bottom = topInset + btn,
-        )
+        // The original BitChord menuAnchor modifier records the exact pressed
+        // overflow button bounds. Consume them here so the menu grows from the
+        // actual ⋯ control rather than an estimated top-right coordinate.
         OverflowMenuSheet(
-            anchorRect = overflowAnchor,
+            anchorRect = overflowAnchorRect,
             onDismiss = { showMenu = false },
             onShareSong = {
                 showMenu = false
