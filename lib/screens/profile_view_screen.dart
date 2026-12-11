@@ -8,10 +8,11 @@ import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/listening_card.dart';
 import 'package:nali/widgets/liquid_share_sheet.dart';
 import 'package:nali/services/nali_links.dart';
-import 'package:nali/screens/profile_edit_screen.dart';
+import 'package:nali/screens/playlist_detail_screen.dart';
 
 class ProfileViewScreen extends StatefulWidget {
-  const ProfileViewScreen({super.key});
+  final String? userId;
+  const ProfileViewScreen({super.key, this.userId});
 
   @override
   State<ProfileViewScreen> createState() => _ProfileViewScreenState();
@@ -20,6 +21,8 @@ class ProfileViewScreen extends StatefulWidget {
 class _ProfileViewScreenState extends State<ProfileViewScreen> {
   Map<String, dynamic>? _profile;
   bool _loading = true;
+  List<Map<String, dynamic>> _publicPlaylists = [];
+  List<Map<String, dynamic>> _createdPlugins = [];
 
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
@@ -33,7 +36,22 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      _profile = await SupabaseService.getProfile();
+      final userId = widget.userId ?? SupabaseService.currentUser?.id;
+      _profile = userId == null ? null : await SupabaseService.kokoro.from('profiles').select().eq('id', userId).maybeSingle();
+      if (_profile != null && _profile!['is_public'] == false && userId != SupabaseService.currentUser?.id) _profile = null;
+      final canShowPublicContent = _profile != null && (_profile!['is_public'] != false || userId == SupabaseService.currentUser?.id);
+      if (userId != null && canShowPublicContent) {
+        try {
+          final rows = await SupabaseService.kokoro.from('playlists').select('id,name,description,cover_url,track_count,is_public')
+              .eq('user_id', userId).eq('is_public', true).order('updated_at', ascending: false).limit(12);
+          _publicPlaylists = List<Map<String, dynamic>>.from(rows);
+        } catch (_) { _publicPlaylists = []; }
+        try {
+          final rows = await SupabaseService.kokoro.from('plugins').select('id,name,description,icon_url,banner_url,category,status,download_count')
+              .eq('developer_id', userId).eq('status', 'published').order('published_at', ascending: false).limit(12);
+          _createdPlugins = List<Map<String, dynamic>>.from(rows);
+        } catch (_) { _createdPlugins = []; }
+      }
     } catch (_) {
       _profile = null;
     }
@@ -41,28 +59,17 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   }
 
   Future<void> _openEditor() async {
-    await Navigator.of(context).push(PageRouteBuilder<void>(
-      transitionDuration: const Duration(milliseconds: 430),
-      reverseTransitionDuration: const Duration(milliseconds: 330),
-      pageBuilder: (_, animation, secondaryAnimation) => const ProfileEditScreen(),
-      transitionsBuilder: (_, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero).animate(curved),
-            child: child,
-          ),
-        );
-      },
-    ));
+    await Navigator.pushNamed(context, '/profile_edit');
     await _load();
   }
 
   Future<void> _share() async {
+    if (!_loading && _profile == null && widget.userId != null) {
+      return Scaffold(backgroundColor: const Color(0xff08090d), appBar: AppBar(backgroundColor: Colors.transparent, leading: IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white))), body: const Center(child: Text('Este perfil es privado o ya no está disponible.', style: TextStyle(color: Colors.white70))));
+    }
     final p = _profile ?? {};
     final name = (p['display_name'] ?? 'Nali').toString();
-    final id = SupabaseService.currentUser?.id ?? '';
+    final id = widget.userId ?? SupabaseService.currentUser?.id ?? '';
     if (id.isEmpty) return;
     final handle = (p['username'] ?? name).toString();
     final link = NaliLinks.profile(id).toString();
@@ -77,11 +84,12 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading && _profile == null && widget.userId != null) {
+      return Scaffold(backgroundColor: const Color(0xff08090d), appBar: AppBar(backgroundColor: Colors.transparent, leading: IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white))), body: const Center(child: Text('Este perfil es privado o ya no está disponible.', style: TextStyle(color: Colors.white70))));
+    }
     final p = _profile ?? {};
-    final metadata = SupabaseService.currentUser?.userMetadata ?? const <String, dynamic>{};
-    final name = (p['display_name'] ?? metadata['display_name'] ?? metadata['full_name'] ?? metadata['name'] ?? t('Sin nombre', 'No name')).toString();
-    final username = (p['username'] ?? metadata['username'] ?? '').toString();
-    final nickname = (p['nickname'] ?? p['display_name'] ?? metadata['nickname'] ?? '').toString();
+    final name = (p['display_name'] ?? t('Sin nombre', 'No name')).toString();
+    final username = (p['username'] ?? '').toString();
     final bio = (p['bio'] ?? '').toString();
     final avatar = p['avatar_url'] as String?;
     final banner = p['banner_url'] as String?;
@@ -89,51 +97,21 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
     final showListening = p['show_listening'] != false;
     final top = MediaQuery.paddingOf(context).top;
+    final isOwner = SupabaseService.currentUser != null && (widget.userId == null || widget.userId == SupabaseService.currentUser?.id);
+    final profileBackground = (p['profile_background_url'] ?? '').toString();
+    final profileStyle = (p['profile_style_id'] ?? 'classic').toString();
+    final styleColors = profileStyle == 'retro_anime' ? const [Color(0xff20233b), Color(0xff5d385e)] : profileStyle == 'retro' ? const [Color(0xff2a211c), Color(0xff76533c)] : const [Color(0xff08090d), Color(0xff111827)];
     final customBlocks = _buildCustomBlocks(p, bio, showListening, theme, MediaQuery.sizeOf(context).width - 40);
 
-    final profileBackground = (p['profile_background_url'] ?? p['background_url'] ?? '').toString();
-    final themeColors = <String, List<Color>>{
-      'default': [const Color(0xff111116), const Color(0xff08090d)],
-      'ocean': [const Color(0xff173f61), const Color(0xff071322)],
-      'sunset': [const Color(0xff6a342c), const Color(0xff160d17)],
-      'violet': [const Color(0xff45245e), const Color(0xff100b1c)],
-      'mint': [const Color(0xff174c40), const Color(0xff081712)],
-      'gold': [const Color(0xff59471c), const Color(0xff151107)],
-      'rose': [const Color(0xff63213d), const Color(0xff190b13)],
-      'cyber': [const Color(0xff123e4c), const Color(0xff070a17)],
-      'ember': [const Color(0xff65331a), const Color(0xff160c08)],
-    };
-    final colors = themeColors[theme] ?? themeColors['default']!;
     return Scaffold(
-        backgroundColor: const Color(0xff090a0e),
+        backgroundColor: const Color(0xFF08090D),
         extendBodyBehindAppBar: true,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xff090a0e),
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [colors.first.withOpacity(.32), const Color(0xff090a0e), colors.last]),
-                image: profileBackground.isNotEmpty
-                    ? DecorationImage(image: NetworkImage(profileBackground), fit: BoxFit.cover, opacity: .30)
-                    : null,
-              ),
-            ),
-            if (profileBackground.isNotEmpty)
-              const Positioned.fill(child: IgnorePointer(child: ColoredBox(color: Color(0x55000000)))),
-            if (_loading)
-              const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
-            else
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: .0, end: 1),
-                duration: const Duration(milliseconds: 520),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => Opacity(
-                  opacity: value,
-                  child: Transform.translate(offset: Offset(0, 18 * (1 - value)), child: child),
-                ),
-                child: RefreshIndicator(
+        body: Stack(fit: StackFit.expand, children: [
+          if (profileBackground.startsWith('http')) Image.network(profileBackground, fit: BoxFit.cover, errorBuilder: (_, __, ___) => DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: styleColors)))) else DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: styleColors))),
+          ColoredBox(color: Colors.black.withOpacity(profileBackground.startsWith('http') ? .48 : 0)),
+          _loading
+            ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
+            : RefreshIndicator(
                 color: const Color(0xfffc3c44),
                 onRefresh: _load,
                 child: CustomScrollView(
@@ -188,11 +166,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                                   child: Text(t('Compartir', 'Share'),
                                       style: const TextStyle(color: Colors.white70)),
                                 ),
-                                TextButton(
+                                if (isOwner) TextButton(
                                   onPressed: _openEditor,
-                                  child: Text(t('Editar', 'Edit'),
-                                      style: const TextStyle(
-                                          color: Color(0xfffc3c44), fontWeight: FontWeight.w700)),
+                                  child: Text(t('Editar', 'Edit'), style: const TextStyle(color: Color(0xfffc3c44), fontWeight: FontWeight.w700)),
                                 ),
                               ],
                             ),
@@ -216,10 +192,6 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                                     color: Colors.white,
                                     fontSize: 24,
                                     fontWeight: FontWeight.w800)),
-                            if (nickname.isNotEmpty && nickname != name) ...[
-                              const SizedBox(height: 3),
-                              Text(nickname, style: TextStyle(color: Colors.white.withOpacity(.68), fontSize: 14)),
-                            ],
                             if (username.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text('@$username',
@@ -227,7 +199,57 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                             ],
                             const SizedBox(height: 18),
                             customBlocks,
+                            if (_publicPlaylists.isNotEmpty) ...[
+                              const SizedBox(height: 22),
+                              _sectionHeading(t('Playlists públicas', 'Public playlists')),
+                              const SizedBox(height: 10),
+                              SizedBox(height: 150, child: ListView.separated(scrollDirection: Axis.horizontal, itemCount: _publicPlaylists.length, separatorBuilder: (_, __) => const SizedBox(width: 10), itemBuilder: (ctx, i) {
+                                final item = _publicPlaylists[i]; final cover = item['cover_url']?.toString() ?? '';
+                                return SizedBox(width: 126, child: GestureDetector(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistDetailScreen(playlist: item))), child: LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(14)), child: cover.startsWith('http') ? Image.network(cover, height: 92, width: 126, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _playlistPlaceholder()) : _playlistPlaceholder()),
+                                  Padding(padding: const EdgeInsets.all(8), child: Text(item['name']?.toString() ?? 'Playlist', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12))),
+                                  Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('${item['track_count'] ?? 0} canciones', style: const TextStyle(color: Colors.white54, fontSize: 10))),
+                                ]))));
+                              })),
+                            ],
+                            if (_createdPlugins.isNotEmpty) ...[
+                              const SizedBox(height: 22),
+                              _sectionHeading(t('Plugins creados', 'Created plugins')),
+                              const SizedBox(height: 10),
+                              for (final plugin in _createdPlugins) Padding(padding: const EdgeInsets.only(bottom: 8), child: LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(
+                                leading: CircleAvatar(backgroundColor: Colors.white10, backgroundImage: (plugin['icon_url']?.toString().startsWith('http') ?? false) ? NetworkImage(plugin['icon_url'].toString()) : null, child: plugin['icon_url'] == null ? const Icon(Icons.extension_rounded, color: Colors.white54) : null),
+                                title: Text(plugin['name']?.toString() ?? 'Plugin', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                subtitle: Text(plugin['description']?.toString() ?? plugin['category']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                                trailing: Text('${plugin['download_count'] ?? 0}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                              ))),
+                            ],
                             const SizedBox(height: 18),
+                            // Theme chips (read-only)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _chip(Icons.palette_outlined, t('Tema', 'Theme'), theme),
+                                _chip(Icons.auto_awesome, t('Efecto', 'Effect'), effect),
+                              ],
+                            ),
+                            const SizedBox(height: 28),
+                            if (isOwner) LiquidGlass(
+                              borderRadius: BorderRadius.circular(16),
+                              child: ListTile(
+                                leading: const Icon(Icons.edit_outlined, color: Color(0xfffc3c44)),
+                                title: Text(t('Editar perfil', 'Edit profile'),
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                subtitle: Text(
+                                  t('Avatar, banner, bio, tema y efectos',
+                                      'Avatar, banner, bio, theme and effects'),
+                                  style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
+                                ),
+                                trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                                onTap: _openEditor,
+                              ),
+                            ),
+
                           ],
                         ),
                       ),
@@ -235,11 +257,13 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                   ],
                 ),
               ),
-          ],
-        ),
+        ]),
       );
   }
 
+  Widget _sectionHeading(String value) => Text(value, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700));
+
+  Widget _playlistPlaceholder() => Container(height: 92, width: 126, color: Colors.white10, child: const Icon(Icons.queue_music_rounded, color: Colors.white38));
 
   Widget _buildCustomBlocks(Map<String, dynamic> profile, String bio, bool showListening, String theme, double availableWidth) {
     final raw = profile['profile_layout'];
@@ -292,7 +316,23 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     return Wrap(spacing:10,runSpacing:10,children:children);
   }
 
-
+  Widget _chip(IconData icon, String label, String value) {
+    return LiquidGlass(
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: Colors.white70),
+            const SizedBox(width: 6),
+            Text('$label · $value',
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Avatar extends StatelessWidget {
