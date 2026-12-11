@@ -58,14 +58,17 @@ object ToriMotionEngine {
 
     fun pressSpring(settings: MotionSettings): FiniteAnimationSpec<Float> {
         if (!isMotionEnabled(settings)) return snap()
+        // A slightly elastic press gives taps a tactile response without the
+        // exaggerated bounce of a decorative spring. Individual controls still
+        // choose their own pressScale; this is the shared release/settle curve.
         val profileStiffness = when (settings.profile) {
-            MotionSettings.PROFILE_FULL -> 420f
-            MotionSettings.PROFILE_LIGHT -> 650f
-            else -> 520f
+            MotionSettings.PROFILE_FULL -> 320f
+            MotionSettings.PROFILE_LIGHT -> 520f
+            else -> 380f
         }
         val speed = settings.speed.coerceIn(0.5f, 1.8f)
         return spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
+            dampingRatio = 0.78f,
             stiffness = profileStiffness * speed * speed,
             visibilityThreshold = 0.001f,
         )
