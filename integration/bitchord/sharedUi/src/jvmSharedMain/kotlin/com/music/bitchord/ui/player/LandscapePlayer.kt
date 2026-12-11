@@ -283,6 +283,8 @@ internal fun LandscapeArtwork(
     canvas: CanvasArtwork?,
     canvasRendered: Boolean,
     isPlaying: Boolean,
+    trackPositionMs: () -> Long = { 0L },
+    trackDurationMs: Long = 0L,
     onCanvasRenderedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** Halts the clip for a transition — see [CanvasArtworkPlayer]'s own. */
@@ -343,6 +345,8 @@ internal fun LandscapeArtwork(
                 CanvasArtworkPlayer(
                     canvas = clip,
                     isPlaying = isPlaying,
+                    trackPositionMs = trackPositionMs,
+                    trackDurationMs = trackDurationMs,
                     pausedForTransition = pausedForTransition,
                     onRenderedChanged = onCanvasRenderedChange,
                     modifier = Modifier.fillMaxSize(),
