@@ -144,7 +144,7 @@ class UserPreferences(private val context: Context) {
     val appleCanvasEnabled: Flow<Boolean> = context.dataStore.data.map { it[APPLE_CANVAS] ?: false }
     val pokkeAnimatedCoversEnabled: Flow<Boolean> = context.dataStore.data.map { it[POKKE_ANIMATED_COVERS] ?: true }
     val externalCanvasEnabled: Flow<Boolean> = context.dataStore.data.map { it[EXTERNAL_CANVAS] ?: true }
-    val canvasRepeatEnabled: Flow<Boolean> = context.dataStore.data.map { it[CANVAS_REPEAT] ?: true }
+    val canvasRepeatEnabled: Flow<Boolean> = context.dataStore.data.map { it[CANVAS_REPEAT] ?: false }
     val playerLastScreen: Flow<String> = context.dataStore.data.map {
         it[PLAYER_LAST_SCREEN]?.uppercase()?.takeIf { value -> value in setOf("MAIN", "LYRICS", "QUEUE") } ?: "MAIN"
     }
