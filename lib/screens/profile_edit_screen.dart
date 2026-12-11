@@ -65,6 +65,15 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   final _effects = const ['none', 'glass', 'parallax', 'glow'];
   final _frames = const ['none', 'ring', 'neon', 'pixel', 'soft'];
   String _frame = 'none';
+  final List<Map<String, dynamic>> _profileLayout = [
+    {'id': 'bio', 'label': 'Biografía', 'visible': true, 'height': 104.0},
+    {'id': 'listening', 'label': 'Listening Card', 'visible': true, 'height': 128.0},
+    {'id': 'favorites', 'label': 'Favoritos', 'visible': true, 'height': 120.0},
+    {'id': 'manga', 'label': 'Mangas favoritos', 'visible': true, 'height': 140.0},
+    {'id': 'links', 'label': 'Enlaces', 'visible': true, 'height': 88.0},
+    {'id': 'playlists', 'label': 'Playlists', 'visible': true, 'height': 132.0},
+    {'id': 'plugins', 'label': 'Plugins creados', 'visible': true, 'height': 132.0},
+  ];
 
   String t(String es, String en) => SettingsService.instance.locale == 'en' ? en : es;
 
@@ -128,6 +137,26 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       _frame = profile['frame']?.toString()
           ?? SettingsService.instance.profileFrame
           ?? 'none';
+      final rawLayout = profile['profile_layout'];
+      try {
+        final decoded = rawLayout is String ? jsonDecode(rawLayout) : rawLayout;
+        if (decoded is List && decoded.isNotEmpty) {
+          for (final item in decoded.whereType<Map>()) {
+            final id = item['id']?.toString();
+            final index = _profileLayout.indexWhere((b) => b['id'] == id);
+            if (index >= 0) {
+              _profileLayout[index]['visible'] = item['visible'] != false;
+              _profileLayout[index]['height'] = (item['height'] as num?)?.toDouble().clamp(76, 280) ?? _profileLayout[index]['height'];
+            }
+          }
+          final order = decoded.whereType<Map>().map((e) => e['id']?.toString()).toList();
+          _profileLayout.sort((a, b) {
+            final ai = order.indexOf(a['id']);
+            final bi = order.indexOf(b['id']);
+            return (ai < 0 ? 999 : ai).compareTo(bi < 0 ? 999 : bi);
+          });
+        }
+      } catch (_) {}
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -249,6 +278,17 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         effect: _effect,
         frame: _frame,
       );
+      final profileId = SupabaseService.currentUser?.id;
+      if (profileId != null) {
+        await SupabaseService.kokoro.from('profiles').update({
+          'profile_layout': _profileLayout.map((b) => {
+            'id': b['id'],
+            'visible': b['visible'],
+            'height': b['height'],
+            'span': 2,
+          }).toList(),
+        }).eq('id', profileId);
+      }
       SettingsService.instance.profileTheme = _theme;
       SettingsService.instance.profileEffect = _effect;
       SettingsService.instance.profileFrame = _frame;
@@ -356,6 +396,75 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
           hintStyle: TextStyle(color: Colors.white.withOpacity(0.25)),
           border: InputBorder.none, contentPadding: const EdgeInsets.all(14),
         ),
+      ),
+    );
+  }
+
+  Widget _buildProfileLayoutEditor() {
+    return LiquidGlass(
+      blur: 12,
+      opacity: .07,
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('Distribución del perfil', 'Profile layout'),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(t('Arrastra para ordenar. Toca y desliza el control inferior para cambiar la altura.',
+              'Drag to reorder. Drag the lower handle to resize each block.'),
+              style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
+          const SizedBox(height: 12),
+          ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: _profileLayout.length,
+            onReorder: (oldIndex, newIndex) => setState(() {
+              if (newIndex > oldIndex) newIndex--;
+              final item = _profileLayout.removeAt(oldIndex);
+              _profileLayout.insert(newIndex, item);
+            }),
+            itemBuilder: (context, index) {
+              final block = _profileLayout[index];
+              return Container(
+                key: ValueKey(block['id']),
+                margin: const EdgeInsets.only(bottom: 9),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(.045),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white.withOpacity(.08)),
+                ),
+                child: Column(children: [
+                  Row(children: [
+                    ReorderableDragStartListener(index: index,
+                      child: const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.drag_indicator_rounded, color: Colors.white54))),
+                    Expanded(child: Text(block['label'].toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+                    Switch.adaptive(value: block['visible'] == true, activeColor: const Color(0xfffc3c44),
+                      onChanged: (v) => setState(() => block['visible'] = v)),
+                  ]),
+                  if (block['visible'] == true)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragUpdate: (details) => setState(() {
+                        block['height'] = ((block['height'] as num).toDouble() + details.delta.dy).clamp(76.0, 280.0);
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        child: Row(children: [
+                          Icon(Icons.height_rounded, size: 16, color: Colors.white.withOpacity(.45)),
+                          const SizedBox(width: 8),
+                          Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(20), child: Container(height: 5, color: Colors.white12))),
+                          const SizedBox(width: 8),
+                          Text('${(block['height'] as num).round()} px', style: TextStyle(color: Colors.white.withOpacity(.5), fontSize: 11)),
+                        ]),
+                      ),
+                    ),
+                ]),
+              );
+            },
+          ),
+        ]),
       ),
     );
   }
@@ -709,6 +818,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                 const SizedBox(height: 12),
                 _ListeningActivityPreview(t: t),
               ],
+              const SizedBox(height: 20),
+              _buildProfileLayoutEditor(),
               const SizedBox(height: 20),
               LiquidGlass(
                 blur: 14,
