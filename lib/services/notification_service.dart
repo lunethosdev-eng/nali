@@ -37,6 +37,7 @@ class NotificationService extends ChangeNotifier {
   final AudioPlayer _sfx = AudioPlayer();
   List<Map<String, dynamic>> items = [];
   int unread = 0;
+  final Set<String> _remoteIds = <String>{};
 
 
   void _dedupeBySong() {
@@ -66,6 +67,22 @@ class NotificationService extends ChangeNotifier {
           m['read'] = m['read'] == true || m['read'] == 'true' || m['read'] == 1;
           return m;
         }).toList();
+      }
+      // Merge server-side notifications (developer application decisions, account events)
+      // with the existing local release notifications.
+      final user = SupabaseService.currentUser;
+      if (user != null) {
+        try {
+          final rows = await SupabaseService.kokoro.from('app_notifications').select()
+              .eq('user_id', user.id).order('created_at', ascending: false).limit(50);
+          for (final row in List<Map<String, dynamic>>.from(rows)) {
+            final id = row['id']?.toString() ?? '';
+            if (id.isEmpty) continue;
+            _remoteIds.add(id);
+            if (items.any((item) => item['id']?.toString() == id)) continue;
+            items.insert(0, {'id': id, 'type': row['type'] ?? 'system', 'title': row['title'] ?? 'Nali', 'body': row['body'] ?? '', 'data': row['data'] ?? {}, 'read': row['is_read'] == true, 'created_at': row['created_at']});
+          }
+        } catch (e) { debugPrint('Remote notifications: $e'); }
       }
       _dedupeBySong();
       unread = items.where((e) => e['read'] != true).length;
@@ -197,6 +214,9 @@ class NotificationService extends ChangeNotifier {
       }
     }
     if (seenIds.isNotEmpty) await _markSeen(seenIds);
+    if (_remoteIds.contains(id)) {
+      try { await SupabaseService.kokoro.from('app_notifications').update({'is_read': true}).eq('id', id).eq('user_id', SupabaseService.currentUser!.id); } catch (_) {}
+    }
     await _save();
   }
 
@@ -208,6 +228,9 @@ class NotificationService extends ChangeNotifier {
       if (sid != null && sid.isNotEmpty) seenIds.add(sid);
     }
     if (seenIds.isNotEmpty) await _markSeen(seenIds);
+    if (_remoteIds.isNotEmpty && SupabaseService.currentUser != null) {
+      try { await SupabaseService.kokoro.from('app_notifications').update({'is_read': true}).eq('user_id', SupabaseService.currentUser!.id); } catch (_) {}
+    }
     await _save();
   }
 
