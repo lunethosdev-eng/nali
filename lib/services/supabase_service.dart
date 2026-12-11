@@ -201,6 +201,8 @@ class SupabaseService {
     String? theme,
     String? effect,
     String? frame,
+    String? profileBackgroundUrl,
+    String? profileStyleId,
   }) async {
     if (currentUser == null) return;
     final data = <String, dynamic>{
@@ -228,6 +230,8 @@ class SupabaseService {
     if (theme != null) data['theme'] = theme;
     if (effect != null) data['effect'] = effect;
     if (frame != null) data['frame'] = frame;
+    if (profileBackgroundUrl != null) data['profile_background_url'] = profileBackgroundUrl;
+    if (profileStyleId != null) data['profile_style_id'] = profileStyleId;
 
     // Request the updated row so an RLS/no-row failure cannot look like success.
     final updated = await kokoro
