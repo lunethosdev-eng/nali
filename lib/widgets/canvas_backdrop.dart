@@ -103,6 +103,12 @@ class _CanvasBackdropState extends State<CanvasBackdrop> {
       }
       c.setLooping(CanvasService.instance.repeat);
       c.setVolume(0); // visual only
+      c.addListener(() {
+        if (!CanvasService.instance.repeat && c.value.isInitialized && c.value.duration > Duration.zero &&
+            c.value.isCompleted && mounted && token == _resolveToken && _ready) {
+          setState(() => _ready = false); // reveal the still cover after the Canvas clip ends
+        }
+      });
       await c.play();
       if (!mounted || token != _resolveToken) {
         await c.dispose();
