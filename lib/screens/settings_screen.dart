@@ -71,6 +71,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _lyraPersonality = 'default';
   String _lyraBackgroundPreset = 'midnight';
   String _lyraAnimationStyle = 'spectrum';
+  String _lyraVoiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83';
+  bool _lyraVoiceOutput = true;
   String? _lyraCustomBackgroundPath;
   String? _lyraAnimationPresetPath;
   final TextEditingController _lyraCustomPersonalityController = TextEditingController();
@@ -131,6 +133,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lyraPersonality = prefs.getString('lyra_personality') ?? 'default';
       _lyraBackgroundPreset = prefs.getString('lyra_background_preset') ?? 'midnight';
       _lyraAnimationStyle = prefs.getString('lyra_animation_style') ?? 'spectrum';
+      _lyraVoiceId = prefs.getString('lyra_voice_id') ?? 'd4efcc49bf3b4e4da060b23f6d9e5a83';
+      _lyraVoiceOutput = prefs.getBool('lyra_voice_output') ?? true;
       _lyraCustomPersonalityController.text = prefs.getString('lyra_personality_custom') ?? '';
       _lyraOverlayPermission = permission;
       _lyraHistory = history;
@@ -153,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics,
       glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic,
       heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile,
-      widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(),
+      widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(), voiceId: _lyraVoiceId, voiceOutputEnabled: _lyraVoiceOutput,
     );
     final permission = await LyraDynamicService.instance.hasOverlayPermission();
     await prefs.setBool('lyra_dynamic_enabled', started);
@@ -185,9 +189,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setString('lyra_personality', _lyraPersonality);
     await prefs.setString('lyra_background_preset', _lyraBackgroundPreset);
     await prefs.setString('lyra_animation_style', _lyraAnimationStyle);
+    await prefs.setString('lyra_voice_id', _lyraVoiceId);
+    await prefs.setBool('lyra_voice_output', _lyraVoiceOutput);
     await prefs.setString('lyra_personality_custom', _lyraCustomPersonalityController.text.trim());
     if (_lyraEnabled) {
-      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim());
+      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(), voiceId: _lyraVoiceId, voiceOutputEnabled: _lyraVoiceOutput);
     }
   }
 
@@ -1357,6 +1363,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: _pickLyraAnimationPreset, icon: const Icon(Icons.file_upload_outlined), label: Text(t('Importar preset de animación (.json)', 'Import animation preset (.json)'))),
                     if (_lyraAnimationPresetPath != null) Text(t('Preset personalizado aplicado', 'Custom preset applied'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(t('Respuesta por voz · Fish Audio', 'Voice replies · Fish Audio'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text(t('Lyra leerá sus respuestas en voz alta. BitChord seguirá siendo el reproductor de música.', 'Lyra will speak its replies. BitChord remains the music player.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      value: _lyraVoiceOutput,
+                      onChanged: (v) { setState(() => _lyraVoiceOutput = v); _updateLyraOptions(); },
+                    ),
+                    Text(t('Voz de Lyra', 'Lyra voice'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(
+                      value: _lyraVoiceId,
+                      dropdownColor: const Color(0xff202027),
+                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: const [
+                        DropdownMenuItem(value: 'd4efcc49bf3b4e4da060b23f6d9e5a83', child: Text('Siri')),
+                        DropdownMenuItem(value: '0941b46c8e654b4e8f2d67e2cad9e17b', child: Text('Hatsune Miku')),
+                        DropdownMenuItem(value: '0118a35dcb604837abe7961a43e13ba8', child: Text('Teto')),
+                        DropdownMenuItem(value: '7a99b10146774a3093447380613ac87f', child: Text('Iruma')),
+                        DropdownMenuItem(value: 'd140545476384b3e9385f700bc797ce5', child: Text('Raphtalia')),
+                        DropdownMenuItem(value: '9cc3fd9eaf7b4523a46183e2a165aaf4', child: Text('Hoshino')),
+                      ],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraVoiceId = v); _updateLyraOptions(); } },
+                    ),
                     const SizedBox(height: 12),
                     Text(t('Personalidad', 'Personality'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     DropdownButtonFormField<String>(value: _lyraPersonality, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
