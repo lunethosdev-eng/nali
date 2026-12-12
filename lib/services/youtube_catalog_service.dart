@@ -9,9 +9,9 @@ class YoutubeCatalogService {
   YoutubeCatalogService._();
   static final YoutubeCatalogService instance = YoutubeCatalogService._();
 
-  Future<List<Map<String, dynamic>>> search(String query, {int limit = 30}) async {
+  Future<List<Map<String, dynamic>>> search(String query, {int limit = 30, bool ignoreProviderEnabled = false}) async {
     final normalizedQuery = query.trim();
-    if (!ProviderService.instance.youtubeMusicEnabled ||
+    if ((!ignoreProviderEnabled && !ProviderService.instance.youtubeMusicEnabled) ||
         normalizedQuery.length < 2) {
       return const [];
     }
