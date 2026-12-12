@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/canvas_service.dart';
@@ -71,6 +72,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _lyraBackgroundPreset = 'midnight';
   String _lyraAnimationStyle = 'spectrum';
   String? _lyraCustomBackgroundPath;
+  String? _lyraAnimationPresetPath;
   final TextEditingController _lyraCustomPersonalityController = TextEditingController();
   bool _lyraLoading = true;
   List<Map<String, dynamic>> _lyraHistory = const [];
@@ -418,6 +420,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _lyraCustomBackgroundPath = target.path;
     await LyraDynamicService.instance.setCustomBackground(target.path);
     if (mounted) setState(() {});
+  }
+
+
+  Future<void> _pickLyraAnimationPreset() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.single;
+    final bytes = picked.bytes ?? (picked.path != null ? await File(picked.path!).readAsBytes() : null);
+    if (bytes == null) return;
+    Map<String, dynamic> preset;
+    try {
+      preset = Map<String, dynamic>.from(jsonDecode(utf8.decode(bytes)) as Map);
+      final style = (preset['style'] ?? 'spectrum').toString();
+      final color = (preset['color'] ?? '#DCD2FF').toString();
+      final intensity = (preset['intensity'] is num ? preset['intensity'] as num : 1).toDouble();
+      if (!{'spectrum', 'wave', 'pulse', 'dots'}.contains(style) ||
+          !RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(color) || intensity < 0.4 || intensity > 1.8) {
+        throw const FormatException('Preset fuera del formato admitido.');
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('El archivo no es un preset Lyra válido.', 'This is not a valid Lyra preset.'))));
+      return;
+    }
+    final directory = await getApplicationDocumentsDirectory();
+    final target = File('${directory.path}/lyra_animation_${DateTime.now().millisecondsSinceEpoch}.json');
+    await target.writeAsBytes(bytes, flush: true);
+    await LyraDynamicService.instance.setCustomAnimationPreset(target.path);
+    if (!mounted) return;
+    setState(() {
+      _lyraAnimationPresetPath = target.path;
+      _lyraAnimationStyle = preset['style'].toString();
+    });
+    await _updateLyraOptions();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Preset de animación importado.', 'Animation preset imported.'))));
   }
 
   Widget _lyraGestureDropdown(String value, ValueChanged<String> onChanged) => DropdownButtonFormField<String>(
@@ -1314,6 +1354,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     DropdownButtonFormField<String>(value: _lyraAnimationStyle, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
                       items: [DropdownMenuItem(value: 'spectrum', child: Text(t('Espectro', 'Spectrum'))), DropdownMenuItem(value: 'wave', child: Text(t('Ondas', 'Waves'))), DropdownMenuItem(value: 'pulse', child: Text(t('Pulso', 'Pulse'))), DropdownMenuItem(value: 'dots', child: Text(t('Partículas', 'Particles')))],
                       onChanged: (v) { if (v != null) { setState(() => _lyraAnimationStyle = v); _updateLyraOptions(); } }),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(onPressed: _pickLyraAnimationPreset, icon: const Icon(Icons.file_upload_outlined), label: Text(t('Importar preset de animación (.json)', 'Import animation preset (.json)'))),
+                    if (_lyraAnimationPresetPath != null) Text(t('Preset personalizado aplicado', 'Custom preset applied'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
                     const SizedBox(height: 12),
                     Text(t('Personalidad', 'Personality'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     DropdownButtonFormField<String>(value: _lyraPersonality, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
