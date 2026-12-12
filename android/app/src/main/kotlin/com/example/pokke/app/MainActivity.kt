@@ -118,6 +118,16 @@ class MainActivity : AudioServiceActivity() {
         lyraChannel?.setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "setCustomLyraAnimation" -> {
+                            val path = call.argument<String>("path").orEmpty()
+                            val preset = runCatching { org.json.JSONObject(java.io.File(path).readText()) }.getOrElse { error("El archivo de animación no es un preset Lyra JSON válido") }
+                            val style = preset.optString("style", "spectrum")
+                            if (style !in setOf("spectrum", "wave", "pulse", "dots")) error("Estilo de animación no compatible")
+                            getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE).edit()
+                                .putString("animation_preset_path", path).putString("animation_style", style).apply()
+                            startService(Intent(this, com.pokke.music.player.LyraDynamicService::class.java).setAction(com.pokke.music.player.LyraDynamicService.ACTION_REFRESH))
+                            result.success(true)
+                        }
                         "setCustomLyraBackground" -> {
                             val path = call.argument<String>("path").orEmpty()
                             getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE).edit()
