@@ -54,6 +54,7 @@ import 'package:nali/screens/notifications_screen.dart';
 import 'package:nali/services/font_manager_service.dart';
 import 'package:nali/services/nali_links.dart';
 import 'package:nali/services/native_player_bridge.dart';
+import 'package:nali/services/lyra_dynamic_service.dart';
 import 'package:nali/screens/playlist_detail_screen.dart';
 
 final GlobalKey<NavigatorState> _naliNavigatorKey = GlobalKey<NavigatorState>();
@@ -177,12 +178,21 @@ class _NaliAppState extends State<NaliApp> {
   @override
   void initState() {
     super.initState();
+    LyraDynamicService.instance.setAssistantRequestHandler(_openLyraAssistant);
     _listenIncomingLinks();
 
     _appBootstrap.then((_) {
       if (mounted) _listenAuthChanges();
     }).catchError((Object error) {
       debugPrint('Nali startup failed before auth listener: $error');
+    });
+  }
+
+  Future<void> _openLyraAssistant() async {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _naliNavigatorKey.currentContext;
+      if (context == null || !context.mounted) return;
+      showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _LyraAssistantDialog());
     });
   }
 
@@ -700,4 +710,54 @@ class _BootGateState extends State<_BootGate> {
       ),
     );
   }
+}
+
+
+class _LyraAssistantDialog extends StatefulWidget {
+  const _LyraAssistantDialog();
+  @override
+  State<_LyraAssistantDialog> createState() => _LyraAssistantDialogState();
+}
+
+class _LyraAssistantDialogState extends State<_LyraAssistantDialog> {
+  bool _working = false;
+  String _status = 'Empieza a cantar';
+  String? _error;
+  Map<String, dynamic>? _match;
+
+  Future<void> _recognize() async {
+    setState(() { _working = true; _error = null; _match = null; _status = 'Escuchando… canta durante 8 segundos'; });
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final result = await LyraDynamicService.instance.recognizeAndPlay(onStatus: (value) { if (mounted) setState(() => _status = value); });
+      if (!mounted) return;
+      setState(() { _match = result; _status = 'Canción reconocida · reproduciendo en BitChord'; });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _error = error.toString().replaceFirst('Bad state: ', ''); _status = 'No se pudo identificar'; });
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: const Color(0xff17171c),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+    title: Row(children: const [Icon(Icons.graphic_eq_rounded, color: Color(0xfffc3c44)), SizedBox(width: 10), Text('Lyra Assistant', style: TextStyle(color: Colors.white))]),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 72, height: 72, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xfffc3c44).withOpacity(.14)), child: Icon(_working ? Icons.multitrack_audio_rounded : Icons.mic_none_rounded, size: 34, color: const Color(0xfffc3c44))),
+      const SizedBox(height: 18),
+      Text(_status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+      if (_working) ...[const SizedBox(height: 16), const LinearProgressIndicator(color: Color(0xfffc3c44), backgroundColor: Colors.white12)],
+      if (_match != null) ...[if ((_match!['cover'] ?? '').toString().startsWith('http')) Padding(padding: const EdgeInsets.only(top: 12), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_match!['cover'].toString(), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))), const SizedBox(height: 12), Text('${_match!['title']}\n${_match!['artist']}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))],
+      if (_error != null) ...[const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))],
+      const SizedBox(height: 8),
+      const Text('El micrófono solo se usa cuando tocas el botón. No hay escucha permanente.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 11)),
+    ]),
+    actions: [
+      TextButton(onPressed: _working ? null : () => Navigator.of(context).pop(), child: const Text('Cerrar')),
+      FilledButton.icon(onPressed: _working ? null : _recognize, icon: Icon(_match == null ? Icons.mic : Icons.refresh), label: Text(_match == null ? 'Empezar' : 'Intentar otra vez'), style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44))),
+    ],
+  );
 }
