@@ -32,8 +32,8 @@
     import android.widget.ProgressBar
     import android.widget.SeekBar
     import android.widget.LinearLayout
-    import android.widget.FrameLayout
     import android.widget.ScrollView
+import android.widget.FrameLayout
     import android.widget.ImageView
     import coil.load
     import androidx.palette.graphics.Palette
@@ -132,6 +132,7 @@
         private var lastRenderedExpanded = false
         private var downX = 0f
         private var downY = 0f
+        private var downAt = 0L
         private var lastTap = 0L
     
         override fun onCreate() {
@@ -206,27 +207,14 @@
                 cornerRadius = cornerRadiusFor(cornerStyle)
                 setStroke(dp(1), Color.argb(if (glassEnabled) 110 else 55, 255, 255, 255))
             }
-            val cyanEdge = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = cornerRadiusFor(cornerStyle)
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1), Color.argb(150, 75, 220, 255))
-            }
-            val redEdge = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = cornerRadiusFor(cornerStyle)
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(1), Color.argb(130, 255, 95, 145))
-            }
-            val layered = LayerDrawable(arrayOf(bg, redEdge, cyanEdge)).apply {
-                setLayerInset(1, dp(1), 0, 0, 0)
-                setLayerInset(2, 0, 0, dp(1), 0)
-            }
-            chromaticBackground = layered
+            // Chromatic dispersion belongs INSIDE the glass, never as an RGB outline.
+            // Keep a single dark translucent surface; artwork-derived color is washed into
+            // the interior gradient by render() below.
+            chromaticBackground = LayerDrawable(arrayOf(bg))
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = if (chromaticEnabled) layered else bg
+                background = bg
                 minimumHeight = dp(overlayHeightDp)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 elevation = dp(12).toFloat()
@@ -301,7 +289,6 @@
             container.addView(queuePreview)
             container.setOnTouchListener { _, event -> handleTouch(event) }
             root = container
-            val safeTop = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
             val width = getSharedPreferences(PREFS, 0).getInt("width_dp", 260).coerceIn(190, 340)
             val lp = WindowManager.LayoutParams(
                 dp(width), WindowManager.LayoutParams.WRAP_CONTENT,
@@ -315,7 +302,9 @@
                     blurBehindRadius = dp(28)
                 }
                 x = dp(getSharedPreferences(PREFS, 0).getInt("offset_x_dp", 0).coerceIn(-120, 120))
-                y = maxOf(safeTop, dp(8)) + dp(getSharedPreferences(PREFS, 0).getInt("offset_y_dp", 0).coerceIn(0, 180))
+                // Overlay is intentionally anchored to the physical top edge so it can
+                // align around punch-hole cameras (e.g. Galaxy A71) rather than below them.
+                y = dp(getSharedPreferences(PREFS, 0).getInt("offset_y_dp", 0).coerceIn(0, 96))
             }
             params = lp
             runCatching { wm.addView(container, lp) }.onFailure { root = null; params = null; stopSelf() }
@@ -323,11 +312,18 @@
     
         private fun handleTouch(event: MotionEvent): Boolean {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; return true }
+                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; downAt = System.currentTimeMillis(); return true }
                 MotionEvent.ACTION_UP -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
+                    val heldFor = System.currentTimeMillis() - downAt
+                    if (abs(dx) < dp(12) && abs(dy) < dp(12) && heldFor >= 550L) {
+                        // Long press is always a reliable close/collapse gesture.
+                        if (queueVisible) queueVisible = false
+                        expanded = false
+                        performHaptic()
+                        render()
+                    } else if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
                         val now = System.currentTimeMillis()
                         if (now - lastTap < 330L) openAssistant()
                         else if (!expanded) { expanded = true; performHaptic(); render() }
@@ -377,9 +373,13 @@
                             if (swatch != null) {
                                 val color = swatch.rgb
                                 val alpha = if (glassEnabled) 198 else 244
+                                val wash = if (chromaticEnabled) 0.22f else 0.10f
+                                val r = (Color.red(color) * wash + 8).toInt().coerceIn(0, 255)
+                                val g = (Color.green(color) * wash + 8).toInt().coerceIn(0, 255)
+                                val b = (Color.blue(color) * wash + 12).toInt().coerceIn(0, 255)
                                 backgroundShape?.setColors(intArrayOf(
-                                    Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)),
-                                    Color.argb(235, 12, 12, 18)
+                                    Color.argb(alpha, r, g, b),
+                                    Color.argb(246, 7, 7, 11)
                                 ))
                             }
                         }
@@ -401,11 +401,9 @@
             }
             updateLyricsPanel(song)
             view.minimumHeight = dp(overlayHeightDp)
-            view.background = if (chromaticEnabled) chromaticBackground else backgroundShape
+            view.background = backgroundShape
             backgroundShape?.cornerRadius = cornerRadiusFor(cornerStyle)
-            (chromaticBackground?.getDrawable(1) as? GradientDrawable)?.cornerRadius = cornerRadiusFor(cornerStyle)
-            (chromaticBackground?.getDrawable(2) as? GradientDrawable)?.cornerRadius = cornerRadiusFor(cornerStyle)
-            backgroundShape?.setStroke(dp(1), Color.argb(if (glassEnabled) 110 else 55, 255, 255, 255))
+            backgroundShape?.setStroke(dp(1), Color.argb(if (glassEnabled) 42 else 24, 255, 255, 255))
             progress?.apply {
                 visibility = if (expanded && durationMs > 0) View.VISIBLE else View.GONE
                 if (durationMs > 0 && !isPressed) this.progress = ((positionMs.toDouble() / durationMs) * 1000).toInt().coerceIn(0, 1000)
@@ -417,7 +415,6 @@
             }
             val lp = params ?: return
             val prefs = getSharedPreferences(PREFS, 0)
-            val safeTop = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
             val desiredWidth = if (expanded || headsetConnected) maxOf(320, prefs.getInt("width_dp", 260)) else prefs.getInt("width_dp", 260).coerceIn(190, 340)
             val screenMaxWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(190))
             lp.width = dp(desiredWidth).coerceAtMost(screenMaxWidth)
@@ -427,7 +424,7 @@
                 lp.blurBehindRadius = if (glassEnabled) dp(28) else 0
             }
             lp.x = dp(prefs.getInt("offset_x_dp", 0).coerceIn(-120, 120))
-            lp.y = maxOf(safeTop, dp(8)) + dp(prefs.getInt("offset_y_dp", 0).coerceIn(0, 180))
+            lp.y = dp(prefs.getInt("offset_y_dp", 0).coerceIn(0, 96))
             runCatching { wm.updateViewLayout(view, lp) }
             if (lastRenderedExpanded != expanded) {
                 lastRenderedExpanded = expanded
