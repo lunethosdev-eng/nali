@@ -173,6 +173,7 @@ object PlayerController {
             putInt("pokke.song.duration", song.durationSeconds)
             putString("pokke.song.lyrics_text", song.lyricsText)
             putString("pokke.song.lyrics_url", song.lyricsUrl)
+            putStringArrayList("pokke.song.lyrics_lines", ArrayList(song.lyrics.map { "${it.timeMs}\t${it.text}" }))
             putString("pokke.song.genre", song.genre)
             putString("pokke.song.youtube_id", song.youtubeId)
         }
@@ -207,7 +208,13 @@ object PlayerController {
             lyricsText = extras?.getString("pokke.song.lyrics_text"),
             lyricsUrl = extras?.getString("pokke.song.lyrics_url"),
             genre = extras?.getString("pokke.song.genre"),
-            youtubeId = extras?.getString("pokke.song.youtube_id")
+            youtubeId = extras?.getString("pokke.song.youtube_id"),
+            lyrics = extras?.getStringArrayList("pokke.song.lyrics_lines")?.mapNotNull { raw ->
+                val parts = raw.split('\t', limit = 2)
+                val time = parts.firstOrNull()?.toLongOrNull()
+                val text = parts.getOrNull(1)
+                if (time == null || text.isNullOrBlank()) null else com.pokke.music.data.model.LyricLine(time, text)
+            } ?: emptyList()
         )
     }
 
