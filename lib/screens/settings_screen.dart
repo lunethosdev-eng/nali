@@ -1248,7 +1248,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Text(t('Posición horizontal · ${_lyraOffsetXDp.round()} dp', 'Horizontal position · ${_lyraOffsetXDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     Slider(value: _lyraOffsetXDp, min: -120, max: 120, divisions: 24, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetXDp = v), onChangeEnd: (_) => _updateLyraOptions()),
                     Text(t('Desplazamiento vertical · ${_lyraOffsetYDp.round()} dp', 'Vertical offset · ${_lyraOffsetYDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                    Slider(value: _lyraOffsetYDp, min: 0, max: 180, divisions: 18, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetYDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                    Slider(value: _lyraOffsetYDp.clamp(0, 96), min: 0, max: 96, divisions: 24, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetYDp = v), onChangeEnd: (_) => _updateLyraOptions()),
                   ]),
                 )),
                 const SizedBox(height: 12),
