@@ -30,3 +30,6 @@ verify_jwt = true
 
 [functions.nali-developer-review]
 verify_jwt = true
+
+[functions.fish-audio-tts]
+verify_jwt = true
