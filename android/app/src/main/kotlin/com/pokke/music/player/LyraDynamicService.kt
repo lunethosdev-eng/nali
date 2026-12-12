@@ -35,6 +35,9 @@ import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
+import android.media.MediaPlayer
+import android.media.AudioAttributes
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.widget.EditText
@@ -151,9 +154,10 @@ import android.widget.FrameLayout
     }
     private var timerEndAt = 0L
     private var hasNotification = false
-    private val timerHandler = Handler(mainLooper)
+    private val timerHandler = Handler(Looper.getMainLooper())
     private val timerTick = object : Runnable { override fun run() { updateTimerDisplay() } }
     private val assistantHttp = OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS).build()
+        private var lyraVoicePlayer: MediaPlayer? = null
         private var backgroundShape: GradientDrawable? = null
         private var chromaticBackground: LayerDrawable? = null
         private var title: TextView? = null
@@ -677,10 +681,78 @@ import android.widget.FrameLayout
                         assistantHistory.put(JSONObject().put("role", "user").put("content", utterance))
                         assistantHistory.put(JSONObject().put("role", "assistant").put("content", content))
                         while (assistantHistory.length() > 12) assistantHistory.remove(0)
-                        Handler(mainLooper).post { assistantStatus?.text = "Lyra"; assistantResponse?.text = content; assistantBusy = false }
+                        Handler(Looper.getMainLooper()).post { assistantStatus?.text = "Lyra"; assistantResponse?.text = content; assistantBusy = false }
+                        speakWithFishAudio(content)
                     }
                 } catch (error: Throwable) {
-                    Handler(mainLooper).post { assistantStatus?.text = "No pude completar la solicitud"; assistantResponse?.text = error.localizedMessage ?: "Inténtalo de nuevo."; assistantBusy = false }
+                    Handler(Looper.getMainLooper()).post { assistantStatus?.text = "No pude completar la solicitud"; assistantResponse?.text = error.localizedMessage ?: "Inténtalo de nuevo."; assistantBusy = false }
+                }
+            }.start()
+        }
+
+        /**
+         * Optional spoken reply. Fish Audio credentials stay inside the Supabase Edge Function.
+         * This is assistant speech only; BitChord remains the sole music player.
+         */
+        private fun speakWithFishAudio(text: String) {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            if (!prefs.getBoolean("voice_output_enabled", true)) return
+            val voiceId = prefs.getString("voice_id", VOICE_SIRI) ?: VOICE_SIRI
+            Thread {
+                var audioFile: java.io.File? = null
+                try {
+                    val token = prefs.getString("assistant_access_token", null) ?: return@Thread
+                    val payload = JSONObject()
+                        .put("text", text.take(1400))
+                        .put("voice_id", voiceId)
+                        .toString()
+                    val request = Request.Builder()
+                        .url("${com.pokke.music.data.remote.KokoroConfig.SUPABASE_URL}/functions/v1/fish-audio-tts")
+                        .addHeader("apikey", com.pokke.music.data.remote.KokoroConfig.SUPABASE_PUBLISHABLE_KEY)
+                        .addHeader("Authorization", "Bearer $token")
+                        .post(payload.toRequestBody("application/json".toMediaType()))
+                        .build()
+                    assistantHttp.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            val message = response.body?.string().orEmpty().take(240)
+                            throw IllegalStateException("Fish Audio: ${response.code} $message")
+                        }
+                        val bytes = response.body?.bytes() ?: throw IllegalStateException("Audio vacío")
+                        if (bytes.isEmpty() || bytes.size > 12_000_000) throw IllegalStateException("Audio no válido")
+                        audioFile = java.io.File(cacheDir, "lyra-reply-${System.currentTimeMillis()}.mp3")
+                        audioFile!!.writeBytes(bytes)
+                    }
+                    val file = audioFile ?: return@Thread
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching {
+                            lyraVoicePlayer?.release()
+                            val player = MediaPlayer()
+                            lyraVoicePlayer = player
+                            player.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            player.setDataSource(file.absolutePath)
+                            player.setOnCompletionListener {
+                                runCatching { it.release() }
+                                if (lyraVoicePlayer === it) lyraVoicePlayer = null
+                                file.delete()
+                            }
+                            player.setOnErrorListener { mp, _, _ ->
+                                runCatching { mp.release() }
+                                if (lyraVoicePlayer === mp) lyraVoicePlayer = null
+                                file.delete()
+                                true
+                            }
+                            player.setOnPreparedListener { it.start() }
+                            player.prepareAsync()
+                        }.onFailure { file.delete() }
+                    }
+                } catch (_: Throwable) {
+                    audioFile?.delete()
+                    // Keep the written response usable even if Fish Audio is unavailable.
                 }
             }.start()
         }
@@ -899,6 +971,8 @@ import android.widget.FrameLayout
             runCatching { unregisterReceiver(notificationReceiver) }
             timerHandler.removeCallbacksAndMessages(null)
             releaseVisualizer()
+            runCatching { lyraVoicePlayer?.release() }
+            lyraVoicePlayer = null
             removeAssistantWindow()
             removeOverlay()
             scope.cancel()
@@ -911,6 +985,12 @@ import android.widget.FrameLayout
             const val ACTION_REFRESH = "com.pokke.music.lyra.REFRESH"
             const val ACTION_OPEN_ASSISTANT = "com.pokke.music.lyra.OPEN_ASSISTANT"
             const val ACTION_CLOSE_ASSISTANT = "com.pokke.music.lyra.CLOSE_ASSISTANT"
+            const val VOICE_MIKU = "0941b46c8e654b4e8f2d67e2cad9e17b"
+            const val VOICE_TETO = "0118a35dcb604837abe7961a43e13ba8"
+            const val VOICE_IRUMA = "7a99b10146774a3093447380613ac87f"
+            const val VOICE_RAPHTALIA = "d140545476384b3e9385f700bc797ce5"
+            const val VOICE_HOSHINO = "9cc3fd9eaf7b4523a46183e2a165aaf4"
+            const val VOICE_SIRI = "d4efcc49bf3b4e4da060b23f6d9e5a83"
             const val PREFS = "nali_lyra_dynamic"
             private const val CHANNEL_ID = "lyra_dynamic"
             private const val NOTIFICATION_ID = 7214
