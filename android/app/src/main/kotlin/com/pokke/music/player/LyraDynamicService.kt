@@ -48,6 +48,7 @@ import com.pokke.music.data.lyrics.PokkeLyricsRepository
 import com.pokke.music.data.model.LyricLine
 import com.pokke.music.data.model.Song
 import com.pokke.music.player.lyra.LyraAssistantInfo
+import com.pokke.music.player.lyra.LyraAssistantPhase
 import com.pokke.music.player.lyra.LyraFrame
 import com.pokke.music.player.lyra.LyraGeometry
 import com.pokke.music.player.lyra.LyraGeometryConfig
@@ -165,6 +166,13 @@ class LyraDynamicService : Service(), LyraIslandListener {
     private var overlayHeightDp = 64
     private var idleStyle = "camera"
 
+    /** Extra appearance settings that used to be persisted but never applied. */
+    private var reduceMotionPref = false
+    private var glassIntensity = 1f
+    private var animationStyle = "spectrum"
+    private var backgroundPreset = "midnight"
+    private var accentOverride = 0
+
     // ------------------------------------------------------- notifications
 
     private var replyPendingIntent: PendingIntent? = null
@@ -194,13 +202,14 @@ class LyraDynamicService : Service(), LyraIslandListener {
 
     // ------------------------------------------------------------ assistant
 
-    private var assistantRoot: LinearLayout? = null
-    private var assistantStatus: TextView? = null
-    private var assistantResponse: TextView? = null
+    /**
+     * The assistant is no longer a separate overlay window: it lives inside the
+     * island, so all we track is whether it is on screen plus its current phase.
+     */
+    private var assistantVisible = false
     private var assistantRecognizer: SpeechRecognizer? = null
     private var assistantHistory = JSONArray()
     private var assistantBusy = false
-    private var assistantWindowParams: WindowManager.LayoutParams? = null
     private val assistantHttp = OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS).build()
     private var lyraVoicePlayer: MediaPlayer? = null
 
@@ -252,8 +261,8 @@ class LyraDynamicService : Service(), LyraIslandListener {
                 return START_NOT_STICKY
             }
             ACTION_REFRESH -> { readOptions(); rebuildGeometry(); render() }
-            ACTION_OPEN_ASSISTANT -> showAssistantWindow()
-            ACTION_CLOSE_ASSISTANT -> removeAssistantWindow()
+            ACTION_OPEN_ASSISTANT -> showAssistant()
+            ACTION_CLOSE_ASSISTANT -> dismissAssistant()
         }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         readOptions()
@@ -273,7 +282,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
         releaseVisualizer()
         runCatching { lyraVoicePlayer?.release() }
         lyraVoicePlayer = null
-        removeAssistantWindow()
+        dismissAssistant()
         removeOverlay()
         scope.cancel()
         super.onDestroy()
@@ -295,12 +304,54 @@ class LyraDynamicService : Service(), LyraIslandListener {
         overlayHeightDp = p.getInt("height_dp", 64).coerceIn(48, 104)
         idleStyle = p.getString("idle_style", "camera") ?: "camera"
 
+        // Appearance settings that the Flutter panel has always written but the overlay
+        // previously ignored. Wiring them here is what makes the Lyra Dynamic category real.
+        reduceMotionPref = p.getBoolean("reduce_motion", false)
+        glassIntensity = p.getFloat("glass_intensity", 1f).coerceIn(0.15f, 1f)
+        animationStyle = p.getString("animation_style", "spectrum") ?: "spectrum"
+        backgroundPreset = p.getString("background_preset", "midnight") ?: "midnight"
+        accentOverride = parseColor(p.getString("accent_color", "").orEmpty())
+
+        applyAppearance()
+        configureVisualizer()
+    }
+
+    /** Pushes every appearance preference into the view and the painter singleton. */
+    private fun applyAppearance() {
+        LyraPainters.glassIntensity = glassIntensity
+        LyraPainters.backgroundPreset = backgroundPreset
+        LyraPainters.visualizerStyle = animationStyle
+
         islandView?.apply {
             this.glassEnabled = this@LyraDynamicService.glassEnabled
             this.hapticsEnabled = this@LyraDynamicService.hapticsEnabled
-            this.reduceMotion = reduceMotionEnabled()
+            this.glassIntensity = this@LyraDynamicService.glassIntensity
+            this.backgroundPreset = this@LyraDynamicService.backgroundPreset
+            this.springProfile = this@LyraDynamicService.springProfile
+            this.reduceMotion = reduceMotionEnabled() || this@LyraDynamicService.reduceMotionPref
         }
-        configureVisualizer()
+    }
+
+    /** Parses `#RRGGBB` / `#AARRGGBB`; returns 0 when the user has not picked a colour. */
+    private fun parseColor(raw: String): Int {
+        val hex = raw.trim().removePrefix("#")
+        if (hex.isEmpty()) return 0
+        return runCatching {
+            val value = hex.toLong(16)
+            when (hex.length) {
+                6 -> (0xFF000000L or value).toInt()
+                8 -> value.toInt()
+                else -> 0
+            }
+        }.getOrDefault(0)
+    }
+
+    /** Blends [color] towards white by [amount], used to derive the secondary accent. */
+    private fun lighten(color: Int, amount: Float): Int {
+        val r = (Color.red(color) + (255 - Color.red(color)) * amount).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) + (255 - Color.green(color)) * amount).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) + (255 - Color.blue(color)) * amount).toInt().coerceIn(0, 255)
+        return Color.argb(255, r, g, b)
     }
 
     private fun reduceMotionEnabled(): Boolean = runCatching {
@@ -351,11 +402,9 @@ class LyraDynamicService : Service(), LyraIslandListener {
 
         val view = LyraIslandView(this, geo, controller).apply {
             listener = this@LyraDynamicService
-            glassEnabled = this@LyraDynamicService.glassEnabled
-            hapticsEnabled = this@LyraDynamicService.hapticsEnabled
-            reduceMotion = reduceMotionEnabled()
         }
         islandView = view
+        applyAppearance()
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -517,8 +566,8 @@ class LyraDynamicService : Service(), LyraIslandListener {
             isPlaying = isPlaying,
             positionMs = positionMs,
             durationMs = durationMs,
-            accent = accentColor,
-            accentSecondary = accentSecondary
+            accent = if (accentOverride != 0) accentOverride else accentColor,
+            accentSecondary = if (accentOverride != 0) lighten(accentOverride, 0.45f) else accentSecondary
         )
         view.media = media
         view.timer = timerInfo
@@ -537,7 +586,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
             timerActive = timerEndAt > now,
             timerRemainingMs = (timerEndAt - now).coerceAtLeast(0L),
             notificationVisible = now < notificationVisibleUntil || hasNotification,
-            assistantVisible = false,
+            assistantVisible = assistantVisible,
             queueVisible = queueVisible,
             toastVisible = now < toastVisibleUntil,
             lyricsVisible = lyricsVisible,
@@ -620,7 +669,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
         noteInteraction()
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         when (p.getString("gesture_hold", "collapse")) {
-            "assistant" -> showAssistantWindow()
+            "assistant" -> showAssistant()
             "play_pause" -> PlayerController.togglePlayPause()
             else -> { controller.requestCollapse(); render() }
         }
@@ -632,7 +681,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
         when (p.getString("gesture_double", "assistant")) {
             "play_pause" -> PlayerController.togglePlayPause()
             "expand" -> { controller.requestExpand(); render() }
-            else -> showAssistantWindow()
+            else -> showAssistant()
         }
     }
 
@@ -749,122 +798,164 @@ class LyraDynamicService : Service(), LyraIslandListener {
 
     // ------------------------------------------------------------ assistant
 
-    private fun showAssistantWindow() {
-        if (assistantRoot != null) { assistantRoot?.visibility = View.VISIBLE; return }
-        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(20), dp(22), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(27, 26, 32), Color.rgb(7, 7, 11))
-            ).apply {
-                cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), Color.argb(55, 255, 255, 255))
-            }
-            elevation = dp(18).toFloat()
+    /**
+     * Brings the in-island assistant on screen.
+     *
+     * There is deliberately **no second window** here. Setting [assistantVisible]
+     * makes the controller promote the island to EXPANDED with ASSISTANT content,
+     * so the orb grows out of the same surface that shows the music — exactly how
+     * Siri behaves inside the Dynamic Island. The whole thing is one continuous
+     * morph instead of a dialog appearing on top of the screen.
+     */
+    private fun showAssistant() {
+        if (assistantVisible) {
+            // Already on screen: a second trigger simply re-opens the microphone.
+            startAssistantListening()
+            return
         }
-        panel.addView(TextView(this).apply {
-            text = "Lyra"; textSize = 23f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-        })
-        assistantStatus = TextView(this).apply {
-            text = "Toca el micrófono y habla conmigo"
-            textSize = 13f; setTextColor(Color.LTGRAY); setPadding(0, dp(12), 0, dp(8))
-        }
-        panel.addView(assistantStatus)
-        assistantResponse = TextView(this).apply {
-            text = "Estoy aquí. ¿Qué hacemos?"
-            textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(18)); maxLines = 7
-        }
-        panel.addView(assistantResponse)
-
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        }
-        val close = TextView(this).apply {
-            text = "Cerrar"; textSize = 14f; setTextColor(Color.LTGRAY)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setOnClickListener { removeAssistantWindow() }
-        }
-        val mic = TextView(this).apply {
-            text = "  ●  Hablar  "; textSize = 15f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); setPadding(dp(18), dp(13), dp(18), dp(13))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(245, 55, 69)); cornerRadius = dp(28).toFloat()
-            }
-            setOnClickListener { startAssistantListening() }
-        }
-        buttons.addView(close); buttons.addView(mic); panel.addView(buttons)
-        assistantRoot = panel
-
-        val lp = WindowManager.LayoutParams(
-            dp(340).coerceAtMost(resources.displayMetrics.widthPixels - dp(24)),
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_DIM_BEHIND,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-            dimAmount = 0.34f
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        }
-        assistantWindowParams = lp
-        runCatching { wm.addView(panel, lp) }.onFailure {
-            assistantRoot = null; assistantWindowParams = null
-        }
+        assistantVisible = true
+        assistantInfo = LyraAssistantInfo(phase = LyraAssistantPhase.IDLE)
+        noteInteraction()
+        render()
         performHaptic()
+        startAssistantListening()
     }
 
-    private fun removeAssistantWindow() {
-        assistantRecognizer?.cancel(); assistantRecognizer?.destroy(); assistantRecognizer = null
-        assistantRoot?.let { runCatching { wm.removeView(it) } }
-        assistantRoot = null; assistantWindowParams = null
+    /** Collapses the assistant back into the island without leaving a window behind. */
+    private fun dismissAssistant() {
+        assistantRecognizer?.cancel()
+        assistantRecognizer?.destroy()
+        assistantRecognizer = null
+        assistantVisible = false
+        assistantBusy = false
+        assistantInfo = LyraAssistantInfo(phase = LyraAssistantPhase.IDLE)
+        noteInteraction()
+        render()
     }
 
+    /**
+     * Opens the microphone and streams the recognition state straight into the
+     * island's particle orb. Every callback maps to a [LyraAssistantPhase], so the
+     * orb's arrangement always tells the user what is happening.
+     */
     private fun startAssistantListening() {
         if (assistantBusy) return
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            assistantStatus?.text = "Concede el permiso del micrófono desde Nali y vuelve a intentarlo."; return
+            assistantInfo = LyraAssistantInfo(
+                phase = LyraAssistantPhase.ANSWER,
+                statusLabel = "Sin micrófono",
+                reply = "Concede el permiso del micrófono desde Nali."
+            )
+            render()
+            return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            assistantStatus?.text = "El reconocimiento de voz no está disponible."; return
+            assistantInfo = LyraAssistantInfo(
+                phase = LyraAssistantPhase.ANSWER,
+                statusLabel = "Sin voz",
+                reply = "El reconocimiento de voz no está disponible."
+            )
+            render()
+            return
         }
         runCatching {
-            assistantStatus?.text = "Escuchando…"
+            assistantInfo = LyraAssistantInfo(phase = LyraAssistantPhase.LISTENING, level = 0f)
+            render()
             assistantRecognizer?.destroy()
             assistantRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).also { recognizer ->
                 recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { assistantStatus?.text = "Te escucho…" }
-                    override fun onBeginningOfSpeech() { assistantStatus?.text = "Escuchando" }
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { assistantStatus?.text = "Procesando…" }
-                    override fun onError(error: Int) {
-                        assistantStatus?.text = "No te escuché bien. Inténtalo otra vez."
-                        assistantRecognizer?.destroy(); assistantRecognizer = null
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        assistantInfo = assistantInfo.copy(
+                            phase = LyraAssistantPhase.LISTENING,
+                            statusLabel = "Te escucho…"
+                        )
+                        render()
                     }
+
+                    override fun onBeginningOfSpeech() {
+                        assistantInfo = assistantInfo.copy(statusLabel = "Escuchando…")
+                        render()
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        // rmsdB is roughly -2..10; normalise into 0..1 for the orb.
+                        val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                        assistantInfo = assistantInfo.copy(level = level)
+                        // Push straight to the view: re-resolving the whole state on every
+                        // audio frame would be wasteful, the orb only needs the level.
+                        islandView?.assistant = assistantInfo
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        assistantInfo = assistantInfo.copy(
+                            phase = LyraAssistantPhase.THINKING,
+                            statusLabel = "Pensando…",
+                            level = 0f
+                        )
+                        render()
+                    }
+
+                    override fun onError(error: Int) {
+                        assistantRecognizer?.destroy()
+                        assistantRecognizer = null
+                        assistantInfo = LyraAssistantInfo(
+                            phase = LyraAssistantPhase.ANSWER,
+                            statusLabel = "No te escuché",
+                            reply = "Toca el orbe para intentarlo otra vez."
+                        )
+                        render()
+                    }
+
                     override fun onResults(results: Bundle?) {
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty().trim()
-                        assistantRecognizer?.destroy(); assistantRecognizer = null
-                        if (text.isBlank()) { assistantStatus?.text = "No alcancé a entenderte."; return }
-                        assistantResponse?.text = "“$text”"
+                        assistantRecognizer?.destroy()
+                        assistantRecognizer = null
+                        if (text.isBlank()) {
+                            assistantInfo = LyraAssistantInfo(
+                                phase = LyraAssistantPhase.ANSWER,
+                                statusLabel = "No entendí",
+                                reply = "Toca el orbe para intentarlo otra vez."
+                            )
+                            render()
+                            return
+                        }
+                        assistantInfo = assistantInfo.copy(
+                            transcript = text,
+                            phase = LyraAssistantPhase.THINKING,
+                            statusLabel = "Pensando…"
+                        )
+                        render()
                         handleAssistantUtterance(text)
                     }
-                    override fun onPartialResults(partialResults: Bundle?) {}
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty()
+                        if (text.isNotBlank()) {
+                            assistantInfo = assistantInfo.copy(transcript = text)
+                            render()
+                        }
+                    }
+
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 })
             }
         }.onFailure {
-            assistantStatus?.text = it.localizedMessage ?: "No se pudo iniciar el micrófono."
+            assistantInfo = LyraAssistantInfo(
+                phase = LyraAssistantPhase.ANSWER,
+                statusLabel = "Error de micrófono",
+                reply = it.localizedMessage ?: "No se pudo iniciar el micrófono."
+            )
+            render()
         }
     }
 
@@ -884,8 +975,12 @@ class LyraDynamicService : Service(), LyraIslandListener {
             LyraTimerScheduler.schedule(this, timerEndAt)
             timerHandler.removeCallbacks(timerTick)
             updateTimerDisplay()
-            assistantStatus?.text = "Temporizador activo"
-            assistantResponse?.text = "Listo. Te aviso cuando termine. Puedes seguir usando tu teléfono."
+            assistantInfo = LyraAssistantInfo(
+                phase = LyraAssistantPhase.ANSWER,
+                statusLabel = "Temporizador activo",
+                reply = "Listo. Te aviso cuando termine. Puedes seguir usando tu teléfono."
+            )
+            render()
             return
         }
 
@@ -917,11 +1012,19 @@ class LyraDynamicService : Service(), LyraIslandListener {
             }
             runCatching {
                 startActivity(intent)
-                assistantStatus?.text = "Abriendo calendario"
-                assistantResponse?.text = "Te preparé el evento. Revisa la fecha y guárdalo en tu calendario."
+                assistantInfo = LyraAssistantInfo(
+                    phase = LyraAssistantPhase.ANSWER,
+                    statusLabel = "Abriendo calendario",
+                    reply = "Te preparé el evento. Revisa la fecha y guárdalo en tu calendario."
+                )
             }.onFailure {
-                assistantResponse?.text = "No encontré una aplicación de calendario."
+                assistantInfo = LyraAssistantInfo(
+                    phase = LyraAssistantPhase.ANSWER,
+                    statusLabel = "Sin calendario",
+                    reply = "No encontré una aplicación de calendario."
+                )
             }
+            render()
             return
         }
 
@@ -931,13 +1034,20 @@ class LyraDynamicService : Service(), LyraIslandListener {
     private fun askNativeAi(utterance: String) {
         val token = getSharedPreferences(PREFS, MODE_PRIVATE).getString("assistant_access_token", null)
         if (token.isNullOrBlank()) {
-            assistantStatus?.text = "Abre Nali una vez para sincronizar tu sesión segura."
-            assistantResponse?.text = "Necesito que inicies sesión en Nali para conectar con la IA."
+            assistantInfo = LyraAssistantInfo(
+                phase = LyraAssistantPhase.ANSWER,
+                statusLabel = "Sin sesión",
+                reply = "Necesito que inicies sesión en Nali para conectar con la IA."
+            )
+            render()
             return
         }
         assistantBusy = true
-        assistantStatus?.text = "Lyra está pensando…"
-        assistantInfo = LyraAssistantInfo(listening = false, transcript = utterance, reply = "")
+        assistantInfo = LyraAssistantInfo(
+            phase = LyraAssistantPhase.THINKING,
+            transcript = utterance,
+            statusLabel = "Buscando…"
+        )
         render()
 
         Thread {
@@ -986,19 +1096,25 @@ class LyraDynamicService : Service(), LyraIslandListener {
                     assistantHistory.put(JSONObject().put("role", "assistant").put("content", content))
                     while (assistantHistory.length() > 12) assistantHistory.remove(0)
                     Handler(Looper.getMainLooper()).post {
-                        assistantStatus?.text = "Lyra"
-                        assistantResponse?.text = content
                         assistantBusy = false
-                        assistantInfo = LyraAssistantInfo(listening = false, transcript = utterance, reply = content)
+                        assistantInfo = LyraAssistantInfo(
+                            phase = LyraAssistantPhase.SPEAKING,
+                            transcript = utterance,
+                            reply = content
+                        )
                         render()
                     }
                     speakWithFishAudio(content)
                 }
             } catch (error: Throwable) {
                 Handler(Looper.getMainLooper()).post {
-                    assistantStatus?.text = "No pude completar la solicitud"
-                    assistantResponse?.text = error.localizedMessage ?: "Inténtalo de nuevo."
+                    assistantInfo = LyraAssistantInfo(
+                        phase = LyraAssistantPhase.ANSWER,
+                        statusLabel = "No pude completarlo",
+                        reply = error.localizedMessage ?: "Inténtalo de nuevo."
+                    )
                     assistantBusy = false
+                    render()
                 }
             }
         }.start()
@@ -1053,6 +1169,12 @@ class LyraDynamicService : Service(), LyraIslandListener {
                             runCatching { it.release() }
                             if (lyraVoicePlayer === it) lyraVoicePlayer = null
                             file.delete()
+                            // Speech finished: settle the orb into the ANSWER arrangement.
+                            assistantInfo = assistantInfo.copy(
+                                phase = LyraAssistantPhase.ANSWER,
+                                statusLabel = "Lyra"
+                            )
+                            render()
                         }
                         player.setOnErrorListener { mp, _, _ ->
                             runCatching { mp.release() }
