@@ -73,6 +73,87 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('stopOverlay');
   }
 
+  /// Starts one explicit speech-to-text turn. No background listening is performed.
+  Future<String> listenForSpeech({String locale = 'auto'}) async {
+    if (!supported) throw UnsupportedError('El asistente por voz requiere Android.');
+    final permission = await Permission.microphone.request();
+    if (!permission.isGranted) {
+      throw StateError('Necesitas permitir el micrófono para hablar con Lyra.');
+    }
+    final transcript = await _channel.invokeMethod<String>(
+      'recognizeSpeech',
+      {'locale': locale == 'auto' ? '' : locale},
+    ).timeout(const Duration(seconds: 35));
+    final value = (transcript ?? '').trim();
+    if (value.isEmpty) throw StateError('No alcancé a escuchar lo que dijiste.');
+    return value;
+  }
+
+  /// Voice-only conversational assistant. Provider keys stay server-side.
+  Future<String> askAssistant(
+    String recognizedSpeech, {
+    List<Map<String, String>> history = const [],
+    String personality = 'default',
+  }) async {
+    if (!SupabaseService.isLoggedIn ||
+        SupabaseService.kokoro.auth.currentSession == null) {
+      throw StateError('Inicia sesión en Nali para hablar con Lyra.');
+    }
+    final language = _languageName();
+    final systemPrompt = '''
+Eres Lyra, la asistente de Nali. Responde en el mismo idioma que use la persona.
+Tu personalidad predeterminada es una chica ficticia de estilo juvenil: divertida,
+ingeniosa, sarcástica con cariño, bromista, expresiva, honesta y empática.
+Puedes tener pequeños rasgos tsundere/dandere sin ser hostil ni humillar.
+No afirmes tener 16 años reales ni ser humana. No inventes resultados ni acciones.
+Por ahora responde SOLO con texto breve y natural; no generes instrucciones de voz.
+Idioma preferido detectado del dispositivo: $language.
+Personalidad seleccionada: $personality.
+Si te piden acciones del dispositivo que todavía no están conectadas, dilo claramente
+y no finjas haberlas ejecutado.
+''';
+    final messages = <Map<String, String>>[
+      {'role': 'system', 'content': systemPrompt},
+      ...history.take(12),
+      {'role': 'user', 'content': recognizedSpeech},
+    ];
+    final response = await SupabaseService.kokoro.functions.invoke(
+      'nali-ai-router',
+      body: {
+        'messages': messages,
+        'profile': 'balanced',
+        'operation': 'lyra_voice_chat',
+        'temperature': 0.75,
+        'max_tokens': 700,
+      },
+    ).timeout(const Duration(seconds: 45));
+    if (response.data is! Map) {
+      throw StateError('Lyra recibió una respuesta no válida del servidor.');
+    }
+    final payload = Map<String, dynamic>.from(response.data as Map);
+    final choices = payload['choices'];
+    if (choices is! List || choices.isEmpty) {
+      throw StateError((payload['error'] ?? 'No hay respuesta disponible de la IA.').toString());
+    }
+    final first = choices.first;
+    final message = first is Map ? first['message'] : null;
+    final content = message is Map ? message['content']?.toString().trim() : null;
+    if (content == null || content.isEmpty) {
+      throw StateError('Lyra no pudo generar una respuesta.');
+    }
+    return content;
+  }
+
+  String _languageName() {
+    final code = Platform.localeName.split(RegExp(r'[_-]')).first.toLowerCase();
+    const names = {
+      'es': 'español', 'en': 'inglés', 'pt': 'portugués', 'fr': 'francés',
+      'de': 'alemán', 'it': 'italiano', 'ja': 'japonés', 'ko': 'coreano',
+      'zh': 'chino', 'ru': 'ruso', 'ar': 'árabe',
+    };
+    return names[code] ?? code;
+  }
+
   Future<Map<String, dynamic>> recognizeAndPlay({ValueChanged<String>? onStatus}) async {
     if (!supported) throw UnsupportedError('Lyra Assistant está disponible en Android.');
     final permission = await Permission.microphone.request();
