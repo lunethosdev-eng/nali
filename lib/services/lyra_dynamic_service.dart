@@ -84,6 +84,10 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('setCustomLyraBackground', {'path': path});
   }
 
+  Future<void> setCustomAnimationPreset(String path) async {
+    if (supported) await _channel.invokeMethod<void>('setCustomLyraAnimation', {'path': path});
+  }
+
   Future<void> openNotificationAccessSettings() async {
     if (supported) await _channel.invokeMethod<void>('openNotificationAccessSettings');
   }
