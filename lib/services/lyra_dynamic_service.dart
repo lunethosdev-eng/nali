@@ -41,7 +41,7 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('requestOverlayPermission');
   }
 
-  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, int widthDp = 260, int offsetXDp = 0, int offsetYDp = 0}) async {
+  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0}) async {
     if (!supported) return false;
     if (!await hasOverlayPermission()) {
       await requestOverlayPermission();
@@ -51,6 +51,13 @@ class LyraDynamicService {
       'alwaysVisible': alwaysVisible,
       'showRemaining': showRemaining,
       'showLiveLyrics': showLiveLyrics,
+      'visualizerEnabled': visualizerEnabled,
+      'hapticsEnabled': hapticsEnabled,
+      'glassEnabled': glassEnabled,
+      'chromaticEnabled': chromaticEnabled,
+      'heightDp': heightDp,
+      'cornerStyle': cornerStyle,
+      'springProfile': springProfile,
       'widthDp': widthDp,
       'offsetXDp': offsetXDp,
       'offsetYDp': offsetYDp,
