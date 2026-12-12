@@ -64,9 +64,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   }
 
   Future<void> _share() async {
-    if (!_loading && _profile == null && widget.userId != null) {
-      return Scaffold(backgroundColor: const Color(0xff08090d), appBar: AppBar(backgroundColor: Colors.transparent, leading: IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white))), body: const Center(child: Text('Este perfil es privado o ya no está disponible.', style: TextStyle(color: Colors.white70))));
-    }
+    if (!_loading && _profile == null && widget.userId != null) return;
     final p = _profile ?? {};
     final name = (p['display_name'] ?? 'Nali').toString();
     final id = widget.userId ?? SupabaseService.currentUser?.id ?? '';
