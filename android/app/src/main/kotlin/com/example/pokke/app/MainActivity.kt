@@ -118,6 +118,23 @@ class MainActivity : AudioServiceActivity() {
         lyraChannel?.setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
+                        "setCustomLyraBackground" -> {
+                            val path = call.argument<String>("path").orEmpty()
+                            getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE).edit()
+                                .putString("custom_background_path", path).apply()
+                            startService(Intent(this, com.pokke.music.player.LyraDynamicService::class.java).setAction(com.pokke.music.player.LyraDynamicService.ACTION_REFRESH))
+                            result.success(true)
+                        }
+                        "openNotificationAccessSettings" -> {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            result.success(true)
+                        }
+                        "cacheAssistantSession" -> {
+                            val token = call.argument<String>("accessToken").orEmpty()
+                            getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE)
+                                .edit().putString("assistant_access_token", token).apply()
+                            result.success(true)
+                        }
                         "consumePendingAssistantRequest" -> {
                             val pending = pendingLyraAssistantRequest
                             pendingLyraAssistantRequest = false
@@ -149,6 +166,13 @@ class MainActivity : AudioServiceActivity() {
                                     .putInt("width_dp", call.argument<Int>("widthDp") ?: 260)
                                     .putInt("offset_x_dp", call.argument<Int>("offsetXDp") ?: 0)
                                     .putInt("offset_y_dp", call.argument<Int>("offsetYDp") ?: 0)
+                                    .putString("gesture_single", call.argument<String>("gestureSingle") ?: "expand")
+                                    .putString("gesture_double", call.argument<String>("gestureDouble") ?: "assistant")
+                                    .putString("gesture_hold", call.argument<String>("gestureHold") ?: "collapse")
+                                    .putString("personality", call.argument<String>("personality") ?: "default")
+                                    .putString("personality_custom", call.argument<String>("customPersonality") ?: "")
+                                    .putString("background_preset", call.argument<String>("backgroundPreset") ?: "midnight")
+                                    .putString("animation_style", call.argument<String>("animationStyle") ?: "spectrum")
                                     .putBoolean("enabled", true)
                                     .apply()
                                 val service = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
