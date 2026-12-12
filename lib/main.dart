@@ -1,763 +1,573 @@
-import 'dart:async';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'package:nali/services/supabase_service.dart';
-import 'package:nali/services/settings_service.dart';
-import 'package:nali/services/provider_service.dart' show ProviderService;
-import 'package:nali/services/custom_provider_service.dart';
-import 'package:nali/services/discord_connector_service.dart';
-import 'package:nali/services/account_sessions_service.dart';
-import 'package:nali/services/listening_history.dart';
-import 'package:nali/services/spotify_service.dart';
-import 'package:nali/services/player_controller.dart';
-import 'package:nali/services/local_music_service.dart';
-import 'package:nali/services/notification_service.dart';
-import 'package:nali/services/media_audio_handler.dart';
-import 'package:app_links/app_links.dart';
-import 'package:nali/screens/auth_screen.dart';
-import 'package:nali/screens/password_recovery_screen.dart';
-import 'package:nali/screens/welcome_screen.dart';
-import 'package:nali/screens/wrapped_screen.dart';
-import 'package:nali/services/wrapped_schedule_service.dart';
-import 'package:nali/services/wrapped_notification.dart';
-import 'package:nali/services/local_push_service.dart';
-import 'package:nali/services/fcm_service.dart';
-import 'package:nali/Bottom%20NavBar/bottom_nav.dart';
-import 'package:nali/pages/list.dart';
-import 'package:nali/pages/album_page.dart';
-import 'package:nali/pages/artist_list.dart' show ArtistList;
-import 'package:nali/pages/artist_page.dart' show ArtistPage;
-import 'package:nali/pages/browse_page.dart';
-import 'package:nali/pages/home_page.dart';
-import 'package:nali/pages/music_list.dart';
-import 'package:nali/pages/music_player.dart';
-import 'package:nali/pages/radio.dart';
-import 'package:nali/pages/dj_player_page.dart';
-import 'package:nali/pages/search_page.dart';
-import 'package:nali/pages/library_page.dart';
-import 'package:nali/screens/profile_edit_screen.dart' show ProfileEditScreen;
-import 'package:nali/screens/profile_layout_editor_screen.dart';
-import 'package:nali/screens/profile_view_screen.dart' show ProfileViewScreen;
-import 'package:nali/screens/admin_screen.dart';
-import 'package:nali/screens/settings_screen.dart';
-import 'package:nali/screens/mix_editor_screen.dart';
-import 'package:nali/screens/player_layout_editor_screen.dart'
-    show PlayerLayoutEditorScreen;
-import 'package:nali/screens/playlists_screen.dart';
-import 'package:nali/screens/playlist_defaults_screen.dart';
-import 'package:nali/screens/wrap_screen.dart';
-import 'package:nali/screens/local_import_screen.dart';
-import 'package:nali/screens/notifications_screen.dart';
-import 'package:nali/services/font_manager_service.dart';
-import 'package:nali/services/nali_links.dart';
-import 'package:nali/services/native_player_bridge.dart';
-import 'package:nali/services/lyra_dynamic_service.dart';
-import 'package:nali/screens/playlist_detail_screen.dart';
-
-final GlobalKey<NavigatorState> _naliNavigatorKey = GlobalKey<NavigatorState>();
-
-late Future<void> _appBootstrap;
-
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  _appBootstrap = _initializeAppServices();
-  runApp(const NaliApp());
-}
-
-Future<void> _initializeAppServices() async {
-  try {
-    await SupabaseService.init().timeout(const Duration(seconds: 20));
-  } catch (error, stack) {
-    // En web, un TypeError de interop no debe dejar la app en pantalla negra:
-    // reintentamos una vez y si falla, dejamos continuar (auth no estará listo).
-    debugPrint('Nali Supabase init error: $error\n$stack');
-    try {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      await SupabaseService.init().timeout(const Duration(seconds: 15));
-    } catch (error2, stack2) {
-      debugPrint('Nali Supabase init retry failed: $error2\n$stack2');
-      if (!kIsWeb) {
-        Error.throwWithStackTrace(
-          StateError('Supabase.initialize no pudo completarse: $error2'),
-          stack2,
-        );
-      }
-    }
-  }
-
-  Future<void> optional(String name, Future<void> Function() task) async {
-    try {
-      await task().timeout(const Duration(seconds: 6));
-    } catch (error, stack) {
-      debugPrint('Nali startup [$name] skipped: $error\n$stack');
-    }
-  }
-
-  await optional('settings', () => SettingsService.instance.load());
-
-  if (NativePlayerBridge.instance.supported) {
-    await optional('picture-in-picture', () async {
-      await NativePlayerBridge.instance.invoke<bool>(
-        'setPipEnabled',
-        {'enabled': SettingsService.instance.pictureInPictureEnabled},
-      );
-    });
-  }
-
-  await Future.wait([
-    optional('providers', () => ProviderService.instance.load()),
-    optional('custom-providers', () => CustomProviderService.instance.load()),
-    optional('discord', () => DiscordConnectorService.instance.load()),
-    optional('font', () => FontManagerService.instance.applySavedFont()),
-    optional('listening-history', () => ListeningHistory.instance.load()),
-  ]);
-
-  // Resolve the singleton inside the guarded callback. Evaluating the method
-  // tear-off before calling optional() allowed a synchronous plugin/type error
-  // in AudioPlayer's constructor to escape the guard and abort Web startup.
-  await optional('player-session', () => PlayerController.instance.restoreSession());
-
-  await Future.wait([
-    optional('local-music', () => LocalMusicService.instance.load()),
-    optional('notifications', () => NotificationService.instance.load()),
-    if (kIsWeb)
-      Future<void>.value()
-    else ...[
-      optional('local-push', () => LocalPushService.instance.init()),
-      optional('fcm', () => FcmService.instance.init()),
-    ],
-  ]);
-
-  // refreshFromFollows devuelve Future<int>.
-  // El manejador de errores también debe devolver un int.
-  // Defer singleton construction too: a synchronous plugin initialization
-  // failure must not escape from an unawaited expression during app startup.
-  unawaited(Future<void>.microtask(() async {
-    try {
-      await NotificationService.instance.refreshFromFollows();
-    } catch (error, stack) {
-      debugPrint('Nali startup [followed releases]: $error\n$stack');
-    }
-  }));
-
-  // Android Media3 mantiene la única MediaSession nativa.
-  if (!kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS)) {
-    await optional('media-audio-service', initMediaAudioService);
-  }
-
-  // setSystemUIOverlayStyle devuelve void: no debe llevar await.
-  await optional('system-ui-style', () async {
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-      ),
-    );
-  });
-}
-
-class NaliApp extends StatefulWidget {
-  const NaliApp({super.key});
-
-  @override
-  State<NaliApp> createState() => _NaliAppState();
-}
-
-class _NaliAppState extends State<NaliApp> {
-  StreamSubscription<Uri>? _linkSubscription;
-  StreamSubscription<AuthState>? _authSubscription;
-  bool _recoveryRouteOpened = false;
-  final Set<String> _handledLinks = <String>{};
-
-  @override
-  void initState() {
-    super.initState();
-    LyraDynamicService.instance.setAssistantRequestHandler(_openLyraAssistant);
-    _listenIncomingLinks();
-
-    _appBootstrap.then((_) {
-      if (mounted) _listenAuthChanges();
-    }).catchError((Object error) {
-      debugPrint('Nali startup failed before auth listener: $error');
-    });
-  }
-
-  Future<void> _openLyraAssistant() async {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final context = _naliNavigatorKey.currentContext;
-      if (context == null || !context.mounted) return;
-      showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _LyraAssistantDialog());
-    });
-  }
-
-  void _listenAuthChanges() {
-    _authSubscription =
-        SupabaseService.kokoro.auth.onAuthStateChange.listen((data) {
-      if (data.event == AuthChangeEvent.signedIn ||
-          data.event == AuthChangeEvent.tokenRefreshed) {
-        unawaited(
-          AccountSessionsService.instance.saveCurrent().catchError(
-            (Object e) => debugPrint('Account session save: $e'),
-          ),
-        );
-      }
-
-      if (data.event == AuthChangeEvent.passwordRecovery &&
-          !_recoveryRouteOpened) {
-        _recoveryRouteOpened = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final nav = _naliNavigatorKey.currentState;
-          if (nav != null) {
-            nav
-                .push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PasswordRecoveryScreen(),
-                  ),
-                )
-                .then((_) => _recoveryRouteOpened = false);
-          }
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _linkSubscription?.cancel();
-    _authSubscription?.cancel();
-    super.dispose();
-  }
-
-  void _listenIncomingLinks() {
-    if (!kIsWeb) {
-      final appLinks = AppLinks();
-
-      _linkSubscription = appLinks.uriLinkStream.listen(
-        _handleIncomingUri,
-        onError: (Object error) =>
-            debugPrint('Nali incoming link: $error'),
-      );
-
-      unawaited(
-        appLinks.getInitialLink().then((uri) {
-          if (uri != null) _handleIncomingUri(uri);
-        }).catchError((Object error) {
-          debugPrint('Nali initial link: $error');
-        }),
-      );
-    } else if (Uri.base.fragment.startsWith('/')) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _handleIncomingUri(Uri.base),
-      );
-    }
-  }
-
-  Future<void> _handleIncomingUri(Uri uri) async {
-    try {
-      await _appBootstrap;
-    } catch (error) {
-      debugPrint(
-        'Nali incoming link ignored before startup completed: $error',
-      );
-      return;
-    }
-
-    if (uri.scheme == 'pokke' || uri.scheme == 'nali') {
-      final handled = await SpotifyService.instance.handleIncomingLink(uri);
-      if (handled) return;
-    }
-
-    final link = NaliSharedLink.parse(uri);
-    if (link == null || !_handledLinks.add(uri.toString())) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final navigator = _naliNavigatorKey.currentState;
-      if (navigator == null) return;
-
-      try {
-        if (link.kind == 'song' || link.kind == 'lyrics') {
-          var row = await SupabaseService.ukiyo
-              .from('songs')
-              .select()
-              .eq('id', link.id)
-              .maybeSingle();
-
-          row ??= await SupabaseService.ukiyo
-              .from('songs')
-              .select()
-              .eq('youtube_id', link.id)
-              .maybeSingle();
-
-          if (row == null) {
-            throw StateError('La canción ya no está disponible.');
-          }
-
-          final song = Map<String, dynamic>.from(row);
-
-          await PlayerController.instance.playSong(
-            song,
-            forceRestart: true,
-          );
-
-          if (link.kind == 'lyrics' && link.start != null) {
-            await PlayerController.instance.seekTo(
-              Duration(seconds: link.start!),
-            );
-          }
-
-          navigator.pushNamed('/player', arguments: song);
-          return;
-        }
-
-        if (link.kind == 'playlist') {
-          final row = await SupabaseService.kokoro
-              .from('playlists')
-              .select()
-              .eq('id', link.id)
-              .maybeSingle();
-
-          if (row == null) {
-            throw StateError('La playlist ya no está disponible.');
-          }
-
-          navigator.push(
-            MaterialPageRoute<void>(
-              builder: (_) => PlaylistDetailScreen(
-                playlist: Map<String, dynamic>.from(row),
-              ),
-            ),
-          );
-          return;
-        }
-
-        final label = switch (link.kind) {
-          'profile' =>
-            'El perfil compartido todavía no tiene una pantalla pública Flutter conectada.',
-          'artist' =>
-            'El identificador de artista todavía no tiene un repositorio público conectado.',
-          'album' =>
-            'El identificador de álbum todavía no tiene un repositorio público conectado.',
-          _ => 'Este enlace de Nali no es compatible o está incompleto.',
-        };
-
-        ScaffoldMessenger.of(navigator.context).showSnackBar(
-          SnackBar(content: Text(label)),
-        );
-      } catch (error) {
-        final context = navigator.context;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error.toString().replaceFirst('Bad state: ', ''),
-            ),
-          ),
-        );
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: SettingsService.instance,
-      builder: (context, _) => MaterialApp(
-        navigatorKey: _naliNavigatorKey,
-        title: 'Nali',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xfffc3c44),
-            brightness: Brightness.light,
-          ),
-          fontFamily: SettingsService.instance.fontFamily,
-          pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: ZoomPageTransitionsBuilder(),
-            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-          }),
-          scaffoldBackgroundColor: const Color(0xfff5f5f7),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-          ),
-        ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xfffc3c44),
-            brightness: Brightness.dark,
-          ),
-          fontFamily: SettingsService.instance.fontFamily,
-          pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: ZoomPageTransitionsBuilder(),
-            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-          }),
-          scaffoldBackgroundColor: const Color.fromARGB(255, 12, 12, 14),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-          ),
-        ),
-        themeMode: switch (SettingsService.instance.themeModePreference) {
-          'light' => ThemeMode.light,
-          'system' => ThemeMode.system,
-          _ => ThemeMode.dark,
-        },
-        debugShowCheckedModeBanner: false,
-        builder: (context, child) {
-          final media = MediaQuery.of(context);
-
-          Widget content = MediaQuery(
-            data: media.copyWith(
-              textScaler: TextScaler.linear(
-                SettingsService.instance.textScale
-                    .clamp(0.85, 1.35)
-                    .toDouble(),
-              ),
-            ),
-            child: child ?? const SizedBox.shrink(),
-          );
-
-          final platform = defaultTargetPlatform;
-          final desktopPlatform =
-              platform == TargetPlatform.windows ||
-              platform == TargetPlatform.linux ||
-              platform == TargetPlatform.macOS;
-          final desktopWeb = kIsWeb && media.size.width >= 900;
-
-          if (desktopPlatform || desktopWeb) {
-            content = CallbackShortcuts(
-              bindings: <ShortcutActivator, VoidCallback>{
-                const SingleActivator(LogicalKeyboardKey.space): () {
-                  unawaited(PlayerController.instance.toggle());
-                },
-                const SingleActivator(
-                  LogicalKeyboardKey.arrowRight,
-                  control: true,
-                ): () {
-                  unawaited(
-                    PlayerController.instance.playNextInQueue(),
-                  );
-                },
-                const SingleActivator(
-                  LogicalKeyboardKey.arrowLeft,
-                  control: true,
-                ): () {
-                  unawaited(
-                    PlayerController.instance.playPreviousInQueue(),
-                  );
-                },
-                const SingleActivator(
-                  LogicalKeyboardKey.arrowRight,
-                  shift: true,
-                ): () {
-                  final pc = PlayerController.instance;
-                  final target =
-                      pc.position + const Duration(seconds: 10);
-                  final end = pc.duration;
-                  unawaited(
-                    pc.seekTo(
-                      end > Duration.zero && target > end ? end : target,
-                    ),
-                  );
-                },
-                const SingleActivator(
-                  LogicalKeyboardKey.arrowLeft,
-                  shift: true,
-                ): () {
-                  final pc = PlayerController.instance;
-                  final target =
-                      pc.position - const Duration(seconds: 10);
-                  unawaited(
-                    pc.seekTo(
-                      target < Duration.zero ? Duration.zero : target,
-                    ),
-                  );
-                },
-              },
-              child: Focus(autofocus: true, child: content),
-            );
-          }
-
-          return content;
-        },
-        initialRoute: '/boot',
-        routes: {
-          '/boot': (context) => const _BootGate(),
-          '/welcome': (context) => const WelcomeScreen(),
-          '/wrapped': (context) => const WrappedScreen(),
-          '/auth': (context) => const AuthScreen(),
-          '/list_test': (context) => ListTest(),
-          '/firstpage': (context) => FirstPage(),
-          '/browse': (context) => BrowsePage(),
-          '/radio': (context) => RadioPage(),
-          '/dj': (context) => const DjPlayerPage(),
-          '/library': (context) => LibraryPage(),
-          '/search': (context) => SearchPage(),
-          '/home': (context) => HomePage(),
-          '/album': (context) => AlbumPage(),
-          '/artist': (context) => ArtistPage(),
-          '/artistlist': (context) => ArtistList(),
-          '/musiclist': (context) => MusicList(),
-          '/profile': (context) => const ProfileViewScreen(),
-          '/profile_edit': (context) => const ProfileEditScreen(),
-          '/profile_layout': (context) => const ProfileLayoutEditorScreen(),
-          '/admin': (context) => const AdminScreen(),
-          '/settings': (context) => const SettingsScreen(),
-          '/mix': (context) => const MixEditorScreen(),
-          '/player_editor': (context) =>
-              const PlayerLayoutEditorScreen(),
-          '/playlists': (context) => const PlaylistsScreen(),
-          '/playlist_defaults': (context) =>
-              const PlaylistDefaultsScreen(),
-          '/wrap': (context) => const WrapScreen(),
-          '/local_import': (context) => const LocalImportScreen(),
-          '/notifications': (context) => const NotificationsScreen(),
-        },
-        onGenerateRoute: (settings) {
-          if (settings.name == '/player') {
-            final args = settings.arguments;
-            final song = args is Map<String, dynamic>
-                ? args
-                : <String, dynamic>{};
-            // Prefer native BitChord full player on Android when available.
-            // Falls back to Flutter MusicPlayer if the activity cannot open.
-            if (NativePlayerBridge.instance.supported) {
-              NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+    package com.pokke.music.player
+    
+    import android.app.Notification
+    import android.app.NotificationChannel
+    import android.app.NotificationManager
+    import android.app.Service
+    import android.content.Context
+    import android.content.Intent
+    import android.graphics.Color
+    import android.graphics.Canvas
+    import android.graphics.Paint
+    import android.graphics.RectF
+    import android.media.AudioDeviceCallback
+    import android.media.AudioDeviceInfo
+    import android.media.AudioManager
+    import android.media.audiofx.Visualizer
+    import android.os.VibrationEffect
+    import android.os.Vibrator
+    import android.content.pm.PackageManager
+    import android.graphics.PixelFormat
+    import android.graphics.drawable.BitmapDrawable
+    import android.graphics.Typeface
+    import android.graphics.drawable.GradientDrawable
+    import android.graphics.drawable.LayerDrawable
+    import android.os.Build
+    import android.os.IBinder
+    import android.provider.Settings
+    import android.view.Gravity
+    import android.view.MotionEvent
+    import android.view.View
+    import android.view.WindowManager
+    import android.widget.ProgressBar
+    import android.widget.SeekBar
+    import android.widget.LinearLayout
+    import android.widget.ScrollView
+import android.widget.FrameLayout
+    import android.widget.ImageView
+    import coil.load
+    import androidx.palette.graphics.Palette
+    import android.widget.TextView
+    import android.text.SpannableStringBuilder
+    import android.text.Spanned
+    import android.text.style.ForegroundColorSpan
+    import androidx.core.content.ContextCompat
+    import androidx.dynamicanimation.animation.DynamicAnimation
+    import androidx.dynamicanimation.animation.SpringAnimation
+    import androidx.dynamicanimation.animation.SpringForce
+    import androidx.core.app.NotificationCompat
+    import com.pokke.app.MainActivity
+    import com.pokke.music.data.model.Song
+    import com.pokke.music.data.model.LyricLine
+    import com.pokke.music.data.lyrics.PokkeLyricsRepository
+    import kotlinx.coroutines.CoroutineScope
+    import kotlinx.coroutines.Dispatchers
+    import kotlinx.coroutines.SupervisorJob
+    import kotlinx.coroutines.cancel
+    import kotlinx.coroutines.flow.collectLatest
+    import kotlinx.coroutines.launch
+    import kotlin.math.abs
+    
+    private class LyraVisualizerView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private var samples = ByteArray(0)
+        fun setWaveform(value: ByteArray) { samples = value.copyOf(); postInvalidateOnAnimation() }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (samples.isEmpty()) return
+            val count = 28
+            val slot = width.toFloat() / count
+            val barWidth = slot * 0.48f
+            val center = height / 2f
+            for (i in 0 until count) {
+                val index = i * samples.size / count
+                val amplitude = kotlin.math.abs((samples[index].toInt() and 0xFF) - 128) / 128f
+                val wave = (dp(3) + amplitude * height * 0.44f).coerceAtMost(height * 0.48f)
+                val left = i * slot + (slot - barWidth) / 2f
+                paint.color = Color.argb((150 + amplitude * 105).toInt().coerceIn(0, 255), 220, 210, 255)
+                canvas.drawRoundRect(RectF(left, center - wave, left + barWidth, center + wave), barWidth, barWidth, paint)
             }
-            return MusicPlayer.route(song);
-          }
-          return null;
-        },
-      ),
-    );
-  }
-}
-
-
-class SlideUpPageRoute<T> extends PageRouteBuilder<T> {
-  final Widget page;
-
-  SlideUpPageRoute({required this.page})
-      : super(
-          pageBuilder: (_, __, ___) => page,
-          transitionsBuilder: (_, anim, __, child) {
-            final curved = CurvedAnimation(
-              parent: anim,
-              curve: Curves.easeOutCubic,
-            );
-
-            return SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 1),
-                end: Offset.zero,
-              ).animate(curved),
-              child: FadeTransition(
-                opacity: curved,
-                child: child,
-              ),
-            );
-          },
-          transitionDuration: const Duration(milliseconds: 380),
-          reverseTransitionDuration: const Duration(milliseconds: 320),
-        );
-}
-
-class _BootGate extends StatefulWidget {
-  const _BootGate();
-
-  @override
-  State<_BootGate> createState() => _BootGateState();
-}
-
-class _BootGateState extends State<_BootGate> {
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _go());
-  }
-
-  Future<void> _go() async {
-    if (mounted && _error != null) {
-      setState(() => _error = null);
-    }
-
-    try {
-      await _appBootstrap.timeout(const Duration(seconds: 45));
-
-      if (!mounted) return;
-
-      final p = await SharedPreferences.getInstance()
-          .timeout(const Duration(seconds: 3));
-
-      final seenValue = p.get('welcome_seen');
-      final seen =
-          seenValue == true || seenValue == 'true' || seenValue == 1;
-
-      if (!mounted) return;
-
-      try {
-        await WrappedNotification.maybeNotifyCountdown();
-
-        if (await WrappedScheduleService.instance
-            .shouldForceShowOnLaunch()) {
-          if (!mounted) return;
-          Navigator.pushReplacementNamed(context, '/wrapped');
-          return;
         }
-      } catch (_) {}
-
-      if (!seen) {
-        Navigator.pushReplacementNamed(context, '/welcome');
-        return;
-      }
-
-      final pendingValue = p.get('nali_pending_route');
-      final pending =
-          pendingValue is String ? pendingValue : null;
-
-      if (pending != null && pending.isNotEmpty) {
-        await p.remove('nali_pending_route');
-
-        if (!mounted) return;
-
-        Navigator.pushReplacementNamed(
-          context,
-          SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
-        );
-
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _naliNavigatorKey.currentState?.pushNamed(pending);
-        });
-        return;
-      }
-
-      Navigator.pushReplacementNamed(
-        context,
-        SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
-      );
-    } catch (e, stack) {
-      debugPrint('BootGate error: $e\n$stack');
-      if (!mounted) return;
-      // Preferir entrar a welcome/auth antes que quedarse en error permanente.
-      try {
-        Navigator.pushReplacementNamed(context, '/welcome');
-        return;
-      } catch (_) {
-        setState(() => _error = 'No se pudo iniciar Nali: $e');
-      }
+        private fun dp(value: Int) = (value * resources.displayMetrics.density).toFloat()
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF050507),
-      body: Center(
-        child: _error == null
-            ? const CircularProgressIndicator(
-                color: Color(0xfffc3c44),
-              )
-            : Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Error al iniciar',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      _error!,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'El inicio se detuvo por un error interno. Recarga la página; si persiste, comparte el mensaje y la consola del navegador.',
-                      style: TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _go,
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-
-class _LyraAssistantDialog extends StatefulWidget {
-  const _LyraAssistantDialog();
-  @override
-  State<_LyraAssistantDialog> createState() => _LyraAssistantDialogState();
-}
-
-class _LyraAssistantDialogState extends State<_LyraAssistantDialog> {
-  bool _working = false;
-  String _status = 'Empieza a cantar';
-  String? _error;
-  Map<String, dynamic>? _match;
-
-  Future<void> _recognize() async {
-    setState(() { _working = true; _error = null; _match = null; _status = 'Escuchando… canta durante 8 segundos'; });
-    try {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      final result = await LyraDynamicService.instance.recognizeAndPlay(onStatus: (value) { if (mounted) setState(() => _status = value); });
-      if (!mounted) return;
-      setState(() { _match = result; _status = 'Canción reconocida · reproduciendo en BitChord'; });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() { _error = error.toString().replaceFirst('Bad state: ', ''); _status = 'No se pudo identificar'; });
-    } finally {
-      if (mounted) setState(() => _working = false);
+    
+    /** Floating Lyra surface. Playback remains owned exclusively by BitChord/PlayerController. */
+    class LyraDynamicService : Service() {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private lateinit var wm: WindowManager
+        private var root: LinearLayout? = null
+        private var backgroundShape: GradientDrawable? = null
+        private var chromaticBackground: LayerDrawable? = null
+        private var title: TextView? = null
+        private var artwork: ImageView? = null
+        private var loadedCoverUrl: String? = null
+        private var subtitle: TextView? = null
+        private var play: TextView? = null
+        private var expandedControls: LinearLayout? = null
+        private var progress: SeekBar? = null
+        private var queuePreview: TextView? = null
+        private var lyricPanel: TextView? = null
+        private var lyricScroll: ScrollView? = null
+        private var lastLyricIndex = -1
+        private var visualizerView: LyraVisualizerView? = null
+        private var deviceBanner: TextView? = null
+        private var visualizer: Visualizer? = null
+        private var visualizerEnabled = false
+        private var hapticsEnabled = true
+        private var glassEnabled = true
+        private var chromaticEnabled = true
+        private var cornerStyle = "pill"
+        private var springProfile = "expressive"
+        private var overlayHeightDp = 64
+        private var headsetConnected = false
+        private var headsetName = ""
+        private var audioManager: AudioManager? = null
+        private val audioDeviceCallback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = updateAudioRoute()
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = updateAudioRoute()
+        }
+        private var queueItems: List<Song> = emptyList()
+        private var queueVisible = false
+        private var params: WindowManager.LayoutParams? = null
+        private var expanded = false
+        private var currentSong: Song? = null
+        private var displayLyrics: List<LyricLine> = emptyList()
+        private var lyricsSongId: String? = null
+        private var isPlaying = false
+        private var positionMs = 0L
+        private var durationMs = 0L
+        private var alwaysVisible = false
+        private var showRemaining = false
+        private var showLiveLyrics = false
+        private var lastRenderedExpanded = false
+        private var downX = 0f
+        private var downY = 0f
+        private var downAt = 0L
+        private var lastTap = 0L
+    
+        override fun onCreate() {
+            super.onCreate()
+            wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            createChannel()
+            startForeground(NOTIFICATION_ID, notification())
+            PlayerController.init(applicationContext)
+            observePlayer()
+            audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) audioManager?.registerAudioDeviceCallback(audioDeviceCallback, null)
+            updateAudioRoute()
+        }
+    
+        override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+            when (intent?.action) {
+                ACTION_STOP -> { getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply(); removeOverlay(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
+                ACTION_REFRESH -> { readOptions(); render() }
+            }
+            if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
+            readOptions()
+            ensureOverlay()
+            render()
+            return START_STICKY
+        }
+    
+        private fun readOptions() {
+            val p = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            alwaysVisible = p.getBoolean("always_visible", false)
+            showRemaining = p.getBoolean("show_remaining", false)
+            showLiveLyrics = p.getBoolean("show_live_lyrics", false)
+            visualizerEnabled = p.getBoolean("visualizer_enabled", false)
+            hapticsEnabled = p.getBoolean("haptics_enabled", true)
+            glassEnabled = p.getBoolean("glass_enabled", true)
+            chromaticEnabled = p.getBoolean("chromatic_enabled", true)
+            cornerStyle = p.getString("corner_style", "pill") ?: "pill"
+            springProfile = p.getString("spring_profile", "expressive") ?: "expressive"
+            overlayHeightDp = p.getInt("height_dp", 64).coerceIn(48, 104)
+            configureVisualizer()
+        }
+    
+        private fun observePlayer() {
+            scope.launch {
+                PlayerController.currentSong.collectLatest { song ->
+                    currentSong = song
+                    if (song == null) { displayLyrics = emptyList(); lyricsSongId = null }
+                    else if (lyricsSongId != song.id) {
+                        lyricsSongId = song.id
+                        displayLyrics = song.lyrics
+                        if (displayLyrics.isEmpty()) {
+                            val loaded = runCatching { PokkeLyricsRepository.load(applicationContext, song)?.lines.orEmpty() }.getOrDefault(emptyList())
+                            if (currentSong?.id == song.id) { displayLyrics = loaded; render() }
+                        }
+                    }
+                    render()
+                }
+            }
+            scope.launch { PlayerController.isPlaying.collectLatest { isPlaying = it; configureVisualizer(); render() } }
+            scope.launch { PlayerController.positionMs.collectLatest { positionMs = it; if (visualizerEnabled && isPlaying && visualizer == null) configureVisualizer(); render() } }
+            scope.launch { PlayerController.durationMs.collectLatest { durationMs = it; render() } }
+            scope.launch { PlayerController.queue.collectLatest { queueItems = it; render() } }
+        }
+    
+        private fun ensureOverlay() {
+            if (root != null) return
+            if (headsetConnected) expanded = true
+            val bg = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(if (glassEnabled) 206 else 246, 14, 14, 19), Color.argb(if (glassEnabled) 218 else 250, 8, 8, 12))
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerRadiusFor(cornerStyle)
+                setStroke(dp(1), Color.TRANSPARENT)
+            }
+            // Chromatic dispersion belongs INSIDE the glass, never as an RGB outline.
+            // Keep a single dark translucent surface; artwork-derived color is washed into
+            // the interior gradient by render() below.
+            chromaticBackground = LayerDrawable(arrayOf(bg))
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = bg
+                minimumHeight = dp(overlayHeightDp)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                elevation = dp(12).toFloat()
+            }
+            backgroundShape = bg
+            deviceBanner = TextView(this).apply {
+                textSize = 10f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(dp(4), dp(2), dp(4), dp(5)); visibility = View.GONE
+            }
+            container.addView(deviceBanner)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            artwork = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.argb(255, 58, 48, 76)) }
+            }
+            row.addView(artwork, LinearLayout.LayoutParams(dp(38), dp(38)))
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(8), 0) }
+            title = TextView(this).apply { text = "Nali · Lyra"; textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1 }
+            subtitle = TextView(this).apply { text = "Toca dos veces para Lyra"; textSize = 10f; setTextColor(Color.LTGRAY); maxLines = 1 }
+            labels.addView(title); labels.addView(subtitle)
+            row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            play = TextView(this).apply { text = "▶"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(8), dp(4), dp(4), dp(4)) }
+            play?.setOnClickListener { PlayerController.togglePlayPause() }
+            row.addView(play)
+            container.addView(row)
+            visualizerView = LyraVisualizerView(this).apply { visibility = View.GONE }
+            container.addView(visualizerView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18)))
+            progress = SeekBar(this).apply {
+                max = 1000
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                visibility = View.GONE
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        if (durationMs > 0 && seekBar != null) PlayerController.seekTo((durationMs * seekBar.progress / 1000f).toLong())
+                    }
+                })
+            }
+            container.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24)))
+            expandedControls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                visibility = View.GONE
+            }
+            fun control(label: String, action: () -> Unit): TextView = TextView(this).apply {
+                text = label; textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                setPadding(dp(18), dp(6), dp(18), dp(6)); setOnClickListener { action() }
+            }
+            expandedControls?.addView(control("‹‹") { PlayerController.playPrevious() })
+            expandedControls?.addView(control("Ⅱ / ▶") { PlayerController.togglePlayPause() })
+            expandedControls?.addView(control("››") { PlayerController.playNext() })
+            container.addView(expandedControls)
+            lyricPanel = TextView(this).apply {
+                textSize = 12f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                visibility = View.GONE
+            }
+            lyricScroll = ScrollView(this).apply {
+                isFillViewport = false
+                visibility = View.GONE
+                addView(lyricPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            }
+            container.addView(lyricScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)))
+            queuePreview = TextView(this).apply {
+                textSize = 10f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                visibility = View.GONE; setPadding(0, dp(4), 0, dp(2)); maxLines = 3
+            }
+            container.addView(queuePreview)
+            container.setOnTouchListener { _, event -> handleTouch(event) }
+            root = container
+            val width = getSharedPreferences(PREFS, 0).getInt("width_dp", 260).coerceIn(190, 340)
+            val lp = WindowManager.LayoutParams(
+                dp(width), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                if (Build.VERSION.SDK_INT >= 31 && glassEnabled) {
+                    flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    blurBehindRadius = dp(28)
+                }
+                x = dp(getSharedPreferences(PREFS, 0).getInt("offset_x_dp", 0).coerceIn(-120, 120))
+                // Overlay is intentionally anchored to the physical top edge so it can
+                // align around punch-hole cameras (e.g. Galaxy A71) rather than below them.
+                y = dp(getSharedPreferences(PREFS, 0).getInt("offset_y_dp", 0).coerceIn(0, 96))
+            }
+            params = lp
+            runCatching { wm.addView(container, lp) }.onFailure { root = null; params = null; stopSelf() }
+        }
+    
+        private fun handleTouch(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; downAt = System.currentTimeMillis(); return true }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    val heldFor = System.currentTimeMillis() - downAt
+                    if (abs(dx) < dp(12) && abs(dy) < dp(12) && heldFor >= 550L) {
+                        // Long press is always a reliable close/collapse gesture.
+                        if (queueVisible) queueVisible = false
+                        expanded = false
+                        performHaptic()
+                        render()
+                    } else if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTap < 330L) openAssistant()
+                        else if (!expanded) { expanded = true; performHaptic(); render() }
+                        else PlayerController.togglePlayPause()
+                        lastTap = now
+                    } else if (abs(dx) > abs(dy) && abs(dx) > dp(35)) {
+                        if (dx > 0) PlayerController.playNext() else PlayerController.playPrevious()
+                    } else if (dy > dp(35)) {
+                        if (expanded && queueVisible) queueVisible = false
+                        else if (!expanded) expanded = true
+                        else expanded = false
+                        render()
+                    } else if (dy < -dp(35)) {
+                        if (expanded && !queueVisible) { queueVisible = true; render() }
+                        else if (queueVisible) { queueVisible = false; render() }
+                    }
+                    return true
+                }
+            }
+            return true
+        }
+    
+        private fun openAssistant() {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("nali_open_lyra_assistant", true)
+            }
+            runCatching { startActivity(intent) }
+        }
+    
+        private fun render() {
+            val view = root ?: return
+            if (currentSong == null && !alwaysVisible) { view.visibility = View.GONE; return }
+            view.visibility = View.VISIBLE
+            val song = currentSong
+            title?.text = song?.title ?: "Lyra Dynamic"
+            val cover = song?.displayCoverUrl
+            if (cover != loadedCoverUrl) {
+                loadedCoverUrl = cover
+                if (cover.isNullOrBlank()) artwork?.setImageDrawable(null)
+                else artwork?.load(cover) {
+                    crossfade(true)
+                    target(onSuccess = { drawable ->
+                        val bitmap = (drawable as? BitmapDrawable)?.bitmap
+                        if (bitmap != null) {
+                            val swatch = Palette.from(bitmap).generate().let { it.darkVibrantSwatch ?: it.vibrantSwatch ?: it.mutedSwatch }
+                            if (swatch != null) {
+                                val color = swatch.rgb
+                                val alpha = if (glassEnabled) 198 else 244
+                                val wash = if (chromaticEnabled) 0.22f else 0.10f
+                                val r = (Color.red(color) * wash + 8).toInt().coerceIn(0, 255)
+                                val g = (Color.green(color) * wash + 8).toInt().coerceIn(0, 255)
+                                val b = (Color.blue(color) * wash + 12).toInt().coerceIn(0, 255)
+                                backgroundShape?.setColors(intArrayOf(
+                                    Color.argb(alpha, r, g, b),
+                                    Color.argb(246, 7, 7, 11)
+                                ))
+                            }
+                        }
+                    })
+                }
+            }
+            val remaining = (durationMs - positionMs).coerceAtLeast(0L)
+            val time = if (showRemaining && durationMs > 0) " · -${formatTime(remaining)}" else ""
+            val lyricLine = if (showLiveLyrics && displayLyrics.isNotEmpty()) {
+                displayLyrics.lastOrNull { it.timeMs <= positionMs }?.text
+            } else null
+            subtitle?.text = if (song == null) "Toca dos veces para Lyra" else lyricLine ?: "${song.artist}$time"
+            play?.text = if (isPlaying) "Ⅱ" else "▶"
+            visualizerView?.visibility = if (visualizerEnabled && isPlaying) View.VISIBLE else View.GONE
+            visualizerView?.invalidate()
+            deviceBanner?.apply {
+                visibility = if (headsetConnected) View.VISIBLE else View.GONE
+                text = if (headsetConnected) "♫  ${headsetName.ifBlank { "Auriculares conectados" }}" else ""
+            }
+            updateLyricsPanel(song)
+            view.minimumHeight = dp(overlayHeightDp)
+            view.background = backgroundShape
+            backgroundShape?.cornerRadius = cornerRadiusFor(cornerStyle)
+            backgroundShape?.setStroke(dp(1), Color.TRANSPARENT)
+            progress?.apply {
+                visibility = if (expanded && durationMs > 0) View.VISIBLE else View.GONE
+                if (durationMs > 0 && !isPressed) this.progress = ((positionMs.toDouble() / durationMs) * 1000).toInt().coerceIn(0, 1000)
+            }
+            expandedControls?.visibility = if (expanded) View.VISIBLE else View.GONE
+            queuePreview?.apply {
+                visibility = if (expanded && queueVisible) View.VISIBLE else View.GONE
+                text = queueItems.take(3).mapIndexed { index, item -> "${index + 1}. ${item.title} · ${item.artist}" }.joinToString("\n").ifEmpty { "La cola está vacía" }
+            }
+            val lp = params ?: return
+            val prefs = getSharedPreferences(PREFS, 0)
+            val desiredWidth = if (expanded || headsetConnected) maxOf(320, prefs.getInt("width_dp", 260)) else prefs.getInt("width_dp", 260).coerceIn(190, 340)
+            val screenMaxWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(190))
+            lp.width = dp(desiredWidth).coerceAtMost(screenMaxWidth)
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+            if (Build.VERSION.SDK_INT >= 31) {
+                lp.flags = if (glassEnabled) lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND else lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                lp.blurBehindRadius = if (glassEnabled) dp(28) else 0
+            }
+            lp.x = dp(prefs.getInt("offset_x_dp", 0).coerceIn(-120, 120))
+            lp.y = dp(prefs.getInt("offset_y_dp", 0).coerceIn(0, 96))
+            runCatching { wm.updateViewLayout(view, lp) }
+            if (lastRenderedExpanded != expanded) {
+                lastRenderedExpanded = expanded
+                val target = if (expanded || headsetConnected) 1.025f else 1f
+                val (damping, stiffness) = when (springProfile) {
+                    "soft" -> 0.92f to 280f
+                    "bouncy" -> 0.58f to 620f
+                    else -> 0.78f to 460f
+                }
+                SpringAnimation(view, DynamicAnimation.SCALE_X, target).apply {
+                    spring = SpringForce(target).apply { dampingRatio = damping; this.stiffness = stiffness }
+                }.start()
+                SpringAnimation(view, DynamicAnimation.SCALE_Y, target).apply {
+                    spring = SpringForce(target).apply { dampingRatio = damping; this.stiffness = stiffness }
+                }.start()
+            }
+        }
+    
+        private fun cornerRadiusFor(style: String): Float = when (style) {
+            "rounded" -> dp(20).toFloat()
+            "soft" -> dp(14).toFloat()
+            "squircle" -> dp(32).toFloat()
+            else -> dp(48).toFloat()
+        }
+    
+        private fun performHaptic() {
+            if (!hapticsEnabled) return
+            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator ?: return
+            if (Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(18)
+            }
+        }
+    
+        private fun updateLyricsPanel(song: Song?) {
+            val panel = lyricPanel ?: return
+            val scroll = lyricScroll ?: return
+            if (!expanded || song == null || displayLyrics.isEmpty()) {
+                scroll.visibility = View.GONE
+                lastLyricIndex = -1
+                return
+            }
+            val current = displayLyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+            if (current != lastLyricIndex) {
+                val builder = SpannableStringBuilder()
+                displayLyrics.forEachIndexed { index, line ->
+                    if (builder.isNotEmpty()) builder.append("\n")
+                    val from = builder.length
+                    builder.append(line.text)
+                    val color = when {
+                        index == current -> Color.WHITE
+                        index < current -> Color.argb(125, 205, 205, 218)
+                        else -> Color.argb(190, 225, 225, 235)
+                    }
+                    builder.setSpan(ForegroundColorSpan(color), from, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (index == current) builder.setSpan(android.text.style.StyleSpan(Typeface.BOLD), from, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                panel.text = builder
+                lastLyricIndex = current
+                panel.post {
+                    val layout = panel.layout ?: return@post
+                    val lineTop = layout.getLineTop(current.coerceIn(0, layout.lineCount - 1))
+                    scroll.smoothScrollTo(0, (lineTop - dp(58)).coerceAtLeast(0))
+                }
+            }
+            scroll.visibility = View.VISIBLE
+        }
+    
+        private fun updateAudioRoute() {
+            val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            val headset = devices.firstOrNull { device ->
+                device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    device.type == AudioDeviceInfo.TYPE_USB_HEADSET || device.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                    device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= 31 && (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET || device.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            }
+            val connected = headset != null
+            val changed = connected != headsetConnected || (headset?.productName?.toString().orEmpty() != headsetName)
+            headsetConnected = connected
+            headsetName = headset?.productName?.toString()?.takeIf { it.isNotBlank() } ?: if (connected) "Auriculares conectados" else ""
+            if (changed && root != null) {
+                expanded = connected
+                render()
+                performHaptic()
+            }
+        }
+    
+        private fun configureVisualizer() {
+            releaseVisualizer()
+            if (!visualizerEnabled || !isPlaying || PlaybackService.audioSessionId <= 0) return
+            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+            runCatching {
+                val effect = Visualizer(PlaybackService.audioSessionId)
+                effect.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, samplingRate: Int) {
+                        visualizerView?.setWaveform(waveform)
+                    }
+                    override fun onFftDataCapture(v: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
+                }, Visualizer.getMaxCaptureRate() / 2, true, false)
+                effect.enabled = true
+                visualizer = effect
+            }
+        }
+    
+        private fun releaseVisualizer() {
+            runCatching { visualizer?.enabled = false }
+            runCatching { visualizer?.release() }
+            visualizer = null
+        }
+    
+        private fun formatTime(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
+        private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    
+        private fun removeOverlay() { root?.let { runCatching { wm.removeView(it) } }; root = null; params = null }
+        private fun createChannel() {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val channel = NotificationChannel(CHANNEL_ID, "Lyra Dynamic", NotificationManager.IMPORTANCE_LOW)
+                getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            }
+        }
+        private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Lyra Dynamic está activo")
+            .setContentText("Controles flotantes de Nali")
+            .setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
+    
+        override fun onDestroy() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            releaseVisualizer()
+            removeOverlay()
+            scope.cancel()
+            super.onDestroy()
+        }
+        override fun onBind(intent: Intent?): IBinder? = null
+    
+        companion object {
+            const val ACTION_STOP = "com.pokke.music.lyra.STOP"
+            const val ACTION_REFRESH = "com.pokke.music.lyra.REFRESH"
+            const val PREFS = "nali_lyra_dynamic"
+            private const val CHANNEL_ID = "lyra_dynamic"
+            private const val NOTIFICATION_ID = 7214
+        }
     }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: const Color(0xff17171c),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-    title: Row(children: const [Icon(Icons.graphic_eq_rounded, color: Color(0xfffc3c44)), SizedBox(width: 10), Text('Lyra Assistant', style: TextStyle(color: Colors.white))]),
-    content: Column(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 72, height: 72, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xfffc3c44).withOpacity(.14)), child: Icon(_working ? Icons.multitrack_audio_rounded : Icons.mic_none_rounded, size: 34, color: const Color(0xfffc3c44))),
-      const SizedBox(height: 18),
-      Text(_status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-      if (_working) ...[const SizedBox(height: 16), const LinearProgressIndicator(color: Color(0xfffc3c44), backgroundColor: Colors.white12)],
-      if (_match != null) ...[if ((_match!['cover'] ?? '').toString().startsWith('http')) Padding(padding: const EdgeInsets.only(top: 12), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(_match!['cover'].toString(), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))), const SizedBox(height: 12), Text('${_match!['title']}\n${_match!['artist']}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))],
-      if (_error != null) ...[const SizedBox(height: 12), Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))],
-      const SizedBox(height: 8),
-      const Text('El micrófono solo se usa cuando tocas el botón. No hay escucha permanente.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 11)),
-    ]),
-    actions: [
-      TextButton(onPressed: _working ? null : () => Navigator.of(context).pop(), child: const Text('Cerrar')),
-      FilledButton.icon(onPressed: _working ? null : _recognize, icon: Icon(_match == null ? Icons.mic : Icons.refresh), label: Text(_match == null ? 'Empezar' : 'Intentar otra vez'), style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44))),
-    ],
-  );
-}
