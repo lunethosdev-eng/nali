@@ -15,6 +15,13 @@ class LyraNotificationListener : NotificationListenerService() {
         val hasReply = notification.actions?.any { it.remoteInputs?.isNotEmpty() == true } == true
         val isMessage = notification.category == android.app.Notification.CATEGORY_MESSAGE || hasReply
         if (!isMessage || (title.isBlank() && text.isBlank())) return
-        sendBroadcast(Intent("com.pokke.music.lyra.NOTIFICATION").setPackage(packageName).putExtra("notification", notification))
+        sendBroadcast(
+            Intent("com.pokke.music.lyra.NOTIFICATION")
+                .setPackage(packageName)
+                .putExtra("notification", notification)
+                // The Notification itself carries no package, but the island needs it for the
+                // app label. Forward it alongside the payload.
+                .putExtra("package", sbn.packageName)
+        )
     }
 }
