@@ -32,7 +32,6 @@ serve(async (req) => {
     return json({ error: "Server not configured: set ACRCloud secrets" }, 503);
   }
 
-  // Require a valid signed-in Supabase user (JWT verified here as an extra guard).
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json({ error: "Sign in required" }, 401);
   const sb = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: auth } } });
@@ -43,15 +42,22 @@ serve(async (req) => {
   try { input = await req.json(); } catch { return json({ error: "JSON body required" }, 400); }
   const encoded = input.audio_base64 ?? "";
   if (!encoded || encoded.length > 6_500_000) return json({ error: "Audio required (max ~4.8 MB audio)" }, 413);
-  const bytes = Uint8Array.from(atob(encoded.replace(/^data:[^,]+,/, "")), c => c.charCodeAt(0));
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(encoded.replace(/^data:[^,]+,/, "")), c => c.charCodeAt(0));
+  } catch {
+    return json({ error: "Invalid Base64 audio" }, 400);
+  }
   if (bytes.length < 8_000 || bytes.length > 4_800_000) return json({ error: "Audio clip must be 8 KB–4.8 MB" }, 400);
 
   const endpoint = "/v1/identify";
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const stringToSign = ["POST", endpoint, accessKey, "audio", "1", timestamp].join("\n");
   const signature = await hmacSha1(accessSecret, stringToSign);
+  const mimeType = input.mime_type || "audio/ogg";
+  const extension = mimeType.includes("3gpp") ? "3gp" : mimeType.includes("ogg") ? "ogg" : mimeType.includes("mp4") ? "m4a" : "webm";
   const form = new FormData();
-  form.set("sample", new Blob([bytes], { type: input.mime_type || "audio/webm" }), "sample.webm");
+  form.set("sample", new Blob([bytes], { type: mimeType }), `sample.${extension}`);
   form.set("sample_bytes", String(bytes.length));
   form.set("access_key", accessKey);
   form.set("data_type", "audio");
@@ -65,7 +71,6 @@ serve(async (req) => {
     });
     const result = await response.json();
     if (!response.ok) return json({ error: "ACRCloud request failed", status: response.status }, 502);
-    // Return only matching metadata; don't leak request credentials/signature.
     const status = result?.status ?? {};
     const matches = result?.metadata?.humming ?? result?.metadata?.music ?? [];
     const first = matches[0] ?? null;
