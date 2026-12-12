@@ -64,6 +64,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   double _lyraWidthDp = 260;
   double _lyraOffsetXDp = 0;
   double _lyraOffsetYDp = 0;
+  String _lyraSingleGesture = 'expand';
+  String _lyraDoubleGesture = 'assistant';
+  String _lyraHoldGesture = 'collapse';
+  String _lyraPersonality = 'default';
+  String _lyraBackgroundPreset = 'midnight';
+  String _lyraAnimationStyle = 'spectrum';
+  String? _lyraCustomBackgroundPath;
+  final TextEditingController _lyraCustomPersonalityController = TextEditingController();
   bool _lyraLoading = true;
   List<Map<String, dynamic>> _lyraHistory = const [];
 
@@ -115,6 +123,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lyraWidthDp = (prefs.getInt('lyra_dynamic_width') ?? 260).toDouble();
       _lyraOffsetXDp = (prefs.getInt('lyra_dynamic_x') ?? 0).toDouble();
       _lyraOffsetYDp = (prefs.getInt('lyra_dynamic_y') ?? 0).toDouble();
+      _lyraSingleGesture = prefs.getString('lyra_gesture_single') ?? 'expand';
+      _lyraDoubleGesture = prefs.getString('lyra_gesture_double') ?? 'assistant';
+      _lyraHoldGesture = prefs.getString('lyra_gesture_hold') ?? 'collapse';
+      _lyraPersonality = prefs.getString('lyra_personality') ?? 'default';
+      _lyraBackgroundPreset = prefs.getString('lyra_background_preset') ?? 'midnight';
+      _lyraAnimationStyle = prefs.getString('lyra_animation_style') ?? 'spectrum';
+      _lyraCustomPersonalityController.text = prefs.getString('lyra_personality_custom') ?? '';
       _lyraOverlayPermission = permission;
       _lyraHistory = history;
       _lyraLoading = false;
@@ -136,7 +151,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics,
       glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic,
       heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile,
-      widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(),
+      widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(),
     );
     final permission = await LyraDynamicService.instance.hasOverlayPermission();
     await prefs.setBool('lyra_dynamic_enabled', started);
@@ -162,8 +177,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setInt('lyra_dynamic_width', _lyraWidthDp.round());
     await prefs.setInt('lyra_dynamic_x', _lyraOffsetXDp.round());
     await prefs.setInt('lyra_dynamic_y', _lyraOffsetYDp.round());
+    await prefs.setString('lyra_gesture_single', _lyraSingleGesture);
+    await prefs.setString('lyra_gesture_double', _lyraDoubleGesture);
+    await prefs.setString('lyra_gesture_hold', _lyraHoldGesture);
+    await prefs.setString('lyra_personality', _lyraPersonality);
+    await prefs.setString('lyra_background_preset', _lyraBackgroundPreset);
+    await prefs.setString('lyra_animation_style', _lyraAnimationStyle);
+    await prefs.setString('lyra_personality_custom', _lyraCustomPersonalityController.text.trim());
     if (_lyraEnabled) {
-      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round());
+      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim());
     }
   }
 
@@ -380,6 +402,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
   }
+
+  @override
+  void dispose() {
+    _lyraCustomPersonalityController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickLyraBackground() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1400);
+    if (picked == null) return;
+    final directory = await getApplicationDocumentsDirectory();
+    final target = File('${directory.path}/lyra_dynamic_background${picked.path.toLowerCase().endsWith('.png') ? '.png' : '.jpg'}');
+    await File(picked.path).copy(target.path);
+    _lyraCustomBackgroundPath = target.path;
+    await LyraDynamicService.instance.setCustomBackground(target.path);
+    if (mounted) setState(() {});
+  }
+
+  Widget _lyraGestureDropdown(String value, ValueChanged<String> onChanged) => DropdownButtonFormField<String>(
+    value: value, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+    items: [DropdownMenuItem(value: 'expand', child: Text(t('Expandir / contraer', 'Expand / collapse'))), DropdownMenuItem(value: 'collapse', child: Text(t('Cerrar expansión', 'Close expanded mode'))), DropdownMenuItem(value: 'assistant', child: Text('Lyra Assistant')), DropdownMenuItem(value: 'play_pause', child: Text(t('Reproducir / pausar', 'Play / pause')))],
+    onChanged: (v) { if (v != null) onChanged(v); },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1251,6 +1296,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Slider(value: _lyraOffsetYDp.clamp(0, 96), min: 0, max: 96, divisions: 24, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetYDp = v), onChangeEnd: (_) => _updateLyraOptions()),
                   ]),
                 )),
+                const SizedBox(height: 12),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('Personalización de Lyra', 'Lyra customization'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    Text(t('Fondo de la isla', 'Island background'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(value: _lyraBackgroundPreset, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: [DropdownMenuItem(value: 'midnight', child: Text(t('Negro · Midnight', 'Black · Midnight'))), DropdownMenuItem(value: 'aurora', child: Text('Aurora')), DropdownMenuItem(value: 'rose', child: Text(t('Rosa oscuro', 'Dark rose'))), DropdownMenuItem(value: 'violet', child: Text(t('Violeta', 'Violet')))],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraBackgroundPreset = v); _updateLyraOptions(); } }),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(onPressed: _pickLyraBackground, icon: const Icon(Icons.image_outlined), label: Text(t('Elegir fondo personalizado', 'Choose custom background'))),
+                    if (_lyraCustomBackgroundPath != null) Text(t('Fondo personalizado aplicado', 'Custom background applied'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    const SizedBox(height: 12),
+                    Text(t('Animación del visualizador', 'Visualizer animation'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(value: _lyraAnimationStyle, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: [DropdownMenuItem(value: 'spectrum', child: Text(t('Espectro', 'Spectrum'))), DropdownMenuItem(value: 'wave', child: Text(t('Ondas', 'Waves'))), DropdownMenuItem(value: 'pulse', child: Text(t('Pulso', 'Pulse'))), DropdownMenuItem(value: 'dots', child: Text(t('Partículas', 'Particles')))],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraAnimationStyle = v); _updateLyraOptions(); } }),
+                    const SizedBox(height: 12),
+                    Text(t('Personalidad', 'Personality'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(value: _lyraPersonality, dropdownColor: const Color(0xff202027), decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: [DropdownMenuItem(value: 'default', child: Text(t('Lyra · Sarcástica y divertida', 'Lyra · Witty and playful'))), DropdownMenuItem(value: 'gentle', child: Text(t('Dulce y tranquila', 'Gentle and calm'))), DropdownMenuItem(value: 'tsundere', child: Text('Tsundere')), DropdownMenuItem(value: 'dandere', child: Text('Dandere')), DropdownMenuItem(value: 'genz', child: Text('Gen Z'))],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraPersonality = v); _updateLyraOptions(); } }),
+                    const SizedBox(height: 12),
+                    Text(t('Instrucciones de personalidad propia', 'Custom personality instructions'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    TextField(controller: _lyraCustomPersonalityController, maxLines: 3, maxLength: 500, style: const TextStyle(color: Colors.white, fontSize: 13), decoration: InputDecoration(hintText: t('Ej. Sé curiosa, usa humor seco y respuestas breves…', 'E.g. Be curious, use dry humor and concise replies…'), hintStyle: const TextStyle(color: Colors.white38), border: const OutlineInputBorder()), onSubmitted: (_) => _updateLyraOptions(), onEditingComplete: _updateLyraOptions),
+                    const SizedBox(height: 12),
+                    Text(t('Gesto de toque simple', 'Single tap gesture'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    _lyraGestureDropdown(_lyraSingleGesture, (v) { setState(() => _lyraSingleGesture = v); _updateLyraOptions(); }),
+                    Text(t('Gesto de doble toque', 'Double tap gesture'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    _lyraGestureDropdown(_lyraDoubleGesture, (v) { setState(() => _lyraDoubleGesture = v); _updateLyraOptions(); }),
+                    Text(t('Mantener presionado', 'Long press gesture'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    _lyraGestureDropdown(_lyraHoldGesture, (v) { setState(() => _lyraHoldGesture = v); _updateLyraOptions(); }),
+                    const SizedBox(height: 8),
+                    Text(t('La biblioteca de animaciones y los fondos propios se ampliarán en la siguiente iteración. Estos perfiles ya se guardan en el dispositivo.', 'The animation library and custom image backgrounds will expand in the next iteration. These presets are stored on device.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                  ]),
+                )),
+                const SizedBox(height: 12),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
+                  ListTile(
+                    leading: const Icon(Icons.notifications_active_outlined, color: Colors.white70),
+                    title: Text(t('Notificaciones y respuestas rápidas', 'Notifications and quick replies'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                    subtitle: Text(t('Permite a Lyra mostrar mensajes y responder usando las acciones que ofrece cada aplicación.', 'Allow Lyra to show messages and reply using actions provided by each app.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    trailing: TextButton(onPressed: LyraDynamicService.instance.openNotificationAccessSettings, child: Text(t('Conceder', 'Grant'))),
+                  ),
+                ])),
                 const SizedBox(height: 12),
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
                   ListTile(
