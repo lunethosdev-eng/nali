@@ -155,6 +155,8 @@ class LyraDynamicService : Service(), LyraIslandListener {
     // ------------------------------------------------------------- options
 
     private var alwaysVisible = false
+    /** True while the main Nali activity is resumed. Island stays HIDDEN (except assistant). */
+    private var appInForeground = false
     private var showRemaining = false
     private var showLiveLyrics = false
     private var visualizerEnabled = false
@@ -263,6 +265,14 @@ class LyraDynamicService : Service(), LyraIslandListener {
             ACTION_REFRESH -> { readOptions(); rebuildGeometry(); render() }
             ACTION_OPEN_ASSISTANT -> showAssistant()
             ACTION_CLOSE_ASSISTANT -> dismissAssistant()
+            ACTION_APP_FOREGROUND -> {
+                appInForeground = true
+                render()
+            }
+            ACTION_APP_BACKGROUND -> {
+                appInForeground = false
+                render()
+            }
         }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         readOptions()
@@ -590,6 +600,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
             queueVisible = queueVisible,
             toastVisible = now < toastVisibleUntil,
             lyricsVisible = lyricsVisible,
+            appInForeground = appInForeground,
             lastStateChangeAt = lastStateChangeAt,
             lastInteractionAt = lastInteractionAt
         )
@@ -1293,6 +1304,10 @@ class LyraDynamicService : Service(), LyraIslandListener {
         const val ACTION_REFRESH = "com.pokke.music.lyra.REFRESH"
         const val ACTION_OPEN_ASSISTANT = "com.pokke.music.lyra.OPEN_ASSISTANT"
         const val ACTION_CLOSE_ASSISTANT = "com.pokke.music.lyra.CLOSE_ASSISTANT"
+        /** Sent by MainActivity / Flutter when the app resumes (island must hide). */
+        const val ACTION_APP_FOREGROUND = "com.pokke.music.lyra.APP_FOREGROUND"
+        /** Sent when the app goes to background (island can appear with music). */
+        const val ACTION_APP_BACKGROUND = "com.pokke.music.lyra.APP_BACKGROUND"
         const val VOICE_MIKU = "0941b46c8e654b4e8f2d67e2cad9e17b"
         const val VOICE_TETO = "0118a35dcb604837abe7961a43e13ba8"
         const val VOICE_IRUMA = "7a99b10146774a3093447380613ac87f"
