@@ -114,6 +114,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled floating music controls and assistant surface" />
         </service>
+        <service android:name="com.pokke.music.player.LyraNotificationListener"
+            android:label="Lyra Dynamic notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
         <service android:name="com.pokke.music.player.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter></service>
         <service android:name="com.pokke.music.data.repository.DownloadForegroundService" android:exported="false" android:foregroundServiceType="dataSync" />
 
