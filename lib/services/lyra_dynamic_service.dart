@@ -32,6 +32,13 @@ class LyraDynamicService {
     }).catchError((_) {});
   }
 
+  Future<void> cacheNativeSession() async {
+    if (!supported || !SupabaseService.isLoggedIn) return;
+    final token = SupabaseService.kokoro.auth.currentSession?.accessToken;
+    if (token == null || token.isEmpty) return;
+    await _channel.invokeMethod<bool>('cacheAssistantSession', {'accessToken': token});
+  }
+
   Future<bool> hasOverlayPermission() async {
     if (!supported) return false;
     return await _channel.invokeMethod<bool>('hasOverlayPermission') ?? false;
@@ -41,8 +48,9 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('requestOverlayPermission');
   }
 
-  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0}) async {
+  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = ''}) async {
     if (!supported) return false;
+    await cacheNativeSession();
     if (!await hasOverlayPermission()) {
       await requestOverlayPermission();
       return false; // Android Settings must be completed by the user first.
@@ -61,8 +69,23 @@ class LyraDynamicService {
       'widthDp': widthDp,
       'offsetXDp': offsetXDp,
       'offsetYDp': offsetYDp,
+      'gestureSingle': gestureSingle,
+      'gestureDouble': gestureDouble,
+      'gestureHold': gestureHold,
+      'personality': personality,
+      'backgroundPreset': backgroundPreset,
+      'animationStyle': animationStyle,
+      'customPersonality': customPersonality,
     });
     return true;
+  }
+
+  Future<void> setCustomBackground(String path) async {
+    if (supported) await _channel.invokeMethod<void>('setCustomLyraBackground', {'path': path});
+  }
+
+  Future<void> openNotificationAccessSettings() async {
+    if (supported) await _channel.invokeMethod<void>('openNotificationAccessSettings');
   }
 
   Future<void> refresh() async {
@@ -95,6 +118,7 @@ class LyraDynamicService {
     List<Map<String, String>> history = const [],
     String personality = 'default',
   }) async {
+    await cacheNativeSession();
     if (!SupabaseService.isLoggedIn ||
         SupabaseService.kokoro.auth.currentSession == null) {
       throw StateError('Inicia sesión en Nali para hablar con Lyra.');
