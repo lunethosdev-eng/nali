@@ -183,6 +183,8 @@ class MainActivity : AudioServiceActivity() {
                                     .putString("personality_custom", call.argument<String>("customPersonality") ?: "")
                                     .putString("background_preset", call.argument<String>("backgroundPreset") ?: "midnight")
                                     .putString("animation_style", call.argument<String>("animationStyle") ?: "spectrum")
+                                    .putString("voice_id", call.argument<String>("voiceId") ?: com.pokke.music.player.LyraDynamicService.VOICE_SIRI)
+                                    .putBoolean("voice_output_enabled", call.argument<Boolean>("voiceOutputEnabled") ?: true)
                                     .putBoolean("enabled", true)
                                     .apply()
                                 val service = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
