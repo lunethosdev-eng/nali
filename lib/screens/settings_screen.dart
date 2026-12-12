@@ -23,6 +23,7 @@ import 'package:nali/services/account_sessions_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/services/lyra_dynamic_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:nali/screens/account_sessions_screen.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import 'package:nali/plugins/screens/plugin_store_screen.dart';
@@ -52,7 +53,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _lyraAlwaysVisible = false;
   bool _lyraShowRemaining = false;
   bool _lyraLiveLyrics = false;
+  bool _lyraVisualizer = false;
+  bool _lyraHaptics = true;
+  bool _lyraGlass = true;
+  bool _lyraChromatic = true;
+  String _lyraCornerStyle = 'pill';
+  String _lyraSpringProfile = 'expressive';
   bool _lyraOverlayPermission = false;
+  double _lyraHeightDp = 64;
   double _lyraWidthDp = 260;
   double _lyraOffsetXDp = 0;
   double _lyraOffsetYDp = 0;
@@ -97,6 +105,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lyraAlwaysVisible = prefs.getBool('lyra_dynamic_always') ?? false;
       _lyraShowRemaining = prefs.getBool('lyra_dynamic_remaining') ?? false;
       _lyraLiveLyrics = prefs.getBool('lyra_dynamic_live_lyrics') ?? false;
+      _lyraVisualizer = prefs.getBool('lyra_dynamic_visualizer') ?? false;
+      _lyraHaptics = prefs.getBool('lyra_dynamic_haptics') ?? true;
+      _lyraGlass = prefs.getBool('lyra_dynamic_glass') ?? true;
+      _lyraChromatic = prefs.getBool('lyra_dynamic_chromatic') ?? true;
+      _lyraHeightDp = (prefs.getInt('lyra_dynamic_height') ?? 64).toDouble();
+      _lyraCornerStyle = prefs.getString('lyra_dynamic_corner') ?? 'pill';
+      _lyraSpringProfile = prefs.getString('lyra_dynamic_spring') ?? 'expressive';
       _lyraWidthDp = (prefs.getInt('lyra_dynamic_width') ?? 260).toDouble();
       _lyraOffsetXDp = (prefs.getInt('lyra_dynamic_x') ?? 0).toDouble();
       _lyraOffsetYDp = (prefs.getInt('lyra_dynamic_y') ?? 0).toDouble();
@@ -118,6 +133,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       alwaysVisible: _lyraAlwaysVisible,
       showRemaining: _lyraShowRemaining,
       showLiveLyrics: _lyraLiveLyrics,
+      visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics,
+      glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic,
+      heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile,
       widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(),
     );
     final permission = await LyraDynamicService.instance.hasOverlayPermission();
@@ -134,12 +152,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setBool('lyra_dynamic_always', _lyraAlwaysVisible);
     await prefs.setBool('lyra_dynamic_remaining', _lyraShowRemaining);
     await prefs.setBool('lyra_dynamic_live_lyrics', _lyraLiveLyrics);
+    await prefs.setBool('lyra_dynamic_visualizer', _lyraVisualizer);
+    await prefs.setBool('lyra_dynamic_haptics', _lyraHaptics);
+    await prefs.setBool('lyra_dynamic_glass', _lyraGlass);
+    await prefs.setBool('lyra_dynamic_chromatic', _lyraChromatic);
+    await prefs.setInt('lyra_dynamic_height', _lyraHeightDp.round());
+    await prefs.setString('lyra_dynamic_corner', _lyraCornerStyle);
+    await prefs.setString('lyra_dynamic_spring', _lyraSpringProfile);
     await prefs.setInt('lyra_dynamic_width', _lyraWidthDp.round());
     await prefs.setInt('lyra_dynamic_x', _lyraOffsetXDp.round());
     await prefs.setInt('lyra_dynamic_y', _lyraOffsetYDp.round());
     if (_lyraEnabled) {
-      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round());
+      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round());
     }
+  }
+
+  Future<void> _setLyraVisualizer(bool enabled) async {
+    if (enabled) {
+      final status = await Permission.microphone.status;
+      if (!status.isGranted) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Primero inicia Lyra Assistant y concede el permiso de audio. Android exige ese permiso técnico para leer el audio de BitChord; el visualizador no graba el micrófono.', 'First start Lyra Assistant and grant audio permission. Android requires this technical permission to read BitChord output; the visualizer does not record the microphone.'))));
+        return;
+      }
+    }
+    if (mounted) setState(() => _lyraVisualizer = enabled);
+    await _updateLyraOptions();
   }
 
   Future<void> _refreshLyraPermission() async {
@@ -1154,6 +1191,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: _lyraLiveLyrics,
                     onChanged: (v) { setState(() => _lyraLiveLyrics = v); _updateLyraOptions(); },
                   ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: const Text('Visualizador musical real', style: TextStyle(color: Colors.white)),
+                    subtitle: Text(t('Requiere el permiso de audio que se concede al iniciar Lyra Assistant. Analiza BitChord, no graba el micrófono.', 'Requires the audio permission granted when starting Lyra Assistant. Analyzes BitChord, does not record the microphone.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    value: _lyraVisualizer,
+                    onChanged: _setLyraVisualizer,
+                  ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Respuesta háptica', 'Haptic feedback'), style: const TextStyle(color: Colors.white)),
+                    value: _lyraHaptics,
+                    onChanged: (v) { setState(() => _lyraHaptics = v); _updateLyraOptions(); },
+                  ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: const Text('Liquid Glass avanzado', style: TextStyle(color: Colors.white)),
+                    value: _lyraGlass,
+                    onChanged: (v) { setState(() => _lyraGlass = v); _updateLyraOptions(); },
+                  ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Dispersión cromática', 'Chromatic dispersion'), style: const TextStyle(color: Colors.white)),
+                    value: _lyraChromatic,
+                    onChanged: (v) { setState(() => _lyraChromatic = v); _updateLyraOptions(); },
+                  ),
                 ])),
                 const SizedBox(height: 12),
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: Padding(
@@ -1163,6 +1225,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 8),
                     Text(t('Ancho · ${_lyraWidthDp.round()} dp', 'Width · ${_lyraWidthDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     Slider(value: _lyraWidthDp, min: 190, max: 340, divisions: 15, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraWidthDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                    Text(t('Altura · ${_lyraHeightDp.round()} dp', 'Height · ${_lyraHeightDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Slider(value: _lyraHeightDp, min: 48, max: 104, divisions: 14, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraHeightDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                    Text(t('Forma', 'Shape'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(
+                      value: _lyraCornerStyle,
+                      dropdownColor: const Color(0xff202027),
+                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: [DropdownMenuItem(value: 'pill', child: Text(t('Píldora', 'Pill'))), DropdownMenuItem(value: 'rounded', child: Text(t('Redondeada', 'Rounded'))), DropdownMenuItem(value: 'soft', child: Text(t('Suave', 'Soft'))), DropdownMenuItem(value: 'squircle', child: Text('Squircle'))],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraCornerStyle = v); _updateLyraOptions(); } },
+                    ),
+                    const SizedBox(height: 10),
+                    Text(t('Perfil de animación', 'Animation profile'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    DropdownButtonFormField<String>(
+                      value: _lyraSpringProfile,
+                      dropdownColor: const Color(0xff202027),
+                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                      items: [DropdownMenuItem(value: 'expressive', child: Text(t('Expressive', 'Expressive'))), DropdownMenuItem(value: 'soft', child: Text(t('Suave', 'Soft'))), DropdownMenuItem(value: 'bouncy', child: Text(t('Elástico', 'Bouncy')))],
+                      onChanged: (v) { if (v != null) { setState(() => _lyraSpringProfile = v); _updateLyraOptions(); } },
+                    ),
+                    const SizedBox(height: 10),
                     Text(t('Posición horizontal · ${_lyraOffsetXDp.round()} dp', 'Horizontal position · ${_lyraOffsetXDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     Slider(value: _lyraOffsetXDp, min: -120, max: 120, divisions: 24, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetXDp = v), onChangeEnd: (_) => _updateLyraOptions()),
                     Text(t('Desplazamiento vertical · ${_lyraOffsetYDp.round()} dp', 'Vertical offset · ${_lyraOffsetYDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
