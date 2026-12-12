@@ -48,17 +48,45 @@ jobs:
         run: flutter pub get
       - name: Analyze project
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Build universal APK
+      - name: Build universal APK (retry transient repository failures)
+        shell: bash
         run: |
-          flutter build apk --release --no-tree-shake-icons
+          set -euo pipefail
           mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-release.apk artifacts/nali-android-universal.apk
-      - name: Build ABI-specific APKs
+          for attempt in 1 2 3 4; do
+            echo "Universal APK build attempt ${attempt}/4"
+            if flutter build apk --release --no-tree-shake-icons; then
+              cp build/app/outputs/flutter-apk/app-release.apk artifacts/nali-android-universal.apk
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "Universal APK build failed after 4 attempts."
+              exit 1
+            fi
+            delay=$((attempt * 45))
+            echo "Build failed; waiting ${delay}s before retry (helps with Maven Central HTTP 429)."
+            sleep "$delay"
+          done
+      - name: Build ABI-specific APKs (retry transient repository failures)
+        shell: bash
         run: |
-          flutter build apk --release --split-per-abi --no-tree-shake-icons
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk artifacts/
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk artifacts/
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk artifacts/
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            echo "ABI APK build attempt ${attempt}/4"
+            if flutter build apk --release --split-per-abi --no-tree-shake-icons; then
+              cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk artifacts/
+              cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk artifacts/
+              cp build/app/outputs/flutter-apk/app-x86_64-release.apk artifacts/
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "ABI APK build failed after 4 attempts."
+              exit 1
+            fi
+            delay=$((attempt * 45))
+            echo "Build failed; waiting ${delay}s before retry (helps with Maven Central HTTP 429)."
+            sleep "$delay"
+          done
       - name: Verify APK outputs
         run: |
           test -s artifacts/nali-android-universal.apk
