@@ -97,6 +97,12 @@ data class LyraSnapshot(
     val queueVisible: Boolean = false,
     val toastVisible: Boolean = false,
     val lyricsVisible: Boolean = false,
+    /**
+     * When the main Nali activity is in the foreground the island stays HIDDEN
+     * (except for the assistant, which can still open on top). This matches the
+     * iOS behaviour where the Dynamic Island only appears once the app is closed.
+     */
+    val appInForeground: Boolean = false,
     /** Wall-clock of the last user interaction, used for auto-collapse. */
     val lastInteractionAt: Long = 0L,
     /** Wall-clock of the last state change, used for transient states. */
@@ -204,13 +210,20 @@ class LyraIslandController(
     }
 
     private fun pickState(s: LyraSnapshot, now: Long): LyraState {
-        // 1. Assistant always wins — the user is talking to it.
+        // 1. Assistant always wins — the user is talking to it (even while the app is open).
         if (s.assistantVisible) return LyraState.EXPANDED
 
-        // 2. Queue sheet.
+        // 2. When the main Nali activity is in the foreground the island stays hidden.
+        //    This matches iOS: Dynamic Island only appears once the app is closed.
+        //    Queue and toasts are also suppressed while the user is inside the app.
+        if (s.appInForeground) {
+            return if (s.alwaysVisible) LyraState.IDLE else LyraState.HIDDEN
+        }
+
+        // 3. Queue sheet.
         if (s.queueVisible) return LyraState.EXPANDED
 
-        // 3. Explicit user expansion, but only while it is still "fresh". Without this the
+        // 4. Explicit user expansion, but only while it is still "fresh". Without this the
         // island would stay open forever after a single tap, because the intent is sticky.
         if (intent.wantsExpanded) {
             val since = maxOf(intent.expandedAt, s.lastInteractionAt)
@@ -227,25 +240,25 @@ class LyraIslandController(
             intent = intent.requestCollapse()
         }
 
-        // 4. Toast, but only while fresh.
+        // 5. Toast, but only while fresh.
         if (s.toastVisible && now - s.lastStateChangeAt < toastTimeoutMs) {
             return LyraState.TOAST
         }
 
-        // 5. Notification preview.
+        // 6. Notification preview.
         if (s.notificationVisible) return LyraState.COMPACT
 
-        // 6. Both media sources active -> split card.
+        // 7. Both media sources active -> split card with liquid separation.
         if (s.musicAvailable && s.timerActive) return LyraState.SPLIT
 
-        // 7/8. Single source -> compact pill.
+        // 8/9. Single source -> compact pill.
         if (s.musicAvailable) return LyraState.COMPACT
         if (s.timerActive) return LyraState.COMPACT
 
-        // 9. Always-on idle dot.
+        // 10. Always-on idle dot.
         if (s.alwaysVisible) return LyraState.IDLE
 
-        // 10. Nothing.
+        // 11. Nothing.
         return LyraState.HIDDEN
     }
 
