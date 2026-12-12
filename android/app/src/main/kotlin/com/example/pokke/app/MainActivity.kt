@@ -6,6 +6,11 @@ import android.os.Bundle
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.provider.Settings
+import android.net.Uri
+import android.media.MediaRecorder
+import java.io.File
+import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,13 +36,31 @@ class MainActivity : AudioServiceActivity() {
         PlayerController.init(this)
         PokkeAndroidPlayerHost.install(applicationContext)
         PokkeCanvasPlayerHost.install(applicationContext)
+        val lyraPrefs = getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE)
+        if (lyraPrefs.getBoolean("enabled", false) && (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))) {
+            ContextCompat.startForegroundService(this, Intent(this, com.pokke.music.player.LyraDynamicService::class.java))
+        }
+        if (intent.getBooleanExtra("nali_open_lyra_assistant", false)) {
+            pendingLyraAssistantRequest = true
+            intent.removeExtra("nali_open_lyra_assistant")
+        }
     }
 
     private val audioChannel = "com.pokke.app/audio_output"
+    private var lyraChannel: MethodChannel? = null
+    private var pendingLyraAssistantRequest = false
+    private var lyraRecorder: MediaRecorder? = null
+    private var lyraRecordingInterrupted = false
+    private var lyraRecordingFile: File? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("nali_open_lyra_assistant", false)) {
+            if (lyraChannel != null) lyraChannel?.invokeMethod("openAssistant", null)
+            else pendingLyraAssistantRequest = true
+            intent.removeExtra("nali_open_lyra_assistant")
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -84,9 +107,131 @@ class MainActivity : AudioServiceActivity() {
                     result.notImplemented()
                 }
             }
+        lyraChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/lyra_dynamic")
+        lyraChannel?.setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "consumePendingAssistantRequest" -> {
+                            val pending = pendingLyraAssistantRequest
+                            pendingLyraAssistantRequest = false
+                            result.success(pending)
+                        }
+                        "hasOverlayPermission" -> result.success(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
+                        "requestOverlayPermission" -> {
+                            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+                                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                            }
+                            result.success(true)
+                        }
+                        "startOverlay" -> {
+                            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+                                result.error("overlay_permission", "Android no ha concedido el permiso de superposición", null)
+                            } else {
+                                val prefs = getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE)
+                                prefs.edit()
+                                    .putBoolean("always_visible", call.argument<Boolean>("alwaysVisible") ?: false)
+                                    .putBoolean("show_remaining", call.argument<Boolean>("showRemaining") ?: false)
+                                    .putBoolean("show_live_lyrics", call.argument<Boolean>("showLiveLyrics") ?: false)
+                                    .putInt("width_dp", call.argument<Int>("widthDp") ?: 260)
+                                    .putInt("offset_x_dp", call.argument<Int>("offsetXDp") ?: 0)
+                                    .putInt("offset_y_dp", call.argument<Int>("offsetYDp") ?: 0)
+                                    .putBoolean("enabled", true)
+                                    .apply()
+                                val service = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
+                                ContextCompat.startForegroundService(this, service)
+                                result.success(true)
+                            }
+                        }
+                        "refreshOverlay" -> {
+                            val service = Intent(this, com.pokke.music.player.LyraDynamicService::class.java).setAction(com.pokke.music.player.LyraDynamicService.ACTION_REFRESH)
+                            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, service) else startService(service)
+                            result.success(true)
+                        }
+                        "stopOverlay" -> {
+                            startService(Intent(this, com.pokke.music.player.LyraDynamicService::class.java).setAction(com.pokke.music.player.LyraDynamicService.ACTION_STOP))
+                            result.success(true)
+                        }
+                        "startLyraRecording" -> {
+                            if (lyraRecorder != null) error("La grabación ya está activa")
+                            lyraRecordingInterrupted = false
+                            val opusOggSupported = Build.VERSION.SDK_INT >= 29
+                            val file = File(cacheDir, "lyra-humming-${System.currentTimeMillis()}.${if (opusOggSupported) "ogg" else "3gp"}")
+                            @Suppress("DEPRECATION") val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+                            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                            recorder.setOutputFormat(if (opusOggSupported) MediaRecorder.OutputFormat.OGG else MediaRecorder.OutputFormat.THREE_GPP)
+                            recorder.setAudioEncoder(if (opusOggSupported) MediaRecorder.AudioEncoder.OPUS else MediaRecorder.AudioEncoder.AMR_NB)
+                            recorder.setAudioSamplingRate(if (opusOggSupported) 48000 else 8000)
+                            recorder.setAudioEncodingBitRate(if (opusOggSupported) 96000 else 12200)
+                            recorder.setOutputFile(file.absolutePath)
+                            try {
+                                recorder.prepare()
+                                recorder.start()
+                                lyraRecorder = recorder
+                                lyraRecordingFile = file
+                                result.success(true)
+                            } catch (recordError: Throwable) {
+                                runCatching { recorder.reset() }
+                                recorder.release()
+                                file.delete()
+                                throw recordError
+                            }
+                        }
+                        "stopLyraRecording" -> {
+                            if (lyraRecordingInterrupted) {
+                                lyraRecordingInterrupted = false
+                                error("La grabación se canceló porque Nali dejó de estar visible.")
+                            }
+                            val recorder = lyraRecorder ?: error("No hay una grabación activa")
+                            val file = lyraRecordingFile
+                            try {
+                                recorder.stop()
+                            } catch (recordError: Throwable) {
+                                file?.delete()
+                                throw recordError
+                            } finally {
+                                runCatching { recorder.reset() }
+                                recorder.release()
+                                lyraRecorder = null
+                                lyraRecordingFile = null
+                            }
+                            if (file == null || !file.isFile) error("No se encontró el archivo de audio")
+                            result.success(mapOf("path" to file.absolutePath, "mimeType" to if (Build.VERSION.SDK_INT >= 29) "audio/ogg" else "audio/3gpp"))
+                        }
+                        "cancelLyraRecording" -> {
+                            runCatching { lyraRecorder?.stop() }
+                            lyraRecorder?.release()
+                            lyraRecorder = null
+                            lyraRecordingFile?.delete()
+                            lyraRecordingFile = null
+                            lyraRecordingInterrupted = false
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Throwable) {
+                    result.error("lyra_error", error.localizedMessage ?: "Lyra operation failed", null)
+                }
+            }
+    }
+
+    override fun onStop() {
+        if (lyraRecorder != null) {
+            runCatching { lyraRecorder?.stop() }
+            runCatching { lyraRecorder?.reset() }
+            lyraRecorder?.release()
+            lyraRecorder = null
+            lyraRecordingFile?.delete()
+            lyraRecordingFile = null
+            lyraRecordingInterrupted = true
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
+        runCatching { lyraRecorder?.stop() }
+        lyraRecorder?.release()
+        lyraRecorder = null
+        lyraRecordingFile?.delete()
         bridgeScope.cancel()
         super.onDestroy()
     }
