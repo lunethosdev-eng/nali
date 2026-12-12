@@ -32,6 +32,7 @@
     import android.widget.ProgressBar
     import android.widget.SeekBar
     import android.widget.LinearLayout
+    import android.widget.FrameLayout
     import android.widget.ScrollView
     import android.widget.ImageView
     import coil.load
@@ -290,7 +291,7 @@
             lyricScroll = ScrollView(this).apply {
                 isFillViewport = false
                 visibility = View.GONE
-                addView(lyricPanel, ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT))
+                addView(lyricPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             }
             container.addView(lyricScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)))
             queuePreview = TextView(this).apply {
@@ -300,7 +301,7 @@
             container.addView(queuePreview)
             container.setOnTouchListener { _, event -> handleTouch(event) }
             root = container
-            val safeTop = if (Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
+            val safeTop = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
             val width = getSharedPreferences(PREFS, 0).getInt("width_dp", 260).coerceIn(190, 340)
             val lp = WindowManager.LayoutParams(
                 dp(width), WindowManager.LayoutParams.WRAP_CONTENT,
@@ -416,7 +417,7 @@
             }
             val lp = params ?: return
             val prefs = getSharedPreferences(PREFS, 0)
-            val safeTop = if (Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
+            val safeTop = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.displayCutout?.safeInsetTop ?: 0 else dp(24)
             val desiredWidth = if (expanded || headsetConnected) maxOf(320, prefs.getInt("width_dp", 260)) else prefs.getInt("width_dp", 260).coerceIn(190, 340)
             val screenMaxWidth = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(190))
             lp.width = dp(desiredWidth).coerceAtMost(screenMaxWidth)
