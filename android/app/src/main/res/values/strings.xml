@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyra_app_name">Nali</string>
+    <string name="lyra_accessibility_description">Permite que Lyra detecte una pulsación larga del botón de encendido para abrir el asistente. Solo se usa si lo activas en los ajustes de Lyra Dynamic.</string>
+</resources>

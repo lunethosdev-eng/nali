@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.abs
 import kotlin.math.cos
@@ -21,6 +23,15 @@ import kotlin.math.sin
  * Everything is allocation-free at steady state: paints are reused, paths are reset
  * in place, and text is measured with [Paint.breakText] instead of TextUtils so we
  * do not create intermediate CharSequences every frame.
+ *
+ * ## V2 design language
+ * The expanded surface is modelled on the real iOS Dynamic Island music card:
+ * artwork on the left, title/artist beside it, a live waveform pinned top-right,
+ * a hairline scrubber flanked by elapsed / remaining timestamps, and a five-slot
+ * transport row where the play/pause control is the only *filled* element.
+ * The assistant is no longer a separate window: it renders here as a Siri-style
+ * particle orb that morphs cluster -> ring -> orbit while the status label types
+ * out what Lyra is doing.
  */
 object LyraPainters {
 
@@ -44,13 +55,53 @@ object LyraPainters {
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
+    private val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        letterSpacing = 0.02f
+    }
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val tmpPath = Path()
     private val tmpRect = RectF()
     private val srcRect = Rect()
+
+    /** Cached halo shader for the assistant orb, rebuilt only when its radius changes. */
+    private var haloShader: RadialGradient? = null
+    private var haloRadius = -1f
+
+    /**
+     * 0..1 strength of the glass treatment. Pushed in by [LyraIslandView] from the
+     * `glass_intensity` preference so every highlight, sheen and bloom scales together.
+     */
+    var glassIntensity: Float = 1f
+
+    /** `midnight` / `aurora` / `rose` / `violet` — controls the ambient accent bloom. */
+    var backgroundPreset: String = "aurora"
+
+    /** `spectrum` / `wave` / `pulse` / `dots` — mirrors the `animation_style` preference. */
+    var visualizerStyle: String = "spectrum"
+
+    /** Tint of the ambient bloom behind the card, derived from the background preset. */
+    private fun bloomColor(accent: Int): Int = when (backgroundPreset) {
+        "midnight" -> Color.WHITE
+        "rose" -> 0xFFFF6FA5.toInt()
+        "violet" -> 0xFF9B7BFF.toInt()
+        else -> accent
+    }
+
+    /** Multiplier applied to every decorative highlight. */
+    private val glass: Float get() = glassIntensity.coerceIn(0.15f, 1f)
+
+    /** Multiplier applied to the accent bloom behind artwork / cards. */
+    private val bloom: Float
+        get() = when (backgroundPreset) {
+            "plain" -> 0.35f
+            "noir" -> 0.6f
+            else -> 1f
+        } * glass
 
     // -------------------------------------------------------------- entry
 
@@ -71,16 +122,17 @@ object LyraPainters {
         alpha: Float,
         inset: Inset,
         geometry: LyraGeometry,
-        density: Float
+        density: Float,
+        timeMs: Long = System.currentTimeMillis()
     ) {
         if (alpha <= 0.01f) return
         when (content) {
             LyraContent.NONE, LyraContent.CAMERA_DOT -> Unit
             LyraContent.MUSIC_MINI -> drawMusicMini(canvas, media, levels, pulse, alpha, inset, geometry)
-            LyraContent.MUSIC_FULL -> drawMusicFull(canvas, media, levels, pulse, alpha, inset, geometry)
-            LyraContent.SPLIT_MUSIC_TIMER -> drawSplit(canvas, media, timer, levels, pulse, alpha, inset, geometry)
+            LyraContent.MUSIC_FULL -> drawMusicFull(canvas, media, levels, pulse, alpha, inset, geometry, timeMs)
+            LyraContent.SPLIT_MUSIC_TIMER -> drawSplit(canvas, media, timer, levels, pulse, alpha, inset, geometry, timeMs)
             LyraContent.NOTIFICATION -> drawNotification(canvas, notification, alpha, inset, geometry)
-            LyraContent.ASSISTANT -> drawAssistant(canvas, assistant, alpha, inset, geometry)
+            LyraContent.ASSISTANT -> drawAssistant(canvas, assistant, alpha, inset, geometry, timeMs)
             LyraContent.TOAST -> drawToast(canvas, toastIcon, toastTitle, toastText, alpha, inset, geometry)
             LyraContent.QUEUE -> drawQueue(canvas, queue, media, alpha, inset, geometry)
         }
@@ -127,6 +179,16 @@ object LyraPainters {
 
     // --------------------------------------------------------- expanded card
 
+    /**
+     * The hero state. Laid out like the iOS 26 music island:
+     *
+     *  ┌──────────────────────────────────────────────┐
+     *  │ ▛▀▀▜   Title                      ▁▃▅▂▇      │
+     *  │ ▙▄▄▟   Artist                                │
+     *  │  0:42  ──────────●──────────────────  -2:31  │
+     *  │        ⟲15   ⏮   (▶)   ⏭   15⟳              │
+     *  └──────────────────────────────────────────────┘
+     */
     private fun drawMusicFull(
         canvas: Canvas,
         media: LyraMedia,
@@ -134,61 +196,114 @@ object LyraPainters {
         pulse: Float,
         alpha: Float,
         inset: Inset,
-        g: LyraGeometry
+        g: LyraGeometry,
+        timeMs: Long
     ) {
+        drawInnerGlass(canvas, inset, g, alpha)
+
         val pad = g.dp(16f)
-        val artSize = g.dp(52f)
+        val artSize = g.dp(56f)
         val artLeft = inset.left + pad
         val artTop = inset.top + pad
-        drawArtwork(canvas, media.artwork, artLeft, artTop, artSize, artSize, g.dp(12f), alpha, media.accent)
+
+        // Artwork with a soft accent bloom behind it, so the card feels lit by the cover.
+        shapePaint.color = withAlpha(bloomColor(media.accent), 0.22f * alpha * bloom)
+        canvas.drawCircle(artLeft + artSize / 2f, artTop + artSize / 2f, artSize * 0.82f, shapePaint)
+        drawArtwork(canvas, media.artwork, artLeft, artTop, artSize, artSize, g.dp(13f), alpha, media.accent)
+
+        // Live waveform pinned to the top-right corner, exactly like iOS.
+        val waveW = g.dp(26f)
+        val waveH = g.dp(16f)
+        val waveRight = inset.right - pad
+        val waveTop = artTop + g.dp(4f)
+        drawMiniWave(canvas, levels, waveRight - waveW, waveTop, waveW, waveH, media.accent, pulse, alpha, media.isPlaying)
 
         val textLeft = artLeft + artSize + g.dp(14f)
-        val textRight = inset.right - pad
-        val titleSize = g.dp(14.5f)
-        val artistSize = g.dp(11.5f)
+        val textRight = waveRight - waveW - g.dp(10f)
+        val titleSize = g.dp(15f)
+        val artistSize = g.dp(12.5f)
 
         primary.textSize = titleSize
-        primary.color = withAlpha(Color.WHITE, 0.97f * alpha)
-        val titleY = artTop + titleSize * 0.95f
+        primary.color = withAlpha(Color.WHITE, 0.98f * alpha)
+        val titleY = artTop + titleSize * 0.92f
         drawEllipsized(canvas, media.title.ifBlank { "Nali" }, textLeft, titleY, textRight - textLeft, primary)
 
         secondary.textSize = artistSize
-        secondary.color = withAlpha(Color.WHITE, 0.55f * alpha)
-        val artistY = titleY + artistSize * 1.5f
+        secondary.color = withAlpha(Color.WHITE, 0.56f * alpha)
+        val artistY = titleY + artistSize * 1.62f
         drawEllipsized(canvas, media.artist.ifBlank { "Reproduciendo" }, textLeft, artistY, textRight - textLeft, secondary)
 
-        // Live waveform strip under the artist, tinted with the accent.
-        val waveTop = artistY + g.dp(6f)
-        val waveH = g.dp(14f)
-        drawWaveStrip(canvas, levels, textLeft, waveTop, textRight, waveH, media.accent, pulse, alpha)
-
-        // Scrubber.
-        val barY = inset.bottom - g.dp(50f)
-        val barLeft = inset.left + g.dp(18f)
-        val barRight = inset.right - g.dp(18f)
+        // ---- scrubber with elapsed / remaining timestamps
+        val barY = artTop + artSize + g.dp(18f)
         val frac = if (media.durationMs > 0) {
             (media.positionMs.toFloat() / media.durationMs).coerceIn(0f, 1f)
         } else 0f
 
-        strokePaint.strokeWidth = g.dp(3f)
+        monoPaint.textSize = g.dp(9f)
+        monoPaint.color = withAlpha(Color.WHITE, 0.5f * alpha)
+        val elapsed = formatDuration(media.positionMs)
+        val remaining = "-" + formatDuration((media.durationMs - media.positionMs).coerceAtLeast(0L))
+        val elapsedW = monoPaint.measureText(elapsed)
+        val remainingW = monoPaint.measureText(remaining)
+        val barLeft = inset.left + pad + elapsedW + g.dp(10f)
+        val barRight = inset.right - pad - remainingW - g.dp(10f)
+
+        canvas.drawText(elapsed, inset.left + pad, barY + g.dp(3f), monoPaint)
+        monoPaint.color = withAlpha(Color.WHITE, 0.4f * alpha)
+        canvas.drawText(remaining, inset.right - pad - remainingW, barY + g.dp(3f), monoPaint)
+
+        // Track + fill + thumb, hairline thin like iOS.
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.color = withAlpha(Color.WHITE, 0.14f * alpha)
+        strokePaint.strokeWidth = g.dp(3.5f)
+        strokePaint.color = withAlpha(Color.WHITE, 0.16f * alpha)
         canvas.drawLine(barLeft, barY, barRight, barY, strokePaint)
 
         val filledRight = barLeft + (barRight - barLeft) * frac
-        strokePaint.color = withAlpha(Color.WHITE, 0.88f * alpha)
-        canvas.drawLine(barLeft, barY, filledRight, barY, strokePaint)
-
+        if (frac > 0f) {
+            strokePaint.color = withAlpha(Color.WHITE, 0.92f * alpha)
+            canvas.drawLine(barLeft, barY, filledRight, barY, strokePaint)
+        }
         shapePaint.color = withAlpha(Color.WHITE, 0.98f * alpha)
-        canvas.drawCircle(filledRight, barY, g.dp(4.4f), shapePaint)
+        canvas.drawCircle(filledRight, barY, g.dp(4.2f), shapePaint)
 
-        // Transport row.
-        val cy = inset.bottom - g.dp(24f)
+        // ---- transport row: 15-back, prev, filled play/pause, next, 15-forward
+        val cy = inset.bottom - g.dp(30f)
         val cx = inset.centerX
-        val spacing = g.dp(46f)
-        drawPrevious(canvas, cx - spacing, cy, g.dp(9f), alpha)
-        drawPlayPause(canvas, cx, cy, g.dp(11f), media.isPlaying, alpha)
-        drawNext(canvas, cx + spacing, cy, g.dp(9f), alpha)
+        val step = g.dp(44f)
+        drawSkip(canvas, cx - step * 2f, cy, g.dp(10f), forward = false, alpha = alpha, g = g)
+        drawPrevious(canvas, cx - step, cy, g.dp(8.5f), alpha)
+        drawPlayPauseButton(canvas, cx, cy, g.dp(21f), media.isPlaying, alpha, media.accent, g)
+        drawNext(canvas, cx + step, cy, g.dp(8.5f), alpha)
+        drawSkip(canvas, cx + step * 2f, cy, g.dp(10f), forward = true, alpha = alpha, g = g)
+    }
+
+    /**
+     * A very subtle inner highlight + bottom hairline that turns the flat black
+     * island into a piece of glass. Drawn under the content, never over it.
+     */
+    private fun drawInnerGlass(canvas: Canvas, inset: Inset, g: LyraGeometry, alpha: Float) {
+        // Top inner highlight: a thin bright arc that fades out.
+        strokePaint.strokeWidth = g.dp(1.2f)
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.color = withAlpha(Color.WHITE, 0.10f * alpha * glass)
+        val r = g.dp(18f)
+        tmpRect.set(
+            inset.left + g.dp(10f),
+            inset.top + g.dp(1f),
+            inset.right - g.dp(10f),
+            inset.top + g.dp(1f) + r * 2f
+        )
+        canvas.drawArc(tmpRect, 200f, 140f, false, strokePaint)
+
+        // Bottom inner shadow so the card looks recessed into the display.
+        strokePaint.color = withAlpha(Color.BLACK, 0.22f * alpha * glass)
+        tmpRect.set(
+            inset.left + g.dp(12f),
+            inset.bottom - g.dp(1f) - r * 2f,
+            inset.right - g.dp(12f),
+            inset.bottom - g.dp(1f)
+        )
+        canvas.drawArc(tmpRect, 20f, 140f, false, strokePaint)
     }
 
     // ------------------------------------------------------------ split card
@@ -201,7 +316,8 @@ object LyraPainters {
         pulse: Float,
         alpha: Float,
         inset: Inset,
-        g: LyraGeometry
+        g: LyraGeometry,
+        timeMs: Long
     ) {
         val pad = g.dp(12f)
         val artSize = g.dp(38f)
@@ -210,7 +326,7 @@ object LyraPainters {
         drawArtwork(canvas, media.artwork, artLeft, artTop, artSize, artSize, g.dp(9f), alpha, media.accent)
 
         val textLeft = artLeft + artSize + g.dp(10f)
-        val textRight = inset.right - g.dp(62f)
+        val textRight = inset.right - g.dp(64f)
         primary.textSize = g.dp(12.5f)
         primary.color = withAlpha(Color.WHITE, 0.96f * alpha)
         drawEllipsized(canvas, media.title.ifBlank { "Nali" }, textLeft, inset.centerY - g.dp(2f), textRight - textLeft, primary)
@@ -219,27 +335,67 @@ object LyraPainters {
         secondary.color = withAlpha(Color.WHITE, 0.5f * alpha)
         drawEllipsized(canvas, media.artist.ifBlank { "Reproduciendo" }, textLeft, inset.centerY + g.dp(13f), textRight - textLeft, secondary)
 
-        // Timer ring on the right.
+        // Timer ring on the right, with a soft breathing glow while it runs.
         val ringCx = inset.right - g.dp(30f)
         val ringCy = inset.centerY
         val ringR = g.dp(15f)
+        val frac = if (timer.totalMs > 0) {
+            (timer.remainingMs.toFloat() / timer.totalMs).coerceIn(0f, 1f)
+        } else 0f
+
+        shapePaint.color = withAlpha(media.accentSecondary, 0.14f * alpha)
+        canvas.drawCircle(ringCx, ringCy, ringR + g.dp(3f), shapePaint)
+
         strokePaint.strokeWidth = g.dp(3f)
         strokePaint.strokeCap = Paint.Cap.ROUND
         strokePaint.color = withAlpha(Color.WHITE, 0.12f * alpha)
         canvas.drawCircle(ringCx, ringCy, ringR, strokePaint)
 
-        val frac = if (timer.totalMs > 0) {
-            (timer.remainingMs.toFloat() / timer.totalMs).coerceIn(0f, 1f)
-        } else 0f
         strokePaint.color = withAlpha(media.accentSecondary, 0.95f * alpha)
         tmpRect.set(ringCx - ringR, ringCy - ringR, ringCx + ringR, ringCy + ringR)
         canvas.drawArc(tmpRect, -90f, 360f * frac, false, strokePaint)
 
-        primary.textSize = g.dp(9.5f)
-        primary.color = withAlpha(Color.WHITE, 0.9f * alpha)
-        primary.textAlign = Paint.Align.CENTER
-        canvas.drawText(formatDuration(timer.remainingMs), ringCx, ringCy + g.dp(3.2f), primary)
-        primary.textAlign = Paint.Align.LEFT
+        monoPaint.textSize = g.dp(9f)
+        monoPaint.color = withAlpha(Color.WHITE, 0.92f * alpha)
+        monoPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(formatDuration(timer.remainingMs), ringCx, ringCy + g.dp(3.2f), monoPaint)
+        monoPaint.textAlign = Paint.Align.LEFT
+    }
+
+    /**
+     * Contents of the detached satellite bubble: a progress ring plus the live countdown.
+     * The bubble only exists in the liquid split state, so this is what makes the
+     * detachment meaningful instead of purely decorative.
+     */
+    fun drawSatelliteBubble(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        remainingMs: Long,
+        totalMs: Long,
+        accent: Int,
+        alpha: Float,
+        g: LyraGeometry
+    ) {
+        if (alpha <= 0.02f || radius <= 1f) return
+        val ringR = radius * 0.72f
+        val frac = if (totalMs > 0) (remainingMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+
+        strokePaint.strokeWidth = g.dp(2.2f)
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.color = withAlpha(255, 0.14f * alpha)
+        canvas.drawCircle(cx, cy, ringR, strokePaint)
+
+        strokePaint.color = withAlpha(accent, 0.95f * alpha)
+        tmpRect.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
+        canvas.drawArc(tmpRect, -90f, 360f * frac, false, strokePaint)
+
+        monoPaint.textSize = radius * 0.44f
+        monoPaint.color = withAlpha(255, 0.95f * alpha)
+        monoPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(formatDuration(remainingMs), cx, cy + radius * 0.15f, monoPaint)
+        monoPaint.textAlign = Paint.Align.LEFT
     }
 
     // ----------------------------------------------------------- notification
@@ -276,50 +432,135 @@ object LyraPainters {
 
     // -------------------------------------------------------------- assistant
 
+    /**
+     * Siri-style assistant, rendered *inside* the island.
+     *
+     * Left: a particle orb of [ORB_DOTS] glowing points that morphs between three
+     * arrangements — a tight cluster (idle/answer), a breathing ring (listening),
+     * and a rotating orbit (thinking). Right: the status label and, once there is
+     * one, the reply text.
+     */
     private fun drawAssistant(
         canvas: Canvas,
         a: LyraAssistantInfo,
         alpha: Float,
         inset: Inset,
-        g: LyraGeometry
+        g: LyraGeometry,
+        timeMs: Long
     ) {
         val pad = g.dp(16f)
-        val orbR = g.dp(15f)
+        val orbR = g.dp(17f)
         val orbCx = inset.left + pad + orbR
-        val orbCy = inset.centerY - g.dp(12f)
+        val orbCy = inset.centerY
 
-        // Breathing ring while listening.
-        if (a.listening) {
-            val t = (System.currentTimeMillis() % 1600L) / 1600f
-            val rr = orbR * (1.05f + 0.55f * t)
-            strokePaint.strokeWidth = g.dp(1.6f)
-            strokePaint.color = withAlpha(0xFF7C5CFF.toInt(), (1f - t) * 0.55f * alpha)
-            canvas.drawCircle(orbCx, orbCy, rr, strokePaint)
+        val phase = a.resolvedPhase()
+        val t = timeMs.toFloat() / 1000f
+
+        // ---- halo: soft radial bloom behind the dots
+        drawOrbHalo(canvas, orbCx, orbCy, orbR, a.level, phase, alpha, t)
+
+        // ---- the dots themselves
+        val ringAmount = when (phase) {
+            LyraAssistantPhase.IDLE -> 0.18f
+            LyraAssistantPhase.LISTENING -> 0.62f + a.level * 0.30f
+            LyraAssistantPhase.THINKING -> 0.86f
+            LyraAssistantPhase.SPEAKING -> 0.70f + sin(t * 5.4f) * 0.08f
+            LyraAssistantPhase.ANSWER -> 0.30f
+        }
+        val spin = when (phase) {
+            LyraAssistantPhase.THINKING -> t * 2.1f
+            LyraAssistantPhase.LISTENING -> t * 0.55f
+            LyraAssistantPhase.SPEAKING -> t * 1.3f
+            else -> t * 0.22f
+        }
+        val breathe = 1f + sin(t * 1.9f) * 0.06f
+
+        val n = ORB_DOTS
+        for (i in 0 until n) {
+            val baseAngle = (i.toFloat() / n) * TWO_PI
+            val angle = baseAngle + spin
+            // Alternate dots sit slightly closer, giving the cluster an organic, non-uniform look.
+            val radiusJitter = if (i % 3 == 0) 0.78f else if (i % 3 == 1) 1f else 0.88f
+            val orbitR = orbR * ringAmount * radiusJitter * breathe
+            val dotR = orbR * (0.115f + 0.05f * ((i * 7) % 5) / 4f)
+            val x = orbCx + cos(angle) * orbitR
+            val y = orbCy + sin(angle) * orbitR
+
+            // Each dot gets its own twinkle so the orb never looks like a static ring.
+            val twinkle = 0.55f + 0.45f * (0.5f + 0.5f * sin(t * 3.1f + i * 1.7f))
+            shapePaint.color = withAlpha(Color.WHITE, twinkle * 0.95f * alpha)
+            canvas.drawCircle(x, y, dotR, shapePaint)
         }
 
-        shapePaint.color = withAlpha(0xFF7C5CFF.toInt(), 0.95f * alpha)
-        canvas.drawCircle(orbCx, orbCy, orbR, shapePaint)
-        drawMicGlyph(canvas, orbCx, orbCy, orbR * 0.55f, alpha)
+        // Central seed dot keeps the cluster readable when it collapses.
+        if (ringAmount < 0.5f) {
+            shapePaint.color = withAlpha(Color.WHITE, 0.9f * alpha)
+            canvas.drawCircle(orbCx, orbCy, orbR * 0.16f, shapePaint)
+        }
 
-        val textLeft = orbCx + orbR + g.dp(12f)
+        // ---- text block
+        val textLeft = orbCx + orbR + g.dp(14f)
         val textRight = inset.right - pad
-        val headline = when {
-            a.listening -> "Escuchando…"
-            a.reply.isNotBlank() -> "Lyra"
-            else -> "Lyra"
-        }
-        primary.textSize = g.dp(12.5f)
-        primary.color = withAlpha(Color.WHITE, 0.95f * alpha)
-        drawEllipsized(canvas, headline, textLeft, inset.centerY - g.dp(10f), textRight - textLeft, primary)
+        val label = a.resolvedLabel()
+        val hasReply = a.reply.isNotBlank() && phase == LyraAssistantPhase.ANSWER
 
-        secondary.textSize = g.dp(11f)
-        secondary.color = withAlpha(Color.WHITE, 0.55f * alpha)
-        val body = when {
-            a.listening && a.transcript.isNotBlank() -> a.transcript
-            a.reply.isNotBlank() -> a.reply
-            else -> "Toca dos veces para hablar"
+        primary.textSize = g.dp(13f)
+        primary.color = withAlpha(Color.WHITE, 0.96f * alpha)
+        val labelY = if (hasReply) inset.centerY - g.dp(6f) else inset.centerY + g.dp(4.5f)
+        drawEllipsized(canvas, label, textLeft, labelY, textRight - textLeft, primary)
+
+        if (hasReply) {
+            secondary.textSize = g.dp(11f)
+            secondary.color = withAlpha(Color.WHITE, 0.58f * alpha)
+            drawEllipsized(canvas, a.reply, textLeft, inset.centerY + g.dp(12f), textRight - textLeft, secondary)
+        } else if (a.transcript.isNotBlank() && phase == LyraAssistantPhase.LISTENING) {
+            secondary.textSize = g.dp(11f)
+            secondary.color = withAlpha(Color.WHITE, 0.5f * alpha)
+            drawEllipsized(canvas, a.transcript, textLeft, inset.centerY + g.dp(16f), textRight - textLeft, secondary)
         }
-        drawEllipsized(canvas, body, textLeft, inset.centerY + g.dp(8f), textRight - textLeft, secondary)
+    }
+
+    private fun drawOrbHalo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        orbR: Float,
+        level: Float,
+        phase: LyraAssistantPhase,
+        alpha: Float,
+        t: Float
+    ) {
+        val intensity = when (phase) {
+            LyraAssistantPhase.LISTENING -> 0.34f + level * 0.30f
+            LyraAssistantPhase.THINKING -> 0.30f
+            LyraAssistantPhase.SPEAKING -> 0.36f + sin(t * 5.4f) * 0.06f
+            LyraAssistantPhase.ANSWER -> 0.22f
+            LyraAssistantPhase.IDLE -> 0.14f
+        }
+        val radius = orbR * (1.9f + intensity * 0.8f)
+        val shader = haloShaderFor(radius)
+        glowPaint.shader = shader
+        glowPaint.alpha = (255 * intensity * alpha).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, radius, glowPaint)
+        glowPaint.shader = null
+    }
+
+    private fun haloShaderFor(radius: Float): RadialGradient {
+        val cached = haloShader
+        if (cached != null && abs(haloRadius - radius) < 1.5f) return cached
+        val shader = RadialGradient(
+            0f, 0f, radius,
+            intArrayOf(
+                Color.argb(190, 255, 255, 255),
+                Color.argb(70, 210, 220, 255),
+                Color.argb(0, 160, 180, 255)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        haloShader = shader
+        haloRadius = radius
+        return shader
     }
 
     // ----------------------------------------------------------------- toast
@@ -369,29 +610,65 @@ object LyraPainters {
         inset: Inset,
         g: LyraGeometry
     ) {
-        val pad = g.dp(14f)
-        secondary.textSize = g.dp(9.5f)
-        secondary.color = withAlpha(Color.WHITE, 0.42f * alpha)
-        canvas.drawText("A CONTINUACIÓN", inset.left + pad, inset.top + g.dp(16f), secondary)
+        drawInnerGlass(canvas, inset, g, alpha)
 
-        var y = inset.top + g.dp(34f)
-        val rowH = g.dp(22f)
+        val pad = g.dp(16f)
+
+        // Header: accent pill + label, matching the M3 "label small" treatment.
+        val pillW = g.dp(3f)
+        val headerY = inset.top + g.dp(18f)
+        shapePaint.color = withAlpha(media.accent, 0.9f * alpha)
+        tmpRect.set(inset.left + pad, headerY - g.dp(7f), inset.left + pad + pillW, headerY + g.dp(1f))
+        canvas.drawRoundRect(tmpRect, pillW / 2f, pillW / 2f, shapePaint)
+
+        secondary.textSize = g.dp(9.5f)
+        secondary.color = withAlpha(Color.WHITE, 0.45f * alpha)
+        canvas.drawText("A CONTINUACIÓN", inset.left + pad + g.dp(9f), headerY, secondary)
+
+        var y = inset.top + g.dp(40f)
+        val rowH = g.dp(30f)
         if (queue.isEmpty()) {
-            primary.textSize = g.dp(11.5f)
+            primary.textSize = g.dp(12f)
             primary.color = withAlpha(Color.WHITE, 0.5f * alpha)
-            canvas.drawText("La cola está vacía", inset.left + pad, y + g.dp(10f), primary)
+            canvas.drawText("La cola está vacía", inset.left + pad, y + g.dp(12f), primary)
             return
         }
-        for (i in 0 until min(queue.size, 3)) {
-            if (y > inset.bottom - g.dp(10f)) break
-            shapePaint.color = withAlpha(media.accent, 0.55f * alpha)
-            canvas.drawCircle(inset.left + pad + g.dp(2f), y + g.dp(4f), g.dp(2f), shapePaint)
-            primary.textSize = g.dp(11.5f)
-            primary.color = withAlpha(Color.WHITE, 0.9f * alpha)
+
+        val maxRows = max(1, ((inset.bottom - y - g.dp(8f)) / rowH).toInt())
+        for (i in 0 until min(queue.size, maxRows)) {
+            val rowTop = y
+            // Highlight the row that is about to play.
+            if (i == 0) {
+                shapePaint.color = withAlpha(media.accent, 0.13f * alpha * bloom)
+                tmpRect.set(
+                    inset.left + pad - g.dp(6f),
+                    rowTop - g.dp(2f),
+                    inset.right - pad + g.dp(6f),
+                    rowTop + rowH - g.dp(4f)
+                )
+                canvas.drawRoundRect(tmpRect, g.dp(9f), g.dp(9f), shapePaint)
+            }
+
+            // Index chip.
+            val chipR = g.dp(8f)
+            val chipCx = inset.left + pad + chipR
+            val chipCy = rowTop + rowH / 2f - g.dp(2f)
+            shapePaint.color = if (i == 0) withAlpha(media.accent, 0.9f * alpha)
+            else withAlpha(Color.WHITE, 0.10f * alpha)
+            canvas.drawCircle(chipCx, chipCy, chipR, shapePaint)
+
+            monoPaint.textSize = g.dp(8.5f)
+            monoPaint.color = withAlpha(Color.WHITE, 0.9f * alpha)
+            monoPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText((i + 1).toString(), chipCx, chipCy + g.dp(3f), monoPaint)
+            monoPaint.textAlign = Paint.Align.LEFT
+
+            primary.textSize = g.dp(12f)
+            primary.color = withAlpha(Color.WHITE, if (i == 0) 0.96f else 0.82f * alpha)
             drawEllipsized(
                 canvas, queue[i],
-                inset.left + pad + g.dp(10f), y + g.dp(8f),
-                inset.width - pad * 2 - g.dp(10f), primary
+                chipCx + chipR + g.dp(10f), chipCy + g.dp(4f),
+                inset.right - pad - (chipCx + chipR + g.dp(10f)), primary
             )
             y += rowH
         }
@@ -429,6 +706,7 @@ object LyraPainters {
         canvas.restoreToCount(save)
     }
 
+    /** 18-bar waveform used inside the expanded card. */
     private fun drawWaveStrip(
         canvas: Canvas,
         levels: FloatArray,
@@ -445,15 +723,197 @@ object LyraPainters {
         val barW = span / (bars * 1.9f)
         val gap = (span - bars * barW) / (bars - 1).coerceAtLeast(1)
         shapePaint.color = withAlpha(accent, 0.9f * alpha)
-        for (i in 0 until bars) {
+
+        fun levelAt(i: Int): Float {
             val src = if (levels.isEmpty()) 0.25f
             else levels[(i * levels.size / bars).coerceIn(0, levels.size - 1)]
-            val level = src.coerceIn(0.08f, 1f)
-            val h = height * (0.18f + level * 0.82f) * (1f + pulse * 0.12f)
-            val x = left + i * (barW + gap)
-            tmpRect.set(x, top + (height - h) / 2f, x + barW, top + (height + h) / 2f)
-            canvas.drawRoundRect(tmpRect, barW / 2f, barW / 2f, shapePaint)
+            return src.coerceIn(0.08f, 1f)
         }
+
+        when (visualizerStyle) {
+            "wave" -> {
+                // A single continuous stroke that follows the levels, iOS "Waves" style.
+                strokePaint.color = withAlpha(accent, 0.92f * alpha)
+                strokePaint.strokeWidth = max(1.4f, barW * 1.1f)
+                strokePaint.strokeCap = Paint.Cap.ROUND
+                strokePaint.strokeJoin = Paint.Join.ROUND
+                tmpPath.reset()
+                for (i in 0 until bars) {
+                    val x = left + i * (barW + gap) + barW / 2f
+                    val y = top + height / 2f - (levelAt(i) - 0.5f) * height * 0.86f
+                    if (i == 0) tmpPath.moveTo(x, y) else tmpPath.lineTo(x, y)
+                }
+                canvas.drawPath(tmpPath, strokePaint)
+            }
+            "dots" -> {
+                // Particles: one dot per band, radius follows the level.
+                val cxStep = span / (bars - 1).coerceAtLeast(1)
+                for (i in 0 until bars) {
+                    val level = levelAt(i)
+                    val r = barW * (0.35f + level * 0.85f)
+                    val x = left + i * cxStep
+                    val y = top + height / 2f - (level - 0.5f) * height * 0.5f
+                    shapePaint.color = withAlpha(accent, (0.35f + level * 0.55f) * alpha)
+                    canvas.drawCircle(x, y, r, shapePaint)
+                }
+            }
+            "pulse" -> {
+                // Pulse: the whole strip breathes with a single shared envelope.
+                val env = (0.55f + pulse * 0.45f) * (1f + pulse * 0.18f)
+                for (i in 0 until bars) {
+                    val level = levelAt(i)
+                    val h = height * (0.16f + level * 0.84f) * env
+                    val x = left + i * (barW + gap)
+                    tmpRect.set(x, top + (height - h) / 2f, x + barW, top + (height + h) / 2f)
+                    canvas.drawRoundRect(tmpRect, barW / 2f, barW / 2f, shapePaint)
+                }
+            }
+            else -> {
+                // Spectrum: the classic per-band bars.
+                for (i in 0 until bars) {
+                    val level = levelAt(i)
+                    val h = height * (0.18f + level * 0.82f) * (1f + pulse * 0.12f)
+                    val x = left + i * (barW + gap)
+                    tmpRect.set(x, top + (height - h) / 2f, x + barW, top + (height + h) / 2f)
+                    canvas.drawRoundRect(tmpRect, barW / 2f, barW / 2f, shapePaint)
+                }
+            }
+        }
+    }
+
+    /**
+     * Compact 4-bar "now playing" indicator for the top-right of the card.
+     * When paused it collapses to four flat dashes, which is the iOS behaviour.
+     */
+    private fun drawMiniWave(
+        canvas: Canvas,
+        levels: FloatArray,
+        left: Float,
+        top: Float,
+        width: Float,
+        height: Float,
+        accent: Int,
+        pulse: Float,
+        alpha: Float,
+        playing: Boolean
+    ) {
+        val bars = 4
+        val barW = width / (bars * 2.4f)
+        val gap = (width - bars * barW) / (bars - 1).coerceAtLeast(1)
+        shapePaint.color = withAlpha(Color.WHITE, 0.82f * alpha)
+        for (i in 0 until bars) {
+            val level = if (levels.isEmpty()) 0.3f
+            else levels[(i * levels.size / bars).coerceIn(0, levels.size - 1)]
+            val h = if (playing) {
+                height * (0.22f + level.coerceIn(0.1f, 1f) * 0.78f) * (1f + pulse * 0.1f)
+            } else {
+                height * 0.16f
+            }
+            val x = left + i * (barW + gap)
+            if (visualizerStyle == "dots") {
+                // Particles style: the mini indicator becomes four floating beads.
+                canvas.drawCircle(x + barW / 2f, top + height / 2f, barW * 0.72f, shapePaint)
+            } else {
+                tmpRect.set(x, top + (height - h) / 2f, x + barW, top + (height + h) / 2f)
+                canvas.drawRoundRect(tmpRect, barW / 2f, barW / 2f, shapePaint)
+            }
+        }
+    }
+
+    /**
+     * The play/pause control: the only filled element in the transport row.
+     * A translucent glass disc with a hairline rim and an accent-tinted core.
+     */
+    private fun drawPlayPauseButton(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        playing: Boolean,
+        alpha: Float,
+        accent: Int,
+        g: LyraGeometry
+    ) {
+        // Glass disc.
+        shapePaint.color = withAlpha(Color.WHITE, 0.13f * alpha * glass)
+        canvas.drawCircle(cx, cy, r, shapePaint)
+        shapePaint.color = withAlpha(accent, 0.16f * alpha * bloom)
+        canvas.drawCircle(cx, cy, r * 0.82f, shapePaint)
+
+        strokePaint.strokeWidth = g.dp(0.9f)
+        strokePaint.color = withAlpha(Color.WHITE, 0.22f * alpha * glass)
+        canvas.drawCircle(cx, cy, r, strokePaint)
+
+        val size = r * 0.52f
+        shapePaint.color = withAlpha(Color.WHITE, 0.99f * alpha)
+        if (playing) {
+            val barW = size * 0.36f
+            val gap = size * 0.34f
+            tmpRect.set(cx - gap / 2f - barW, cy - size, cx - gap / 2f, cy + size)
+            canvas.drawRoundRect(tmpRect, barW * 0.34f, barW * 0.34f, shapePaint)
+            tmpRect.set(cx + gap / 2f, cy - size, cx + gap / 2f + barW, cy + size)
+            canvas.drawRoundRect(tmpRect, barW * 0.34f, barW * 0.34f, shapePaint)
+        } else {
+            tmpPath.reset()
+            tmpPath.moveTo(cx - size * 0.52f, cy - size)
+            tmpPath.lineTo(cx + size * 0.98f, cy)
+            tmpPath.lineTo(cx - size * 0.52f, cy + size)
+            tmpPath.close()
+            canvas.drawPath(tmpPath, shapePaint)
+        }
+    }
+
+    /**
+     * iOS-style skip control: a circular arrow with the number of seconds in the
+     * middle. [forward] flips the arc and the arrowhead.
+     */
+    private fun drawSkip(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        forward: Boolean,
+        alpha: Float,
+        g: LyraGeometry
+    ) {
+        val color = withAlpha(Color.WHITE, 0.86f * alpha)
+        arcPaint.strokeWidth = g.dp(1.5f)
+        arcPaint.strokeCap = Paint.Cap.ROUND
+        arcPaint.color = color
+        tmpRect.set(cx - r, cy - r, cx + r, cy + r)
+
+        // Leave a gap at the top for the arrowhead.
+        if (forward) {
+            canvas.drawArc(tmpRect, -60f, 300f, false, arcPaint)
+        } else {
+            canvas.drawArc(tmpRect, 120f, 300f, false, arcPaint)
+        }
+
+        // Arrowhead at the end of the arc.
+        val headSize = r * 0.46f
+        tmpPath.reset()
+        if (forward) {
+            val hx = cx + r * cos(Math.toRadians(-60.0)).toFloat()
+            val hy = cy + r * sin(Math.toRadians(-60.0)).toFloat()
+            tmpPath.moveTo(hx - headSize, hy - headSize * 0.1f)
+            tmpPath.lineTo(hx + headSize * 0.5f, hy - headSize * 0.9f)
+            tmpPath.lineTo(hx + headSize * 0.5f, hy + headSize * 0.7f)
+        } else {
+            val hx = cx + r * cos(Math.toRadians(120.0)).toFloat()
+            val hy = cy + r * sin(Math.toRadians(120.0)).toFloat()
+            tmpPath.moveTo(hx + headSize, hy - headSize * 0.1f)
+            tmpPath.lineTo(hx - headSize * 0.5f, hy - headSize * 0.9f)
+            tmpPath.lineTo(hx - headSize * 0.5f, hy + headSize * 0.7f)
+        }
+        tmpPath.close()
+        canvas.drawPath(tmpPath, shapePaint.apply { this.color = color })
+
+        // "15" in the middle.
+        monoPaint.textSize = r * 0.86f
+        monoPaint.color = color
+        monoPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("15", cx, cy + r * 0.32f, monoPaint)
+        monoPaint.textAlign = Paint.Align.LEFT
     }
 
     private fun drawPlayPause(canvas: Canvas, cx: Float, cy: Float, size: Float, playing: Boolean, alpha: Float) {
@@ -476,7 +936,7 @@ object LyraPainters {
     }
 
     private fun drawPrevious(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha: Float) {
-        shapePaint.color = withAlpha(Color.WHITE, 0.82f * alpha)
+        shapePaint.color = withAlpha(Color.WHITE, 0.88f * alpha)
         tmpPath.reset()
         tmpPath.moveTo(cx + size * 0.55f, cy - size * 0.85f)
         tmpPath.lineTo(cx - size * 0.55f, cy)
@@ -488,7 +948,7 @@ object LyraPainters {
     }
 
     private fun drawNext(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha: Float) {
-        shapePaint.color = withAlpha(Color.WHITE, 0.82f * alpha)
+        shapePaint.color = withAlpha(Color.WHITE, 0.88f * alpha)
         tmpPath.reset()
         tmpPath.moveTo(cx - size * 0.55f, cy - size * 0.85f)
         tmpPath.lineTo(cx + size * 0.55f, cy)
@@ -565,4 +1025,7 @@ object LyraPainters {
         }
         return out
     }
+
+    private const val ORB_DOTS = 10
+    private const val TWO_PI = 6.2831855f
 }

@@ -73,6 +73,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _lyraAnimationStyle = 'spectrum';
   String _lyraVoiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83';
   bool _lyraVoiceOutput = true;
+  bool _lyraPowerButton = false;
+  bool _lyraNavGesture = false;
+  bool _lyraReduceMotion = false;
+  double _lyraGlassIntensity = 1.0;
+  String _lyraAccentColor = '';
+  bool _lyraAssistantRole = false;
+  bool _lyraAccessibility = false;
   String? _lyraCustomBackgroundPath;
   String? _lyraAnimationPresetPath;
   final TextEditingController _lyraCustomPersonalityController = TextEditingController();
@@ -111,8 +118,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final history = (prefs.getStringList('lyra_recognition_history_v1') ?? const <String>[])
         .take(6).map((raw) => jsonDecode(raw)).whereType<Map>()
         .map((row) => Map<String, dynamic>.from(row)).toList();
+    final role = await LyraDynamicService.instance.hasAssistantRole().catchError((_) => false);
+    final a11y = await LyraDynamicService.instance.isAccessibilityEnabled().catchError((_) => false);
     if (!mounted) return;
     setState(() {
+      _lyraAssistantRole = role;
+      _lyraAccessibility = a11y;
       _lyraEnabled = (prefs.getBool('lyra_dynamic_enabled') ?? false) && permission;
       _lyraAlwaysVisible = prefs.getBool('lyra_dynamic_always') ?? false;
       _lyraShowRemaining = prefs.getBool('lyra_dynamic_remaining') ?? false;
@@ -135,6 +146,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _lyraAnimationStyle = prefs.getString('lyra_animation_style') ?? 'spectrum';
       _lyraVoiceId = prefs.getString('lyra_voice_id') ?? 'd4efcc49bf3b4e4da060b23f6d9e5a83';
       _lyraVoiceOutput = prefs.getBool('lyra_voice_output') ?? true;
+      _lyraPowerButton = prefs.getBool('lyra_assistant_power_button') ?? false;
+      _lyraNavGesture = prefs.getBool('lyra_assistant_nav_gesture') ?? false;
+      _lyraReduceMotion = prefs.getBool('lyra_reduce_motion') ?? false;
+      _lyraGlassIntensity = prefs.getDouble('lyra_glass_intensity') ?? 1.0;
+      _lyraAccentColor = prefs.getString('lyra_accent_color') ?? '';
       _lyraCustomPersonalityController.text = prefs.getString('lyra_personality_custom') ?? '';
       _lyraOverlayPermission = permission;
       _lyraHistory = history;
@@ -158,6 +174,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic,
       heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile,
       widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(), voiceId: _lyraVoiceId, voiceOutputEnabled: _lyraVoiceOutput,
+      assistantPowerButton: _lyraPowerButton, assistantNavGesture: _lyraNavGesture,
+      reduceMotion: _lyraReduceMotion, accentColor: _lyraAccentColor,
+      glassIntensity: _lyraGlassIntensity,
     );
     final permission = await LyraDynamicService.instance.hasOverlayPermission();
     await prefs.setBool('lyra_dynamic_enabled', started);
@@ -191,9 +210,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setString('lyra_animation_style', _lyraAnimationStyle);
     await prefs.setString('lyra_voice_id', _lyraVoiceId);
     await prefs.setBool('lyra_voice_output', _lyraVoiceOutput);
+    await prefs.setBool('lyra_assistant_power_button', _lyraPowerButton);
+    await prefs.setBool('lyra_assistant_nav_gesture', _lyraNavGesture);
+    await prefs.setBool('lyra_reduce_motion', _lyraReduceMotion);
+    await prefs.setDouble('lyra_glass_intensity', _lyraGlassIntensity);
+    await prefs.setString('lyra_accent_color', _lyraAccentColor);
     await prefs.setString('lyra_personality_custom', _lyraCustomPersonalityController.text.trim());
     if (_lyraEnabled) {
-      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(), voiceId: _lyraVoiceId, voiceOutputEnabled: _lyraVoiceOutput);
+      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, visualizerEnabled: _lyraVisualizer, hapticsEnabled: _lyraHaptics, glassEnabled: _lyraGlass, chromaticEnabled: _lyraChromatic, heightDp: _lyraHeightDp.round(), cornerStyle: _lyraCornerStyle, springProfile: _lyraSpringProfile, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(), gestureSingle: _lyraSingleGesture, gestureDouble: _lyraDoubleGesture, gestureHold: _lyraHoldGesture, personality: _lyraPersonality, backgroundPreset: _lyraBackgroundPreset, animationStyle: _lyraAnimationStyle, customPersonality: _lyraCustomPersonalityController.text.trim(), voiceId: _lyraVoiceId, voiceOutputEnabled: _lyraVoiceOutput, assistantPowerButton: _lyraPowerButton, assistantNavGesture: _lyraNavGesture, reduceMotion: _lyraReduceMotion, accentColor: _lyraAccentColor, glassIntensity: _lyraGlassIntensity);
     }
   }
 
@@ -1403,6 +1427,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _lyraGestureDropdown(_lyraHoldGesture, (v) { setState(() => _lyraHoldGesture = v); _updateLyraOptions(); }),
                     const SizedBox(height: 8),
                     Text(t('La biblioteca de animaciones y los fondos propios se ampliarán en la siguiente iteración. Estos perfiles ya se guardan en el dispositivo.', 'The animation library and custom image backgrounds will expand in the next iteration. These presets are stored on device.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                  ]),
+                )),
+                const SizedBox(height: 12),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('Disparadores del asistente', 'Assistant triggers'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(t('Así se abre Lyra sin tocar la isla. Es el mismo mecanismo que usan Gemini y ChatGPT.', 'This is how Lyra opens without touching the island. Same mechanism Gemini and ChatGPT use.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(_lyraAssistantRole ? Icons.check_circle_outline : Icons.assistant_outlined, color: _lyraAssistantRole ? Colors.greenAccent : Colors.white70),
+                      title: Text(t('Ser el asistente del sistema', 'Be the system assistant'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text(_lyraAssistantRole
+                          ? t('Activo · mantén pulsado el botón de encendido o usa el gesto de navegación.', 'Active · long-press power or use the navigation gesture.')
+                          : t('Permite que el gesto de asistente del teléfono abra Lyra.', 'Lets the phone assistant gesture open Lyra.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      trailing: TextButton(
+                        onPressed: _lyraAssistantRole ? null : () async {
+                          await LyraDynamicService.instance.requestAssistantRole();
+                          final held = await LyraDynamicService.instance.hasAssistantRole().catchError((_) => false);
+                          if (mounted) setState(() => _lyraAssistantRole = held);
+                        },
+                        child: Text(_lyraAssistantRole ? t('Listo', 'Done') : t('Activar', 'Enable')),
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(t('Botón de encendido (mantener)', 'Power button (long-press)'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text(_lyraAccessibility
+                          ? t('Servicio de accesibilidad conectado.', 'Accessibility service connected.')
+                          : t('Requiere el servicio de accesibilidad de Nali.', 'Requires the Nali accessibility service.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      value: _lyraPowerButton,
+                      onChanged: (v) async {
+                        setState(() => _lyraPowerButton = v);
+                        await _updateLyraOptions();
+                        if (v && !_lyraAccessibility) {
+                          await LyraDynamicService.instance.openAccessibilitySettings();
+                        }
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(t('Gesto de navegación del sistema', 'System navigation gesture'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text(t('Elige Lyra como asistente en los ajustes de navegación.', 'Pick Lyra as the assistant in navigation settings.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      value: _lyraNavGesture,
+                      onChanged: (v) async {
+                        setState(() => _lyraNavGesture = v);
+                        await _updateLyraOptions();
+                        if (v && !_lyraAssistantRole) {
+                          await LyraDynamicService.instance.requestAssistantRole();
+                        }
+                      },
+                    ),
+                    const Divider(height: 20, color: Colors.white12),
+                    Text(t('Color de acento', 'Accent colour'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      for (final entry in const <String, Color>{
+                        '': Color(0xff7c5cff),
+                        '#FF6FA5': Color(0xffff6fa5),
+                        '#7C5CFF': Color(0xff7c5cff),
+                        '#4CD7F6': Color(0xff4cd7f6),
+                        '#5BE49B': Color(0xff5be49b),
+                        '#FFB547': Color(0xffffb547),
+                      }.entries)
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _lyraAccentColor = entry.key);
+                            _updateLyraOptions();
+                          },
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: entry.value,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _lyraAccentColor == entry.key ? Colors.white : Colors.white24,
+                                width: _lyraAccentColor == entry.key ? 2.5 : 1,
+                              ),
+                            ),
+                            child: entry.key.isEmpty
+                                ? const Icon(Icons.auto_awesome, size: 14, color: Colors.white)
+                                : null,
+                          ),
+                        ),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text(t('Intensidad del cristal · ${(_lyraGlassIntensity * 100).round()}%', 'Glass intensity · ${(_lyraGlassIntensity * 100).round()}%'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Slider(
+                      value: _lyraGlassIntensity,
+                      min: 0.15,
+                      max: 1.0,
+                      divisions: 17,
+                      activeColor: const Color(0xfffc3c44),
+                      onChanged: (v) => setState(() => _lyraGlassIntensity = v),
+                      onChangeEnd: (_) => _updateLyraOptions(),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(t('Reducir movimiento', 'Reduce motion'), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text(t('Sustituye los resortes por transiciones cortas y lineales.', 'Replaces springs with short, linear transitions.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                      value: _lyraReduceMotion,
+                      onChanged: (v) { setState(() => _lyraReduceMotion = v); _updateLyraOptions(); },
+                    ),
                   ]),
                 )),
                 const SizedBox(height: 12),

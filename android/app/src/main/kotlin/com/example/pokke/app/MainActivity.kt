@@ -151,6 +151,34 @@ class MainActivity : AudioServiceActivity() {
                             result.success(pending)
                         }
                         "hasOverlayPermission" -> result.success(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
+                        "hasAssistantRole" -> result.success(hasAssistantRole())
+                        "requestAssistantRole" -> {
+                            requestAssistantRole()
+                            result.success(true)
+                        }
+                        "isAccessibilityEnabled" ->
+                            result.success(com.pokke.music.player.lyra.LyraAccessibilityService.isConnected(this))
+                        "openAccessibilitySettings" -> {
+                            startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            result.success(true)
+                        }
+                        "openAssistant" -> {
+                            val intent = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
+                                .setAction(com.pokke.music.player.LyraDynamicService.ACTION_OPEN_ASSISTANT)
+                            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent)
+                            else startService(intent)
+                            result.success(true)
+                        }
+                        "closeAssistant" -> {
+                            val intent = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
+                                .setAction(com.pokke.music.player.LyraDynamicService.ACTION_CLOSE_ASSISTANT)
+                            if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent)
+                            else startService(intent)
+                            result.success(true)
+                        }
                         "requestOverlayPermission" -> {
                             if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
                                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -185,6 +213,11 @@ class MainActivity : AudioServiceActivity() {
                                     .putString("animation_style", call.argument<String>("animationStyle") ?: "spectrum")
                                     .putString("voice_id", call.argument<String>("voiceId") ?: com.pokke.music.player.LyraDynamicService.VOICE_SIRI)
                                     .putBoolean("voice_output_enabled", call.argument<Boolean>("voiceOutputEnabled") ?: true)
+                                    .putBoolean("assistant_power_button", call.argument<Boolean>("assistantPowerButton") ?: false)
+                                    .putBoolean("assistant_nav_gesture", call.argument<Boolean>("assistantNavGesture") ?: false)
+                                    .putBoolean("reduce_motion", call.argument<Boolean>("reduceMotion") ?: false)
+                                    .putString("accent_color", call.argument<String>("accentColor") ?: "")
+                                    .putFloat("glass_intensity", (call.argument<Double>("glassIntensity") ?: 1.0).toFloat())
                                     .putBoolean("enabled", true)
                                     .apply()
                                 val service = Intent(this, com.pokke.music.player.LyraDynamicService::class.java)
@@ -382,5 +415,51 @@ class MainActivity : AudioServiceActivity() {
             return mapOf("name" to "Auriculares", "type" to "wired")
         }
         return mapOf("name" to "Este teléfono", "type" to "speaker")
+    }
+
+    // ------------------------------------------------------------ assistant role
+
+    /**
+     * True when Nali already holds the system assistant role. Holding it is what lets
+     * the OS route its assistant gestures (long-press power on OEMs that map it, and
+     * the long-press-home / corner-swipe navigation gesture) to Lyra.
+     */
+    private fun hasAssistantRole(): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        return runCatching {
+            val rm = getSystemService(android.app.role.RoleManager::class.java) ?: return false
+            rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT) &&
+                rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Asks the system to make Nali the assistant. The OS shows its own confirmation
+     * dialog; we cannot grant this silently, by design.
+     */
+    private fun requestAssistantRole() {
+        if (Build.VERSION.SDK_INT < 29) {
+            // Pre-Q there is no role manager: the user picks the assist app in Settings.
+            runCatching {
+                startActivity(
+                    Intent("android.settings.VOICE_INPUT_SETTINGS")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            return
+        }
+        runCatching {
+            val rm = getSystemService(android.app.role.RoleManager::class.java) ?: return
+            if (!rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) return
+            if (rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)) return
+            startActivityForResult(
+                rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT),
+                REQUEST_ASSISTANT_ROLE
+            )
+        }
+    }
+
+    companion object {
+        private const val REQUEST_ASSISTANT_ROLE = 7201
     }
 }

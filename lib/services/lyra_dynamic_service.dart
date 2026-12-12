@@ -48,7 +48,7 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('requestOverlayPermission');
   }
 
-  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = '', String voiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83', bool voiceOutputEnabled = true}) async {
+  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = '', String voiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83', bool voiceOutputEnabled = true, bool assistantPowerButton = false, bool assistantNavGesture = false, bool reduceMotion = false, String accentColor = '', double glassIntensity = 1.0}) async {
     if (!supported) return false;
     await cacheNativeSession();
     if (!await hasOverlayPermission()) {
@@ -78,6 +78,11 @@ class LyraDynamicService {
       'customPersonality': customPersonality,
       'voiceId': voiceId,
       'voiceOutputEnabled': voiceOutputEnabled,
+      'assistantPowerButton': assistantPowerButton,
+      'assistantNavGesture': assistantNavGesture,
+      'reduceMotion': reduceMotion,
+      'accentColor': accentColor,
+      'glassIntensity': glassIntensity,
     });
     return true;
   }
@@ -92,6 +97,39 @@ class LyraDynamicService {
 
   Future<void> openNotificationAccessSettings() async {
     if (supported) await _channel.invokeMethod<void>('openNotificationAccessSettings');
+  }
+
+  /// True when Nali already holds the system assistant role, which is what lets
+  /// Android route its assistant gestures (power long-press on supporting OEMs and
+  /// the long-press-home navigation gesture) to Lyra.
+  Future<bool> hasAssistantRole() async {
+    if (!supported) return false;
+    return await _channel.invokeMethod<bool>('hasAssistantRole') ?? false;
+  }
+
+  /// Asks the system to make Nali the default assistant. The OS shows its own
+  /// confirmation dialog; this cannot be granted silently.
+  Future<void> requestAssistantRole() async {
+    if (supported) await _channel.invokeMethod<void>('requestAssistantRole');
+  }
+
+  /// True when the optional power-button accessibility hook is connected.
+  Future<bool> isAccessibilityEnabled() async {
+    if (!supported) return false;
+    return await _channel.invokeMethod<bool>('isAccessibilityEnabled') ?? false;
+  }
+
+  Future<void> openAccessibilitySettings() async {
+    if (supported) await _channel.invokeMethod<void>('openAccessibilitySettings');
+  }
+
+  /// Opens the in-island assistant without a gesture. Used by in-app shortcuts.
+  Future<void> openAssistant() async {
+    if (supported) await _channel.invokeMethod<void>('openAssistant');
+  }
+
+  Future<void> closeAssistant() async {
+    if (supported) await _channel.invokeMethod<void>('closeAssistant');
   }
 
   Future<void> refresh() async {

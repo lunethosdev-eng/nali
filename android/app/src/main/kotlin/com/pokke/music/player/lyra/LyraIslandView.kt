@@ -19,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Everything the island needs to know about the current track. */
 data class LyraMedia(
@@ -45,11 +46,56 @@ data class LyraNotificationInfo(
     val icon: Bitmap? = null
 )
 
+/**
+ * The assistant's lifecycle, mirroring how Siri animates inside the Dynamic Island.
+ * The particle orb in [LyraPainters] changes arrangement for each phase.
+ */
+enum class LyraAssistantPhase {
+    /** Orb collapsed, waiting for a trigger. */
+    IDLE,
+    /** Microphone open; orb breathes with the input level. */
+    LISTENING,
+    /** Request sent upstream; orb spins. */
+    THINKING,
+    /** Reply being spoken; orb pulses. */
+    SPEAKING,
+    /** Reply on screen; orb settles. */
+    ANSWER
+}
+
 data class LyraAssistantInfo(
     val listening: Boolean = false,
     val transcript: String = "",
-    val reply: String = ""
-)
+    val reply: String = "",
+    val phase: LyraAssistantPhase = LyraAssistantPhase.IDLE,
+    /** Normalised mic amplitude 0..1 while listening. */
+    val level: Float = 0f,
+    /** Optional override for the status label. */
+    val statusLabel: String = ""
+) {
+    /**
+     * Resolves the phase, tolerating callers that only set the legacy [listening]
+     * flag: if no explicit phase was supplied we infer one.
+     */
+    fun resolvedPhase(): LyraAssistantPhase = when {
+        phase != LyraAssistantPhase.IDLE -> phase
+        listening -> LyraAssistantPhase.LISTENING
+        reply.isNotBlank() -> LyraAssistantPhase.ANSWER
+        else -> LyraAssistantPhase.IDLE
+    }
+
+    /** The short label shown next to the orb, Siri-style. */
+    fun resolvedLabel(): String {
+        if (statusLabel.isNotBlank()) return statusLabel
+        return when (resolvedPhase()) {
+            LyraAssistantPhase.IDLE -> "Lyra"
+            LyraAssistantPhase.LISTENING -> "Escuchando…"
+            LyraAssistantPhase.THINKING -> "Buscando…"
+            LyraAssistantPhase.SPEAKING -> "Hablando…"
+            LyraAssistantPhase.ANSWER -> "Lyra"
+        }
+    }
+}
 
 interface LyraIslandListener {
     fun onToggle(expanded: Boolean)
@@ -113,12 +159,65 @@ class LyraIslandView(
 
     var glassEnabled: Boolean = true
     var hapticsEnabled: Boolean = true
-    var reduceMotion: Boolean = false
     var visualizerLevels: FloatArray = FloatArray(VISUALIZER_BARS)
+
+    /**
+     * 0..1 strength of every glass treatment (sheen, inner highlight, accent bloom). Comes straight
+     * from the `glass_intensity` slider so the setting is visible instead of decorative.
+     */
+    var glassIntensity: Float = 1f
+        set(value) {
+            field = value.coerceIn(0.15f, 1f)
+            LyraPainters.glassIntensity = field
+            invalidate()
+        }
+
+    /** `aurora` / `plain` / `noir` — tints the ambient bloom behind the card. */
+    var backgroundPreset: String = "aurora"
+        set(value) {
+            field = value
+            LyraPainters.backgroundPreset = value
+            invalidate()
+        }
+
+    /** Mirrors the system animator scale *or* the user's own "reducir movimiento" switch. */
+    var reduceMotion: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applyMotionProfile()
+        }
 
     // ------------------------------------------------------------- springs
 
-    private val motion = LyraMotionProfile(LyraSpringSpec.Natural, reduceMotion)
+    private var motion = LyraMotionProfile(LyraMotion.spatialForProfile("expressive", reduceMotion), reduceMotion)
+
+    /**
+     * Mirrors the `spring_profile` preference. Changing it re-tunes every spring in place, so the
+     * user sees the new feel on the very next interaction without restarting the overlay.
+     */
+    var springProfile: String = "expressive"
+        set(value) {
+            if (field == value) return
+            field = value
+            applyMotionProfile()
+        }
+
+    private fun applyMotionProfile() {
+        motion = LyraMotionProfile(LyraMotion.spatialForProfile(springProfile, reduceMotion), reduceMotion)
+        sPress.setSpec(motion.press)
+        sDragX.setSpec(motion.gesture)
+        sDragY.setSpec(motion.gesture)
+        sPulse.setSpec(motion.release)
+        sGlow.setSpec(motion.fade)
+        sContent.setSpec(motion.contentIn)
+        sBubbleCx.setSpec(motion.bubble)
+        sBubbleTop.setSpec(motion.bubble)
+        sBubbleSize.setSpec(motion.bubble)
+        sDetach.setSpec(if (reduceMotion) LyraSpringSpec.Reduced else LyraSpringSpec(0.42f, 0.62f))
+        sAura.setSpec(if (reduceMotion) LyraSpringSpec.Reduced else LyraSpringSpec(0.38f, 0.9f))
+        invalidate()
+    }
 
     private val sCx = LyraSpring(0f, LyraSpringSpec.Natural)
     private val sTop = LyraSpring(0f, LyraSpringSpec.Natural)
@@ -135,9 +234,16 @@ class LyraIslandView(
     private val sPulse = LyraSpring(0f, LyraSpringSpec(0.30f, 0.55f))
     private val sGlow = LyraSpring(0f, LyraSpringSpec.Soft)
 
+    /** 0 = bubble fully fused to the island, 1 = fully detached. Drives the liquid neck. */
+    private val sDetach = LyraSpring(0f, LyraSpringSpec(0.42f, 0.62f))
+
+    /** 0..1 aura intensity for the Siri-style assistant glow. */
+    private val sAura = LyraSpring(0f, LyraSpringSpec(0.38f, 0.9f))
+
     private val springs = arrayOf(
         sCx, sTop, sWidth, sHeight, sRadius, sContent, sPress,
-        sDragX, sDragY, sBubbleCx, sBubbleTop, sBubbleSize, sPulse, sGlow
+        sDragX, sDragY, sBubbleCx, sBubbleTop, sBubbleSize, sPulse, sGlow,
+        sDetach, sAura
     )
 
     // -------------------------------------------------------------- paints
@@ -154,7 +260,11 @@ class LyraIslandView(
     private val islandPath = Path()
     private val bubblePath = Path()
     private val bridgePath = Path()
+    private val auraPath = Path()
     private val tmpRect = RectF()
+    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val dropletPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /**
      * Horizontal offset of this window inside the screen, in px.
@@ -265,6 +375,8 @@ class LyraIslandView(
         sBubbleTop.snapTo(sBubbleTop.target)
         sBubbleSize.snapTo(sBubbleSize.target)
         sGlow.snapTo(if (controller.state == LyraState.EXPANDED) 1f else 0f)
+        sDetach.snapTo(if (controller.state == LyraState.SPLIT) 1f else 0f)
+        sAura.snapTo(if (controller.content == LyraContent.ASSISTANT) 1f else 0f)
         invalidate()
     }
 
@@ -312,11 +424,16 @@ class LyraIslandView(
             sBubbleSize.animateTo(size, motion.bubble)
             sBubbleCx.animateTo(frame.right - size / 2f - geometry.dp(14f), motion.bubble)
             sBubbleTop.animateTo(frame.top + geometry.dp(10f), motion.bubble)
+            // Detach a beat after the bubble starts growing, so the neck visibly stretches
+            // and then pinches off instead of the bubble simply appearing.
+            sDetach.animateTo(1f, LyraSpringSpec(0.52f, 0.55f))
         } else {
             sBubbleSize.animateTo(0f, motion.bubble)
             sBubbleCx.animateTo(frame.centerX, motion.bubble)
             sBubbleTop.animateTo(frame.top, motion.bubble)
+            sDetach.animateTo(0f, LyraSpringSpec(0.34f, 0.8f))
         }
+        sAura.animateTo(if (controller.content == LyraContent.ASSISTANT) 1f else 0f, motion.fade)
     }
 
     private fun targetFrame(): LyraFrame = when (controller.state) {
@@ -373,35 +490,98 @@ class LyraIslandView(
         islandPath.reset()
         LyraShapes.roundRect(islandPath, left, top, right, bottom, radius, smoothing)
 
-        // Satellite bubble for the split state, joined by a liquid neck.
+        val nowMs = System.currentTimeMillis()
+
+        // Siri-style perimeter aura while the assistant is on screen.
+        if (sAura.value > 0.01f) {
+            drawAssistantAura(canvas, left, top, right, bottom, radius, smoothing, nowMs)
+        }
+
+        // Satellite bubble for the split state, joined by a liquid neck that
+        // stretches, pinches off, and leaves droplets + echo ripples behind.
         val bubbleSize = sBubbleSize.value
         if (bubbleSize > 1f) {
             val bx = sBubbleCx.value + sDragX.value
             val by = sBubbleTop.value + sDragY.value
+            val detach = sDetach.value.coerceIn(0f, 1f)
+
+            // Echo ripples: two rings expanding out of the bubble, fading as they go.
+            if (detach > 0.15f) {
+                ripplePaint.strokeWidth = max(1f, geometry.dp(1.1f))
+                for (i in 0..1) {
+                    val p = (((nowMs / 1000f) * 0.55f) + i * 0.5f) % 1f
+                    val rr = bubbleSize * (0.52f + p * 0.62f)
+                    val a = (1f - p) * 0.24f * detach
+                    ripplePaint.color = Color.argb((a * 255).toInt().coerceIn(0, 255), 255, 255, 255)
+                    canvas.drawCircle(bx, by + bubbleSize / 2f, rr, ripplePaint)
+                }
+            }
+
             bubblePath.reset()
             LyraShapes.roundRect(
                 bubblePath, bx - bubbleSize / 2f, by, bx + bubbleSize / 2f, by + bubbleSize,
                 bubbleSize / 2f, 0f
             )
-            bridgePath.reset()
-            LyraShapes.metaballBridge(
-                bridgePath,
-                right, top + h * 0.5f, h * 0.22f,
-                bx - bubbleSize * 0.3f, by + bubbleSize * 0.5f, bubbleSize * 0.42f,
-                maxDistance = geometry.dp(40f)
-            )
-            canvas.drawPath(bridgePath, fillPaint)
+
+            // The neck thins as the bubble pulls away, then disappears entirely.
+            val neckRadius = h * 0.22f * (1f - detach * 0.72f)
+            if (neckRadius > 0.5f) {
+                bridgePath.reset()
+                LyraShapes.metaballBridge(
+                    bridgePath,
+                    right, top + h * 0.5f, neckRadius,
+                    bx - bubbleSize * 0.3f, by + bubbleSize * 0.5f, bubbleSize * 0.42f,
+                    maxDistance = geometry.dp(44f),
+                    spread = 0.5f + detach * 0.35f
+                )
+                canvas.drawPath(bridgePath, fillPaint)
+            }
+
             canvas.drawPath(bubblePath, fillPaint)
+
+            // The bubble carries the countdown, so detaching it actually means something.
+            LyraPainters.drawSatelliteBubble(
+                canvas,
+                bx,
+                by + bubbleSize / 2f,
+                bubbleSize / 2f,
+                timer.remainingMs,
+                timer.totalMs,
+                media.accentSecondary,
+                detach * sContent.value,
+                geometry
+            )
+
+            // Droplets: tiny beads that travel along the neck during pinch-off.
+            val dropletEnergy = sin(detach * Math.PI.toFloat()).coerceIn(0f, 1f)
+            if (dropletEnergy > 0.05f) {
+                val sx = right - geometry.dp(3f)
+                val sy = top + h * 0.5f
+                val ex = bx - bubbleSize * 0.35f
+                val ey = by + bubbleSize * 0.5f
+                for (i in 0 until 3) {
+                    val p = (((nowMs / 1000f) * 1.5f) + i / 3f) % 1f
+                    val x = sx + (ex - sx) * p
+                    val y = sy + (ey - sy) * p
+                    val r = geometry.dp(1.6f) * (1f - p * 0.55f)
+                    val a = sin(p * Math.PI.toFloat()) * 0.8f * dropletEnergy
+                    dropletPaint.color = Color.argb((a * 255).toInt().coerceIn(0, 255), 255, 255, 255)
+                    canvas.drawCircle(x, y, r, dropletPaint)
+                }
+            }
         }
 
         canvas.drawPath(islandPath, fillPaint)
 
         if (glassEnabled) {
-            // Top sheen: a vertical gradient that reads as a glass edge.
+            // Top sheen: a vertical gradient that reads as a glass edge. Its strength is the
+            // `glass_intensity` setting, so the slider has a visible effect on the card.
+            sheenPaint.alpha = (255 * glassIntensity).toInt().coerceIn(0, 255)
             tmpRect.set(left, top, right, bottom)
             sheenPaint.shader = LinearGradientFactory.topSheen(top, bottom)
             canvas.drawPath(islandPath, sheenPaint)
             sheenPaint.shader = null
+            sheenPaint.alpha = 255
 
             rimPaint.strokeWidth = max(1f, geometry.dp(0.7f))
             canvas.drawPath(islandPath, rimPaint)
@@ -429,7 +609,8 @@ class LyraIslandView(
             alpha = contentAlpha,
             inset = inset,
             geometry = geometry,
-            density = geometry.density
+            density = geometry.density,
+            timeMs = nowMs
         )
         canvas.restoreToCount(save)
 
@@ -445,8 +626,56 @@ class LyraIslandView(
         canvas.restoreToCount(origin)
     }
 
-    private fun drawShadow(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
-        val spread = geometry.dp(22f)
+    /**
+     * Siri-style aura: a stack of concentric hairline strokes hugging the island
+     * silhouette. Four layers with falling alpha read as a soft bloom without the
+     * cost of a real blur, and it breathes with the assistant phase.
+     */
+    private fun drawAssistantAura(
+        canvas: Canvas,
+        l: Float,
+        t: Float,
+        r: Float,
+        b: Float,
+        radius: Float,
+        smoothing: Float,
+        nowMs: Long
+    ) {
+        val phase = assistant.resolvedPhase()
+        val seconds = nowMs / 1000f
+        val speed = when (phase) {
+            LyraAssistantPhase.LISTENING -> 2.6f
+            LyraAssistantPhase.THINKING -> 3.4f
+            LyraAssistantPhase.SPEAKING -> 4.0f
+            else -> 1.4f
+        }
+        val breathe = 0.78f + 0.22f * sin(seconds * speed)
+        val base = sAura.value.coerceIn(0f, 1f) * breathe
+
+        // Tint shifts with the phase: cool white while listening, violet while thinking.
+        val (cr, cg, cb) = when (phase) {
+            LyraAssistantPhase.THINKING -> Triple(168, 150, 255)
+            LyraAssistantPhase.LISTENING -> Triple(196, 214, 255)
+            LyraAssistantPhase.SPEAKING -> Triple(160, 236, 224)
+            else -> Triple(214, 220, 240)
+        }
+
+        for (layer in 4 downTo 1) {
+            val spread = geometry.dp(1.6f) * layer
+            auraPath.reset()
+            LyraShapes.roundRect(
+                auraPath,
+                l - spread, t - spread, r + spread, b + spread,
+                radius + spread, smoothing
+            )
+            auraPaint.strokeWidth = geometry.dp(1.3f) * layer
+            val a = base * (0.15f / layer)
+            auraPaint.color = Color.argb((a * 255).toInt().coerceIn(0, 255), cr, cg, cb)
+            canvas.drawPath(auraPath, auraPaint)
+        }
+    }
+
+    private fun drawShadow(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {        val spread = geometry.dp(22f)
         val cy = (t + b) / 2f
         shadowPaint.shader = RadialGradient(
             (l + r) / 2f, cy,

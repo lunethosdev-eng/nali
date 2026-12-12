@@ -128,6 +128,41 @@
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
         </service>
         <service android:name="com.pokke.music.player.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter></service>
+
+        <!-- Lyra assistant triggers ------------------------------------------------->
+        <!-- System assistant role: long-press power (where the OEM maps it) and the
+             long-press-home / corner-swipe navigation gesture. -->
+        <service
+            android:name="com.pokke.music.player.lyra.LyraVoiceInteractionService"
+            android:label="@string/lyra_app_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/lyra_voice_interaction" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.pokke.music.player.lyra.LyraVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Optional power-button hook. Opt-in from Lyra Dynamic settings. -->
+        <service
+            android:name="com.pokke.music.player.lyra.LyraAccessibilityService"
+            android:label="@string/lyra_app_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lyra_accessibility_service" />
+        </service>
+
         <service android:name="com.pokke.music.data.repository.DownloadForegroundService" android:exported="false" android:foregroundServiceType="dataSync" />
 
     </application>
