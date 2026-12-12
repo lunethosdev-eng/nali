@@ -116,6 +116,22 @@ class LyraDynamicService : Service(), LyraIslandListener {
     private var notificationVisibleUntil = 0L
     private var toastVisibleUntil = 0L
     private var lastStateChangeAt = 0L
+
+    /** Bumped on every user gesture so the sticky expand intent can expire on inactivity. */
+    private var lastInteractionAt = 0L
+
+    /**
+     * Re-resolves the state once the sticky expand intent has expired. Without it the island
+     * would only collapse on the next playback tick, which never comes while paused.
+     */
+    private val autoCollapseCheck = Runnable { render() }
+
+    private fun noteInteraction() {
+        lastInteractionAt = System.currentTimeMillis()
+        timerHandler.removeCallbacks(autoCollapseCheck)
+        timerHandler.postDelayed(autoCollapseCheck, controller.autoCollapseMs + 250L)
+    }
+
     private var lyricsVisible = false
 
     private val levels = FloatArray(LyraIslandView.VISUALIZER_BARS) { 0.12f }
@@ -525,7 +541,8 @@ class LyraDynamicService : Service(), LyraIslandListener {
             queueVisible = queueVisible,
             toastVisible = now < toastVisibleUntil,
             lyricsVisible = lyricsVisible,
-            lastStateChangeAt = lastStateChangeAt
+            lastStateChangeAt = lastStateChangeAt,
+            lastInteractionAt = lastInteractionAt
         )
         val transition = controller.resolve(snapshot)
         if (transition.changed) lastStateChangeAt = now
@@ -561,21 +578,33 @@ class LyraDynamicService : Service(), LyraIslandListener {
     // -------------------------------------------------------- island callbacks
 
     override fun onToggle(expanded: Boolean) {
+        noteInteraction()
         if (expanded) controller.requestExpand() else controller.requestCollapse()
         render()
     }
 
-    override fun onPlayPause() = PlayerController.togglePlayPause()
+    override fun onPlayPause() {
+        noteInteraction()
+        PlayerController.togglePlayPause()
+    }
 
-    override fun onNext() = PlayerController.playNext()
+    override fun onNext() {
+        noteInteraction()
+        PlayerController.playNext()
+    }
 
-    override fun onPrevious() = PlayerController.playPrevious()
+    override fun onPrevious() {
+        noteInteraction()
+        PlayerController.playPrevious()
+    }
 
     override fun onSeek(fraction: Float) {
+        noteInteraction()
         if (durationMs > 0) PlayerController.seekTo((durationMs * fraction).toLong())
     }
 
     override fun onSwipeUp() {
+        noteInteraction()
         if (controller.state == LyraState.EXPANDED && !queueVisible) {
             queueVisible = true
             render()
@@ -583,10 +612,12 @@ class LyraDynamicService : Service(), LyraIslandListener {
     }
 
     override fun onSwipeDown() {
+        noteInteraction()
         if (queueVisible) { queueVisible = false; render() }
     }
 
     override fun onLongPress() {
+        noteInteraction()
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         when (p.getString("gesture_hold", "collapse")) {
             "assistant" -> showAssistantWindow()
@@ -596,6 +627,7 @@ class LyraDynamicService : Service(), LyraIslandListener {
     }
 
     override fun onAssistantTap() {
+        noteInteraction()
         val p = getSharedPreferences(PREFS, MODE_PRIVATE)
         when (p.getString("gesture_double", "assistant")) {
             "play_pause" -> PlayerController.togglePlayPause()

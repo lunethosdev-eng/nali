@@ -110,13 +110,19 @@ data class LyraSnapshot(
  */
 data class LyraIntent(
     val expandedId: Long = 0L,
-    val collapsedId: Long = 0L
+    val collapsedId: Long = 0L,
+    /** When the user last asked to expand. Used to let the request expire on inactivity. */
+    val expandedAt: Long = 0L
 ) {
     val wantsExpanded: Boolean get() = expandedId > collapsedId
     val wantsCollapsed: Boolean get() = collapsedId >= expandedId
 
-    fun requestExpand(): LyraIntent = copy(expandedId = maxOf(expandedId, collapsedId) + 1)
-    fun requestCollapse(): LyraIntent = copy(collapsedId = maxOf(expandedId, collapsedId) + 1)
+    fun requestExpand(now: Long = System.currentTimeMillis()): LyraIntent =
+        copy(expandedId = maxOf(expandedId, collapsedId) + 1, expandedAt = now)
+
+    fun requestCollapse(): LyraIntent =
+        copy(collapsedId = maxOf(expandedId, collapsedId) + 1, expandedAt = 0L)
+
     fun reset(): LyraIntent = LyraIntent()
 }
 
@@ -204,14 +210,21 @@ class LyraIslandController(
         // 2. Queue sheet.
         if (s.queueVisible) return LyraState.EXPANDED
 
-        // 3. Explicit user expansion.
+        // 3. Explicit user expansion, but only while it is still "fresh". Without this the
+        // island would stay open forever after a single tap, because the intent is sticky.
         if (intent.wantsExpanded) {
-            return when {
-                s.musicAvailable && s.timerActive -> LyraState.SPLIT
-                s.musicAvailable || s.timerActive -> LyraState.EXPANDED
-                s.notificationVisible -> LyraState.EXPANDED
-                else -> LyraState.COMPACT
+            val since = maxOf(intent.expandedAt, s.lastInteractionAt)
+            val fresh = now - since < autoCollapseMs
+            if (fresh) {
+                return when {
+                    s.musicAvailable && s.timerActive -> LyraState.SPLIT
+                    s.musicAvailable || s.timerActive -> LyraState.EXPANDED
+                    s.notificationVisible -> LyraState.EXPANDED
+                    else -> LyraState.COMPACT
+                }
             }
+            // Expired: drop the sticky intent so the normal priority ladder takes over.
+            intent = intent.requestCollapse()
         }
 
         // 4. Toast, but only while fresh.
