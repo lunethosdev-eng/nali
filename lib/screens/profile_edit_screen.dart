@@ -527,7 +527,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
               const SizedBox(height: 14),
               Text(t('Estilo visual', 'Visual style'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [for (final item in <String, String>{'classic':'Clásico','retro':'Retro','retro_anime':'Retro anime'}) ChoiceChip(label: Text(item.value), selected: _profileStyleId == item.key, onSelected: (_) => setState(() => _profileStyleId = item.key))]),
+              Wrap(spacing: 8, children: [for (final item in <String, String>{'classic':'Clásico','retro':'Retro','retro_anime':'Retro anime'}.entries) ChoiceChip(label: Text(item.value), selected: _profileStyleId == item.key, onSelected: (_) => setState(() => _profileStyleId = item.key))]),
               const SizedBox(height: 10),
               OutlinedButton.icon(onPressed: () async { final style = await Navigator.push<Map<String,dynamic>>(context, MaterialPageRoute(builder: (_) => const ProfileStyleMarketplaceScreen())); if (style != null && mounted) setState(() { _profileStyleId = style['style_key']?.toString() ?? _profileStyleId; if ((style['preview_url'] ?? '').toString().startsWith('http')) _profileBackgroundCtrl.text = style['preview_url'].toString(); }); }, icon: const Icon(Icons.storefront_rounded), label: Text(t('Explorar marketplace de estilos', 'Explore style marketplace'))),
               const SizedBox(height: 14),
