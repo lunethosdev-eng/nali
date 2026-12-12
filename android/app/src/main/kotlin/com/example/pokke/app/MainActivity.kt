@@ -9,6 +9,11 @@ import android.os.Build
 import android.provider.Settings
 import android.net.Uri
 import android.media.MediaRecorder
+import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -52,6 +57,8 @@ class MainActivity : AudioServiceActivity() {
     private var lyraRecorder: MediaRecorder? = null
     private var lyraRecordingInterrupted = false
     private var lyraRecordingFile: File? = null
+    private var lyraSpeechRecognizer: SpeechRecognizer? = null
+    private var lyraSpeechResult: MethodChannel.Result? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -158,6 +165,55 @@ class MainActivity : AudioServiceActivity() {
                             startService(Intent(this, com.pokke.music.player.LyraDynamicService::class.java).setAction(com.pokke.music.player.LyraDynamicService.ACTION_STOP))
                             result.success(true)
                         }
+                        "recognizeSpeech" -> {
+                            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                                result.error("speech_unavailable", "El reconocimiento de voz no está disponible en este dispositivo.", null)
+                            } else {
+                                lyraSpeechResult?.error("speech_replaced", "Se inició otra solicitud de voz.", null)
+                                lyraSpeechResult = result
+                                val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                                lyraSpeechRecognizer?.destroy()
+                                lyraSpeechRecognizer = recognizer
+                                recognizer.setRecognitionListener(object : RecognitionListener {
+                                    override fun onReadyForSpeech(params: Bundle?) {}
+                                    override fun onBeginningOfSpeech() {}
+                                    override fun onRmsChanged(rmsdB: Float) {}
+                                    override fun onBufferReceived(buffer: ByteArray?) {}
+                                    override fun onEndOfSpeech() {}
+                                    override fun onError(error: Int) {
+                                        lyraSpeechResult?.error("speech_error", "No pude entenderte. Intenta hablar otra vez. (código $error)", null)
+                                        lyraSpeechResult = null
+                                        lyraSpeechRecognizer?.destroy()
+                                        lyraSpeechRecognizer = null
+                                    }
+                                    override fun onResults(results: Bundle?) {
+                                        val transcript = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                                        lyraSpeechResult?.success(transcript)
+                                        lyraSpeechResult = null
+                                        lyraSpeechRecognizer?.destroy()
+                                        lyraSpeechRecognizer = null
+                                    }
+                                    override fun onPartialResults(partialResults: Bundle?) {}
+                                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                                })
+                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.argument<String>("locale")?.takeIf { it.isNotBlank() } ?: java.util.Locale.getDefault().toLanguageTag())
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, call.argument<String>("locale")?.takeIf { it.isNotBlank() } ?: java.util.Locale.getDefault().toLanguageTag())
+                                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                                }
+                                recognizer.startListening(speechIntent)
+                            }
+                        }
+                        "cancelSpeechRecognition" -> {
+                            lyraSpeechRecognizer?.cancel()
+                            lyraSpeechRecognizer?.destroy()
+                            lyraSpeechRecognizer = null
+                            lyraSpeechResult?.error("speech_cancelled", "Reconocimiento cancelado.", null)
+                            lyraSpeechResult = null
+                            result.success(true)
+                        }
                         "startLyraRecording" -> {
                             if (lyraRecorder != null) error("La grabación ya está activa")
                             lyraRecordingInterrupted = false
@@ -238,6 +294,10 @@ class MainActivity : AudioServiceActivity() {
         runCatching { lyraRecorder?.stop() }
         lyraRecorder?.release()
         lyraRecorder = null
+        lyraSpeechRecognizer?.destroy()
+        lyraSpeechRecognizer = null
+        lyraSpeechResult?.error("activity_destroyed", "Se cerró el reconocimiento.", null)
+        lyraSpeechResult = null
         lyraRecordingFile?.delete()
         bridgeScope.cancel()
         super.onDestroy()
