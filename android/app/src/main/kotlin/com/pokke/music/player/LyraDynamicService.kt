@@ -7,6 +7,7 @@
     import android.content.Context
     import android.content.Intent
     import android.graphics.Color
+import android.graphics.BitmapFactory
     import android.graphics.Canvas
     import android.graphics.Paint
     import android.graphics.RectF
@@ -29,6 +30,28 @@
     import android.view.MotionEvent
     import android.view.View
     import android.view.WindowManager
+import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.os.Bundle
+import android.os.Handler
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.widget.EditText
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.net.Uri
+import android.content.ActivityNotFoundException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.TimeUnit
     import android.widget.ProgressBar
     import android.widget.SeekBar
     import android.widget.LinearLayout
@@ -61,7 +84,9 @@ import android.widget.FrameLayout
     private class LyraVisualizerView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private var samples = ByteArray(0)
+        private var animationStyle = "spectrum"
         fun setWaveform(value: ByteArray) { samples = value.copyOf(); postInvalidateOnAnimation() }
+        fun setAnimationStyle(value: String) { animationStyle = value }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (samples.isEmpty()) return
@@ -75,7 +100,12 @@ import android.widget.FrameLayout
                 val wave = (dp(3) + amplitude * height * 0.44f).coerceAtMost(height * 0.48f)
                 val left = i * slot + (slot - barWidth) / 2f
                 paint.color = Color.argb((150 + amplitude * 105).toInt().coerceIn(0, 255), 220, 210, 255)
-                canvas.drawRoundRect(RectF(left, center - wave, left + barWidth, center + wave), barWidth, barWidth, paint)
+                when (animationStyle) {
+                    "dots" -> canvas.drawCircle(left + barWidth / 2f, center, (dp(2) + amplitude * dp(5)).coerceAtMost(dp(8)), paint)
+                    "pulse" -> canvas.drawCircle(left + barWidth / 2f, center, (dp(1) + amplitude * slot * 0.42f).coerceAtMost(slot * 0.46f), paint)
+                    "wave" -> canvas.drawRoundRect(RectF(left, center - wave * 0.55f, left + barWidth, center + wave * 0.55f), barWidth, barWidth, paint)
+                    else -> canvas.drawRoundRect(RectF(left, center - wave, left + barWidth, center + wave), barWidth, barWidth, paint)
+                }
             }
         }
         private fun dp(value: Int) = (value * resources.displayMetrics.density).toFloat()
@@ -86,11 +116,35 @@ import android.widget.FrameLayout
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private lateinit var wm: WindowManager
         private var root: LinearLayout? = null
+    private var assistantRoot: LinearLayout? = null
+    private var assistantStatus: TextView? = null
+    private var assistantResponse: TextView? = null
+    private var assistantRecognizer: SpeechRecognizer? = null
+    private var assistantHistory = JSONArray()
+    private var assistantBusy = false
+    private var assistantWindowParams: WindowManager.LayoutParams? = null
+    private var notificationPreview: TextView? = null
+    private var notificationReply: EditText? = null
+    private var notificationReplyButton: TextView? = null
+    private var replyPendingIntent: PendingIntent? = null
+    private var replyRemoteInputs: Array<RemoteInput>? = null
+    private val notificationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val notification = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra("notification", Notification::class.java) else @Suppress("DEPRECATION") intent?.getParcelableExtra("notification") as? Notification
+            if (notification != null) showIncomingNotification(notification)
+        }
+    }
+    private var timerEndAt = 0L
+    private var hasNotification = false
+    private val timerHandler = Handler(mainLooper)
+    private val timerTick = object : Runnable { override fun run() { updateTimerDisplay() } }
+    private val assistantHttp = OkHttpClient.Builder().callTimeout(40, TimeUnit.SECONDS).build()
         private var backgroundShape: GradientDrawable? = null
         private var chromaticBackground: LayerDrawable? = null
         private var title: TextView? = null
         private var artwork: ImageView? = null
         private var loadedCoverUrl: String? = null
+    private var loadedCustomBackgroundPath: String? = null
         private var subtitle: TextView? = null
         private var play: TextView? = null
         private var expandedControls: LinearLayout? = null
@@ -145,12 +199,15 @@ import android.widget.FrameLayout
             audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) audioManager?.registerAudioDeviceCallback(audioDeviceCallback, null)
             updateAudioRoute()
+            runCatching { ContextCompat.registerReceiver(this, notificationReceiver, IntentFilter("com.pokke.music.lyra.NOTIFICATION"), ContextCompat.RECEIVER_NOT_EXPORTED) }
         }
     
         override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             when (intent?.action) {
                 ACTION_STOP -> { getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("enabled", false).apply(); removeOverlay(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
                 ACTION_REFRESH -> { readOptions(); render() }
+                ACTION_OPEN_ASSISTANT -> showAssistantWindow()
+                ACTION_CLOSE_ASSISTANT -> removeAssistantWindow()
             }
             if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
             readOptions()
@@ -170,6 +227,7 @@ import android.widget.FrameLayout
             chromaticEnabled = p.getBoolean("chromatic_enabled", true)
             cornerStyle = p.getString("corner_style", "pill") ?: "pill"
             springProfile = p.getString("spring_profile", "expressive") ?: "expressive"
+            cornerStyle = p.getString("corner_style", "pill") ?: "pill"
             overlayHeightDp = p.getInt("height_dp", 64).coerceIn(48, 104)
             configureVisualizer()
         }
@@ -199,10 +257,14 @@ import android.widget.FrameLayout
         private fun ensureOverlay() {
             if (root != null) return
             if (headsetConnected) expanded = true
-            val bg = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(if (glassEnabled) 198 else 244, 48, 48, 58), Color.argb(if (glassEnabled) 224 else 248, 12, 12, 18))
-            ).apply {
+            val backgroundPreset = getSharedPreferences(PREFS, MODE_PRIVATE).getString("background_preset", "midnight") ?: "midnight"
+            val backgroundColors = when (backgroundPreset) {
+                "aurora" -> intArrayOf(Color.argb(218, 28, 46, 66), Color.argb(242, 11, 13, 24))
+                "rose" -> intArrayOf(Color.argb(218, 64, 31, 43), Color.argb(242, 15, 10, 17))
+                "violet" -> intArrayOf(Color.argb(218, 48, 35, 72), Color.argb(242, 10, 9, 18))
+                else -> intArrayOf(Color.argb(if (glassEnabled) 198 else 244, 24, 24, 29), Color.argb(if (glassEnabled) 224 else 248, 5, 5, 8))
+            }
+            val bg = GradientDrawable(GradientDrawable.Orientation.TL_BR, backgroundColors).apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = cornerRadiusFor(cornerStyle)
                 setStroke(dp(1), Color.argb(if (glassEnabled) 110 else 55, 255, 255, 255))
@@ -214,17 +276,27 @@ import android.widget.FrameLayout
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = bg
+                background = customPath?.let { path -> runCatching {
+                    val bitmap = BitmapFactory.decodeFile(path)
+                    if (bitmap != null) android.graphics.drawable.BitmapDrawable(resources, bitmap).apply { alpha = 110 } else bg
+                }.getOrDefault(bg) } ?: bg
                 minimumHeight = dp(overlayHeightDp)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 elevation = dp(12).toFloat()
             }
             backgroundShape = bg
+            val customPath = getSharedPreferences(PREFS, MODE_PRIVATE).getString("custom_background_path", null)
             deviceBanner = TextView(this).apply {
                 textSize = 10f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                 setPadding(dp(4), dp(2), dp(4), dp(5)); visibility = View.GONE
             }
             container.addView(deviceBanner)
+            notificationPreview = TextView(this).apply { textSize = 11f; setTextColor(Color.WHITE); maxLines = 2; visibility = View.GONE; setPadding(dp(8), dp(6), dp(8), dp(4)) }
+            container.addView(notificationPreview)
+            notificationReply = EditText(this).apply { hint = "Responder…"; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 12f; visibility = View.GONE; setSingleLine(true) }
+            container.addView(notificationReply)
+            notificationReplyButton = TextView(this).apply { text = "Enviar respuesta"; textSize = 11f; setTextColor(Color.WHITE); visibility = View.GONE; setPadding(dp(8),dp(5),dp(8),dp(5)); setOnClickListener { sendNotificationReply() } }
+            container.addView(notificationReplyButton)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             artwork = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -241,7 +313,10 @@ import android.widget.FrameLayout
             play?.setOnClickListener { PlayerController.togglePlayPause() }
             row.addView(play)
             container.addView(row)
-            visualizerView = LyraVisualizerView(this).apply { visibility = View.GONE }
+            visualizerView = LyraVisualizerView(this).apply {
+                setAnimationStyle(getSharedPreferences(PREFS, MODE_PRIVATE).getString("animation_style", "spectrum") ?: "spectrum")
+                visibility = View.GONE
+            }
             container.addView(visualizerView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18)))
             progress = SeekBar(this).apply {
                 max = 1000
@@ -317,17 +392,24 @@ import android.widget.FrameLayout
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     val heldFor = System.currentTimeMillis() - downAt
+                    val gesturePrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    val holdAction = gesturePrefs.getString("gesture_hold", "collapse")
+                    val singleAction = gesturePrefs.getString("gesture_single", "expand")
+                    val doubleAction = gesturePrefs.getString("gesture_double", "assistant")
                     if (abs(dx) < dp(12) && abs(dy) < dp(12) && heldFor >= 550L) {
-                        // Long press is always a reliable close/collapse gesture.
-                        if (queueVisible) queueVisible = false
-                        expanded = false
+                        when (holdAction) {
+                            "assistant" -> showAssistantWindow()
+                            "play_pause" -> PlayerController.togglePlayPause()
+                            else -> { if (queueVisible) queueVisible = false; expanded = false; render() }
+                        }
                         performHaptic()
-                        render()
                     } else if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
                         val now = System.currentTimeMillis()
-                        if (now - lastTap < 330L) openAssistant()
-                        else if (!expanded) { expanded = true; performHaptic(); render() }
-                        else PlayerController.togglePlayPause()
+                        if (now - lastTap < 330L) {
+                            when (doubleAction) { "play_pause" -> PlayerController.togglePlayPause(); "expand" -> { expanded = true; render() }; else -> showAssistantWindow() }
+                        } else {
+                            when (singleAction) { "play_pause" -> PlayerController.togglePlayPause(); "assistant" -> showAssistantWindow(); "collapse" -> { expanded = false; render() }; else -> { expanded = !expanded; render() } }
+                        }
                         lastTap = now
                     } else if (abs(dx) > abs(dy) && abs(dx) > dp(35)) {
                         if (dx > 0) PlayerController.playNext() else PlayerController.playPrevious()
@@ -346,17 +428,205 @@ import android.widget.FrameLayout
             return true
         }
     
-        private fun openAssistant() {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra("nali_open_lyra_assistant", true)
+        private fun updateTimerDisplay() {
+            if (timerEndAt <= 0L) return
+            val remaining = ((timerEndAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            notificationPreview?.text = "⏱  ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}  ·  Temporizador"
+            notificationPreview?.visibility = View.VISIBLE
+            hasNotification = true
+            root?.visibility = View.VISIBLE
+            if (remaining <= 0L) {
+                timerEndAt = 0L
+                notificationPreview?.text = "⏱  ¡El temporizador terminó!"
+                performHaptic()
+                val manager = getSystemService(NotificationManager::class.java)
+                manager.notify(TIMER_NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Lyra · Temporizador terminado")
+                    .setContentText("Tu temporizador ha terminado.").setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).build())
+                return
             }
-            runCatching { startActivity(intent) }
+            timerHandler.postDelayed(timerTick, 1000L)
         }
-    
+
+        private fun showIncomingNotification(notification: Notification) {
+            val extras = notification.extras ?: return
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+                ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            if (title.isBlank() && text.isBlank()) return
+            notificationPreview?.text = if (title.isBlank()) text else "$title · $text"
+            notificationPreview?.visibility = View.VISIBLE
+            hasNotification = true
+            val action = notification.actions?.firstOrNull { it.remoteInputs?.isNotEmpty() == true }
+            replyPendingIntent = action?.actionIntent
+            replyRemoteInputs = action?.remoteInputs
+            notificationReply?.visibility = if (action != null) View.VISIBLE else View.GONE
+            // Reply button is the last child of the overlay's vertical container.
+            notificationReplyButton?.visibility = if (action != null) View.VISIBLE else View.GONE
+            expanded = true
+            render()
+        }
+
+        private fun sendNotificationReply() {
+            val pending = replyPendingIntent ?: return
+            val inputs = replyRemoteInputs ?: return
+            val message = notificationReply?.text?.toString()?.trim().orEmpty()
+            if (message.isEmpty()) return
+            val fillIn = Intent()
+            val results = Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, message) } }
+            RemoteInput.addResultsToIntent(inputs, fillIn, results)
+            runCatching { pending.send(this, 0, fillIn) }
+                .onSuccess { notificationReply?.setText(""); notificationReply?.visibility = View.GONE; notificationPreview?.text = "Respuesta enviada"; replyPendingIntent = null; replyRemoteInputs = null }
+                .onFailure { notificationPreview?.text = "Esta aplicación no permitió enviar la respuesta." }
+        }
+
+        private fun showAssistantWindow() {
+            if (assistantRoot != null) { assistantRoot?.visibility = View.VISIBLE; return }
+            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(22), dp(20), dp(22), dp(18))
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.rgb(27, 26, 32), Color.rgb(7, 7, 11))).apply {
+                    cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(55,255,255,255))
+                }
+                elevation = dp(18).toFloat()
+            }
+            panel.addView(TextView(this).apply { text = "Lyra"; textSize = 23f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+            assistantStatus = TextView(this).apply { text = "Toca el micrófono y habla conmigo"; textSize = 13f; setTextColor(Color.LTGRAY); setPadding(0, dp(12), 0, dp(8)) }
+            panel.addView(assistantStatus)
+            assistantResponse = TextView(this).apply { text = "Estoy aquí. ¿Qué hacemos?"; textSize = 16f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(18)); maxLines = 7 }
+            panel.addView(assistantResponse)
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+            val close = TextView(this).apply { text = "Cerrar"; textSize = 14f; setTextColor(Color.LTGRAY); setPadding(dp(14),dp(12),dp(14),dp(12)); setOnClickListener { removeAssistantWindow() } }
+            val mic = TextView(this).apply { text = "  ●  Hablar  "; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(dp(18),dp(13),dp(18),dp(13)); background = GradientDrawable().apply { setColor(Color.rgb(245,55,69)); cornerRadius = dp(28).toFloat() }; setOnClickListener { startAssistantListening() } }
+            buttons.addView(close); buttons.addView(mic); panel.addView(buttons)
+            assistantRoot = panel
+            val lp = WindowManager.LayoutParams(dp(340).coerceAtMost(resources.displayMetrics.widthPixels - dp(24)), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.CENTER
+                dimAmount = 0.34f
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+            assistantWindowParams = lp
+            runCatching { wm.addView(panel, lp) }.onFailure { assistantRoot = null; assistantWindowParams = null }
+            performHaptic()
+        }
+
+        private fun removeAssistantWindow() {
+            assistantRecognizer?.cancel(); assistantRecognizer?.destroy(); assistantRecognizer = null
+            assistantRoot?.let { runCatching { wm.removeView(it) } }
+            assistantRoot = null; assistantWindowParams = null
+        }
+
+        private fun startAssistantListening() {
+            if (assistantBusy) return
+            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                assistantStatus?.text = "Concede el permiso del micrófono desde Nali y vuelve a intentarlo."; return
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) { assistantStatus?.text = "El reconocimiento de voz no está disponible."; return }
+            runCatching {
+                assistantStatus?.text = "Escuchando…"
+                assistantRecognizer?.destroy()
+                assistantRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext).also { recognizer ->
+                    recognizer.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) { assistantStatus?.text = "Te escucho…" }
+                        override fun onBeginningOfSpeech() { assistantStatus?.text = "Escuchando" }
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() { assistantStatus?.text = "Procesando…" }
+                        override fun onError(error: Int) { assistantStatus?.text = "No te escuché bien. Inténtalo otra vez."; assistantRecognizer?.destroy(); assistantRecognizer = null }
+                        override fun onResults(results: Bundle?) {
+                            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                            assistantRecognizer?.destroy(); assistantRecognizer = null
+                            if (text.isBlank()) { assistantStatus?.text = "No alcancé a entenderte."; return }
+                            assistantResponse?.text = "“$text”"
+                            handleAssistantUtterance(text)
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                    recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    })
+                }
+            }.onFailure { assistantStatus?.text = it.localizedMessage ?: "No se pudo iniciar el micrófono." }
+        }
+
+        private fun handleAssistantUtterance(utterance: String) {
+            val lower = utterance.lowercase(Locale.ROOT)
+            val minutes = Regex("(\\d{1,3})\\s*(minutos?|mins?)").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+            val seconds = Regex("(\\d{1,4})\\s*(segundos?|secs?)").find(lower)?.groupValues?.get(1)?.toIntOrNull()
+            if (("temporizador" in lower || "timer" in lower || "alarma" in lower) && (minutes != null || seconds != null)) {
+                val total = ((minutes ?: 0) * 60 + (seconds ?: 0)).coerceIn(1, 86400)
+                timerEndAt = System.currentTimeMillis() + total * 1000L
+                timerHandler.removeCallbacks(timerTick)
+                updateTimerDisplay()
+                assistantStatus?.text = "Temporizador activo"
+                assistantResponse?.text = "Listo. Te aviso cuando termine. Puedes seguir usando tu teléfono."
+                return
+            }
+            if (listOf("evento", "calendario", "reunión", "cita").any { it in lower }) {
+                val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
+                    putExtra(CalendarContract.Events.TITLE, utterance.replaceFirst(Regex("(?i)^(crea|agrega|añade|programa)\\s+"), "").take(100))
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { startActivity(intent); assistantStatus?.text = "Abriendo calendario"; assistantResponse?.text = "Te preparé el evento. Revisa la fecha y guárdalo en tu calendario." }.onFailure { assistantResponse?.text = "No encontré una aplicación de calendario." }
+                return
+            }
+            askNativeAi(utterance)
+        }
+
+        private fun askNativeAi(utterance: String) {
+            val token = getSharedPreferences(PREFS, MODE_PRIVATE).getString("assistant_access_token", null)
+            if (token.isNullOrBlank()) { assistantStatus?.text = "Abre Nali una vez para sincronizar tu sesión segura."; assistantResponse?.text = "Necesito que inicies sesión en Nali para conectar con la IA."; return }
+            assistantBusy = true; assistantStatus?.text = "Lyra está pensando…"
+            Thread {
+                try {
+                    val messages = JSONArray()
+                    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    val personality = prefs.getString("personality", "default") ?: "default"
+                    val customPersonality = prefs.getString("personality_custom", "").orEmpty().take(500)
+                    val personalityText = when (personality) {
+                        "gentle" -> "calmada, dulce, paciente y empática"
+                        "tsundere" -> "juguetona, algo tsundere, sarcástica con cariño y nunca cruel"
+                        "dandere" -> "reservada, tranquila, amable y reflexiva"
+                        "genz" -> "muy expresiva, Gen Z, con humor actual sin exagerar"
+                        else -> "divertida, ingeniosa, sarcástica con cariño, Gen Z, bromista y honesta"
+                    }
+                    messages.put(JSONObject().put("role", "system").put("content", "Eres Lyra, asistente de Nali. Responde en el idioma del usuario, con personalidad $personalityText. Preferencias adicionales del usuario: $customPersonality. Responde solo con texto, breve y natural. No afirmes ejecutar acciones que no estén disponibles."))
+                    for (i in 0 until assistantHistory.length()) messages.put(assistantHistory.getJSONObject(i))
+                    messages.put(JSONObject().put("role", "user").put("content", utterance))
+                    val body = JSONObject().put("messages", messages).put("profile", "balanced").put("operation", "lyra_overlay_chat").put("temperature", 0.78).put("max_tokens", 500).toString()
+                    val request = Request.Builder().url("${com.pokke.music.data.remote.KokoroConfig.SUPABASE_URL}/functions/v1/nali-ai-router")
+                        .addHeader("apikey", com.pokke.music.data.remote.KokoroConfig.SUPABASE_PUBLISHABLE_KEY)
+                        .addHeader("Authorization", "Bearer $token")
+                        .post(body.toRequestBody("application/json".toMediaType())).build()
+                    assistantHttp.newCall(request).execute().use { response ->
+                        val payload = JSONObject(response.body?.string().orEmpty())
+                        if (!response.isSuccessful) throw IllegalStateException(payload.optString("error", "Error de IA (${response.code})"))
+                        val content = payload.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                        if (content.isBlank()) throw IllegalStateException("Lyra no recibió una respuesta.")
+                        assistantHistory.put(JSONObject().put("role", "user").put("content", utterance))
+                        assistantHistory.put(JSONObject().put("role", "assistant").put("content", content))
+                        while (assistantHistory.length() > 12) assistantHistory.remove(0)
+                        Handler(mainLooper).post { assistantStatus?.text = "Lyra"; assistantResponse?.text = content; assistantBusy = false }
+                    }
+                } catch (error: Throwable) {
+                    Handler(mainLooper).post { assistantStatus?.text = "No pude completar la solicitud"; assistantResponse?.text = error.localizedMessage ?: "Inténtalo de nuevo."; assistantBusy = false }
+                }
+            }.start()
+        }
+
         private fun render() {
             val view = root ?: return
-            if (currentSong == null && !alwaysVisible) { view.visibility = View.GONE; return }
+            if (currentSong == null && !alwaysVisible && !hasNotification) { view.visibility = View.GONE; return }
             view.visibility = View.VISIBLE
             val song = currentSong
             title?.text = song?.title ?: "Lyra Dynamic"
@@ -393,6 +663,7 @@ import android.widget.FrameLayout
             } else null
             subtitle?.text = if (song == null) "Toca dos veces para Lyra" else lyricLine ?: "${song.artist}$time"
             play?.text = if (isPlaying) "Ⅱ" else "▶"
+            visualizerView?.setAnimationStyle(getSharedPreferences(PREFS, MODE_PRIVATE).getString("animation_style", "spectrum") ?: "spectrum")
             visualizerView?.visibility = if (visualizerEnabled && isPlaying) View.VISIBLE else View.GONE
             visualizerView?.invalidate()
             deviceBanner?.apply {
@@ -401,7 +672,8 @@ import android.widget.FrameLayout
             }
             updateLyricsPanel(song)
             view.minimumHeight = dp(overlayHeightDp)
-            view.background = backgroundShape
+            val customPath = getSharedPreferences(PREFS, MODE_PRIVATE).getString("custom_background_path", null)
+            if (customPath.isNullOrBlank()) view.background = backgroundShape
             backgroundShape?.cornerRadius = cornerRadiusFor(cornerStyle)
             backgroundShape?.setStroke(dp(1), Color.argb(if (glassEnabled) 42 else 24, 255, 255, 255))
             progress?.apply {
@@ -409,6 +681,10 @@ import android.widget.FrameLayout
                 if (durationMs > 0 && !isPressed) this.progress = ((positionMs.toDouble() / durationMs) * 1000).toInt().coerceIn(0, 1000)
             }
             expandedControls?.visibility = if (expanded) View.VISIBLE else View.GONE
+            if (!expanded) {
+                if (replyPendingIntent != null) notificationReply?.visibility = View.GONE
+                if (replyPendingIntent != null) notificationReplyButton?.visibility = View.GONE
+            }
             queuePreview?.apply {
                 visibility = if (expanded && queueVisible) View.VISIBLE else View.GONE
                 text = queueItems.take(3).mapIndexed { index, item -> "${index + 1}. ${item.title} · ${item.artist}" }.joinToString("\n").ifEmpty { "La cola está vacía" }
@@ -556,7 +832,10 @@ import android.widget.FrameLayout
     
         override fun onDestroy() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            runCatching { unregisterReceiver(notificationReceiver) }
+            timerHandler.removeCallbacksAndMessages(null)
             releaseVisualizer()
+            removeAssistantWindow()
             removeOverlay()
             scope.cancel()
             super.onDestroy()
@@ -566,8 +845,11 @@ import android.widget.FrameLayout
         companion object {
             const val ACTION_STOP = "com.pokke.music.lyra.STOP"
             const val ACTION_REFRESH = "com.pokke.music.lyra.REFRESH"
+            const val ACTION_OPEN_ASSISTANT = "com.pokke.music.lyra.OPEN_ASSISTANT"
+            const val ACTION_CLOSE_ASSISTANT = "com.pokke.music.lyra.CLOSE_ASSISTANT"
             const val PREFS = "nali_lyra_dynamic"
             private const val CHANNEL_ID = "lyra_dynamic"
             private const val NOTIFICATION_ID = 7214
+            private const val TIMER_NOTIFICATION_ID = 7215
         }
     }
