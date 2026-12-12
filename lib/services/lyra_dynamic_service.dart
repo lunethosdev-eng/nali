@@ -48,7 +48,7 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('requestOverlayPermission');
   }
 
-  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = ''}) async {
+  Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = '', String voiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83', bool voiceOutputEnabled = true}) async {
     if (!supported) return false;
     await cacheNativeSession();
     if (!await hasOverlayPermission()) {
@@ -76,6 +76,8 @@ class LyraDynamicService {
       'backgroundPreset': backgroundPreset,
       'animationStyle': animationStyle,
       'customPersonality': customPersonality,
+      'voiceId': voiceId,
+      'voiceOutputEnabled': voiceOutputEnabled,
     });
     return true;
   }
