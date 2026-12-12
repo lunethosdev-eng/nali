@@ -136,6 +136,13 @@ La intención del usuario se modela con dos contadores monotónicos (`expandedId
 en vez de un booleano, para que "expandir" y "colapsar" no se pisen cuando llegan en el mismo
 frame.
 
+Esa intención **caduca por inactividad**: `LyraIntent.expandedAt` sella el momento del último
+"expandir" y `pickState` sólo la respeta mientras
+`now - max(expandedAt, lastInteractionAt) < autoCollapseMs`. Al expirar, el intent se colapsa solo
+y manda la escalera de prioridad normal — así una pulsación no deja la isla abierta para siempre.
+Como sin reproducción no hay ticks que disparen un `render()`, el servicio programa uno explícito
+para el instante de la caducidad.
+
 ### 2.6 `LyraIslandView` — un solo Canvas, cero vistas hijas
 
 - **Choreographer** con `dt` real por frame (clampeado a 100 ms), no un `ValueAnimator` por
@@ -226,8 +233,26 @@ de estado sigue siendo clicable.
 
 ## 5. Verificación
 
-El código se compiló de forma aislada con **Kotlin 2.2.20** contra `android.jar` (API 34) más
-`androidx.core`, `androidx.palette`, `coil`, `okhttp` y `kotlinx-coroutines`:
+### 5.1 Build real de Gradle (definitivo)
+
+El workflow **Build Android APKs** de GitHub Actions compiló la rama y después `main` con el SDK
+de Android real (API 36) y Gradle del proyecto:
+
+| Paso | Resultado |
+|---|---|
+| Analyze project | ✅ |
+| Build universal APK | ✅ |
+| Build ABI-specific APKs | ✅ |
+| Verify APK outputs | ✅ |
+
+Los tres workflows (`Build Android APKs`, `Build Linux/Flatpak/Windows`, `Deploy Flutter Web`)
+terminaron en `success` sobre `main`.
+
+### 5.2 Compilación aislada (durante el desarrollo)
+
+Antes de tocar el repo se verificó con **Kotlin 2.2.20** contra `android.jar` (API 34) más
+`androidx.core`, `androidx.palette`, `coil`, `okhttp` y `kotlinx-coroutines`, con stubs que
+replican las firmas exactas de `PlayerController`, `Song` y `PokkeLyricsRepository`:
 
 ```
 classes=69   errores=0   warnings=4 (solo deprecaciones con fallback)
