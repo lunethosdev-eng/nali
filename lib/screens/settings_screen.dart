@@ -21,6 +21,8 @@ import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/screens/font_manager_screen.dart';
 import 'package:nali/services/account_sessions_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
+import 'package:nali/services/lyra_dynamic_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nali/screens/account_sessions_screen.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 import 'package:nali/plugins/screens/plugin_store_screen.dart';
@@ -46,10 +48,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _externalCanvas = true;
   bool _canvasRepeat = false;
   bool _animatedCovers = true;
+  bool _lyraEnabled = false;
+  bool _lyraAlwaysVisible = false;
+  bool _lyraShowRemaining = false;
+  bool _lyraLiveLyrics = false;
+  bool _lyraOverlayPermission = false;
+  double _lyraWidthDp = 260;
+  double _lyraOffsetXDp = 0;
+  double _lyraOffsetYDp = 0;
+  bool _lyraLoading = true;
+  List<Map<String, dynamic>> _lyraHistory = const [];
 
   @override
   void initState() {
     super.initState();
+    _loadLyraSettings();
     SupabaseService.getProfile().then((profile) {
       if (mounted && profile != null) setState(() {
         _showListening = profile['show_listening'] != false;
@@ -70,6 +83,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SpotifyService.instance.load().then((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadLyraSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final permission = await LyraDynamicService.instance.hasOverlayPermission().catchError((_) => false);
+    final history = (prefs.getStringList('lyra_recognition_history_v1') ?? const <String>[])
+        .take(6).map((raw) => jsonDecode(raw)).whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row)).toList();
+    if (!mounted) return;
+    setState(() {
+      _lyraEnabled = (prefs.getBool('lyra_dynamic_enabled') ?? false) && permission;
+      _lyraAlwaysVisible = prefs.getBool('lyra_dynamic_always') ?? false;
+      _lyraShowRemaining = prefs.getBool('lyra_dynamic_remaining') ?? false;
+      _lyraLiveLyrics = prefs.getBool('lyra_dynamic_live_lyrics') ?? false;
+      _lyraWidthDp = (prefs.getInt('lyra_dynamic_width') ?? 260).toDouble();
+      _lyraOffsetXDp = (prefs.getInt('lyra_dynamic_x') ?? 0).toDouble();
+      _lyraOffsetYDp = (prefs.getInt('lyra_dynamic_y') ?? 0).toDouble();
+      _lyraOverlayPermission = permission;
+      _lyraHistory = history;
+      _lyraLoading = false;
+    });
+  }
+
+  Future<void> _setLyraEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!enabled) {
+      await LyraDynamicService.instance.disable();
+      await prefs.setBool('lyra_dynamic_enabled', false);
+      if (mounted) setState(() => _lyraEnabled = false);
+      return;
+    }
+    final started = await LyraDynamicService.instance.enable(
+      alwaysVisible: _lyraAlwaysVisible,
+      showRemaining: _lyraShowRemaining,
+      showLiveLyrics: _lyraLiveLyrics,
+      widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round(),
+    );
+    final permission = await LyraDynamicService.instance.hasOverlayPermission();
+    await prefs.setBool('lyra_dynamic_enabled', started);
+    if (!mounted) return;
+    setState(() { _lyraEnabled = started; _lyraOverlayPermission = permission; });
+    if (!started) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Concede el permiso de superposición en Android y vuelve a activar Lyra.', 'Grant Android overlay permission, then enable Lyra again.'))));
+    }
+  }
+
+  Future<void> _updateLyraOptions() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('lyra_dynamic_always', _lyraAlwaysVisible);
+    await prefs.setBool('lyra_dynamic_remaining', _lyraShowRemaining);
+    await prefs.setBool('lyra_dynamic_live_lyrics', _lyraLiveLyrics);
+    await prefs.setInt('lyra_dynamic_width', _lyraWidthDp.round());
+    await prefs.setInt('lyra_dynamic_x', _lyraOffsetXDp.round());
+    await prefs.setInt('lyra_dynamic_y', _lyraOffsetYDp.round());
+    if (_lyraEnabled) {
+      await LyraDynamicService.instance.enable(alwaysVisible: _lyraAlwaysVisible, showRemaining: _lyraShowRemaining, showLiveLyrics: _lyraLiveLyrics, widthDp: _lyraWidthDp.round(), offsetXDp: _lyraOffsetXDp.round(), offsetYDp: _lyraOffsetYDp.round());
+    }
+  }
+
+  Future<void> _refreshLyraPermission() async {
+    final permission = await LyraDynamicService.instance.hasOverlayPermission();
+    if (mounted) setState(() => _lyraOverlayPermission = permission);
+    if (permission) await _setLyraEnabled(true);
+    else await LyraDynamicService.instance.requestOverlayPermission();
+  }
+
+  Future<void> _openLyraRecognition() async {
+    await showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _LyraSettingsAssistantDialog());
   }
 
   String t(String es, String en) =>
@@ -1042,6 +1123,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
 
               ],
+              if (widget.category == 'lyra') ...[
+                _section(t('Lyra Dynamic · Experimental', 'Lyra Dynamic · Experimental')),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: const Text('Activar Lyra Dynamic', style: TextStyle(color: Colors.white)),
+                    subtitle: Text(t('Controles flotantes conectados al reproductor BitChord.', 'Floating controls connected to the BitChord player.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    value: _lyraEnabled,
+                    onChanged: _lyraLoading ? null : _setLyraEnabled,
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Mantener siempre visible', 'Keep always visible'), style: const TextStyle(color: Colors.white)),
+                    subtitle: Text(t('Muestra Lyra en espera aunque no haya música. No activa el micrófono.', 'Shows Lyra idle without music. Does not activate the microphone.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    value: _lyraAlwaysVisible,
+                    onChanged: (v) { setState(() => _lyraAlwaysVisible = v); _updateLyraOptions(); },
+                  ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Mostrar tiempo restante', 'Show remaining time'), style: const TextStyle(color: Colors.white)),
+                    value: _lyraShowRemaining,
+                    onChanged: (v) { setState(() => _lyraShowRemaining = v); _updateLyraOptions(); },
+                  ),
+                  SwitchListTile(
+                    activeColor: const Color(0xfffc3c44),
+                    title: Text(t('Live Lyrics compacto', 'Compact Live Lyrics'), style: const TextStyle(color: Colors.white)),
+                    subtitle: Text(t('Muestra la línea sincronizada cuando el tema contiene letras. Desactivado inicialmente.', 'Shows the synchronized line when lyrics are available. Off by default.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    value: _lyraLiveLyrics,
+                    onChanged: (v) { setState(() => _lyraLiveLyrics = v); _updateLyraOptions(); },
+                  ),
+                ])),
+                const SizedBox(height: 12),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('Dimensiones y posición', 'Size and position'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    Text(t('Ancho · ${_lyraWidthDp.round()} dp', 'Width · ${_lyraWidthDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Slider(value: _lyraWidthDp, min: 190, max: 340, divisions: 15, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraWidthDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                    Text(t('Posición horizontal · ${_lyraOffsetXDp.round()} dp', 'Horizontal position · ${_lyraOffsetXDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Slider(value: _lyraOffsetXDp, min: -120, max: 120, divisions: 24, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetXDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                    Text(t('Desplazamiento vertical · ${_lyraOffsetYDp.round()} dp', 'Vertical offset · ${_lyraOffsetYDp.round()} dp'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Slider(value: _lyraOffsetYDp, min: 0, max: 180, divisions: 18, activeColor: const Color(0xfffc3c44), onChanged: (v) => setState(() => _lyraOffsetYDp = v), onChangeEnd: (_) => _updateLyraOptions()),
+                  ]),
+                )),
+                const SizedBox(height: 12),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
+                  ListTile(
+                    leading: Icon(_lyraOverlayPermission ? Icons.check_circle_outline : Icons.open_in_new, color: _lyraOverlayPermission ? Colors.greenAccent : Colors.orangeAccent),
+                    title: Text(t('Permiso para mostrarse sobre otras apps', 'Display over other apps permission'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                    subtitle: Text(_lyraOverlayPermission ? t('Concedido por Android', 'Granted by Android') : t('Android debe autorizarlo explícitamente.', 'Android must explicitly authorize it.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    trailing: TextButton(onPressed: _refreshLyraPermission, child: Text(_lyraOverlayPermission ? t('Verificar', 'Check') : t('Conceder', 'Grant'))),
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.mic_none_rounded, color: Colors.white70),
+                    title: Text(t('Micrófono para Lyra Assistant', 'Lyra Assistant microphone'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                    subtitle: Text(t('Se solicitará al iniciar un reconocimiento. Nunca escucha en segundo plano.', 'Requested only when recognition starts. Never listens in the background.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  ),
+                ])),
+                const SizedBox(height: 12),
+                SizedBox(width: double.infinity, child: FilledButton.icon(
+                  onPressed: _openLyraRecognition,
+                  icon: const Icon(Icons.mic_rounded),
+                  label: Text(t('Probar Lyra Assistant', 'Try Lyra Assistant')),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
+                )),
+                if (_lyraHistory.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _section(t('Reconocimientos recientes', 'Recent recognitions')),
+                  LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
+                    for (final item in _lyraHistory) ListTile(
+                      dense: true,
+                      leading: item['cover'] != null && item['cover'].toString().startsWith('http')
+                          ? ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.network(item['cover'].toString(), width: 38, height: 38, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.music_note, color: Colors.white54)))
+                          : const Icon(Icons.music_note, color: Colors.white54),
+                      title: Text((item['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13)),
+                      subtitle: Text((item['artist'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                    ),
+                  ])),
+                ],
+                const SizedBox(height: 10),
+                _incompleteNote(t('La isla flotante usa Kotlin/Android y BitChord. Flutter controla esta configuración y el reconocimiento; ACRCloud identifica la canción y Nali solo inicia una fuente completa que supere la comprobación de coincidencia.', 'The floating island uses Kotlin/Android and BitChord. Flutter controls these settings and recognition; ACRCloud identifies the song and Nali only starts a full source that passes match validation.')),
+              ],
               if (widget.category == 'advanced') ...[
               // ── BETA ─────────────────────────────────────────
               _section(t('Beta / experimental', 'Beta / experimental')),
@@ -1201,7 +1367,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'privacy' => t('Privacidad', 'Privacy'), 'personalization' => t('Personalización', 'Personalization'),
     'playback' => t('Reproducción', 'Playback'), 'lyrics' => t('Letras', 'Lyrics'),
     'library' => t('Biblioteca', 'Library'), 'notifications' => t('Notificaciones', 'Notifications'),
-    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'),
+    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'), 'lyra' => 'Lyra Dynamic',
     _ => t('Ajustes', 'Settings'),
   };
 
@@ -1220,6 +1386,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('canvas', Icons.movie_outlined, t('Apple Music, Spotify y portadas animadas', 'Apple Music, Spotify and animated covers'), const Color(0xffb0a0ff)),
       ('extensions', Icons.extension_rounded, t('Tienda, plugins y seguridad', 'Store, plugins and security'), const Color(0xfffc3c44)),
       ('advanced', Icons.tune_rounded, t('Funciones beta y herramientas', 'Beta features and tools'), const Color(0xffb0a0ff)),
+      ('lyra', Icons.graphic_eq_rounded, t('Dynamic Island y reconocimiento musical', 'Dynamic Island and music recognition'), const Color(0xfffc3c44)),
     ];
     final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
@@ -1561,4 +1728,44 @@ class _DjSettingsPanelState extends State<_DjSettingsPanel> {
       ],
     );
   }
+}
+
+
+class _LyraSettingsAssistantDialog extends StatefulWidget {
+  const _LyraSettingsAssistantDialog();
+  @override
+  State<_LyraSettingsAssistantDialog> createState() => _LyraSettingsAssistantDialogState();
+}
+
+class _LyraSettingsAssistantDialogState extends State<_LyraSettingsAssistantDialog> {
+  bool busy = false;
+  String status = 'Empieza a cantar';
+  String? error;
+  Map<String, dynamic>? result;
+  Future<void> start() async {
+    setState(() { busy = true; status = 'Escuchando…'; error = null; result = null; });
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final value = await LyraDynamicService.instance.recognizeAndPlay(onStatus: (value) { if (mounted) setState(() => status = value); });
+      if (mounted) setState(() { result = value; status = 'Identificada y enviada a BitChord'; });
+    } catch (e) { if (mounted) setState(() { error = e.toString().replaceFirst('Bad state: ', ''); status = 'No se encontró una coincidencia'; }); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: const Color(0xff17171c),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    title: const Text('Lyra Assistant', style: TextStyle(color: Colors.white)),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(busy ? Icons.graphic_eq_rounded : Icons.mic_none_rounded, size: 46, color: const Color(0xfffc3c44)),
+      const SizedBox(height: 14),
+      Text(status, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+      if (busy) ...[const SizedBox(height: 14), const LinearProgressIndicator(color: Color(0xfffc3c44))],
+      if (result != null) ...[if ((result!['cover'] ?? '').toString().startsWith('http')) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(result!['cover'].toString(), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()))), Padding(padding: const EdgeInsets.only(top: 10), child: Text('${result!['title']}\n${result!['artist']} · ${result!['provider']}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)))],
+      if (error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))),
+      const SizedBox(height: 10),
+      const Text('El micrófono se activa solo después de tocar Empezar y conceder el permiso de Android.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 11)),
+    ]),
+    actions: [TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: const Text('Cerrar')), FilledButton.icon(onPressed: busy ? null : start, icon: const Icon(Icons.mic), label: Text(result == null ? 'Empezar' : 'Reintentar'), style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44)))],
+  );
 }
