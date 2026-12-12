@@ -85,8 +85,22 @@ import android.widget.FrameLayout
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private var samples = ByteArray(0)
         private var animationStyle = "spectrum"
+        private var accentColor = Color.rgb(220, 210, 255)
+        private var intensity = 1f
         fun setWaveform(value: ByteArray) { samples = value.copyOf(); postInvalidateOnAnimation() }
         fun setAnimationStyle(value: String) { animationStyle = value }
+        fun loadAnimationPreset(path: String?) {
+            if (path.isNullOrBlank()) return
+            runCatching {
+                val preset = JSONObject(java.io.File(path).readText())
+                val style = preset.optString("style", "spectrum")
+                if (style in setOf("spectrum", "wave", "pulse", "dots")) animationStyle = style
+                val color = preset.optString("color", "#DCD2FF")
+                accentColor = Color.parseColor(color)
+                intensity = preset.optDouble("intensity", 1.0).toFloat().coerceIn(0.4f, 1.8f)
+            }
+            postInvalidateOnAnimation()
+        }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (samples.isEmpty()) return
@@ -97,9 +111,10 @@ import android.widget.FrameLayout
             for (i in 0 until count) {
                 val index = i * samples.size / count
                 val amplitude = kotlin.math.abs((samples[index].toInt() and 0xFF) - 128) / 128f
-                val wave = (dp(3) + amplitude * height * 0.44f).coerceAtMost(height * 0.48f)
+                val boosted = (amplitude * intensity).coerceIn(0f, 1f)
+                val wave = (dp(3) + boosted * height * 0.44f).coerceAtMost(height * 0.48f)
                 val left = i * slot + (slot - barWidth) / 2f
-                paint.color = Color.argb((150 + amplitude * 105).toInt().coerceIn(0, 255), 220, 210, 255)
+                paint.color = Color.argb((150 + boosted * 105).toInt().coerceIn(0, 255), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
                 when (animationStyle) {
                     "dots" -> canvas.drawCircle(left + barWidth / 2f, center, (dp(2) + amplitude * dp(5)).coerceAtMost(dp(8)), paint)
                     "pulse" -> canvas.drawCircle(left + barWidth / 2f, center, (dp(1) + amplitude * slot * 0.42f).coerceAtMost(slot * 0.46f), paint)
@@ -194,6 +209,7 @@ import android.widget.FrameLayout
             wm = getSystemService(WINDOW_SERVICE) as WindowManager
             createChannel()
             startForeground(NOTIFICATION_ID, notification())
+            restorePersistentTimer()
             PlayerController.init(applicationContext)
             observePlayer()
             audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -222,6 +238,8 @@ import android.widget.FrameLayout
             showRemaining = p.getBoolean("show_remaining", false)
             showLiveLyrics = p.getBoolean("show_live_lyrics", false)
             visualizerEnabled = p.getBoolean("visualizer_enabled", false)
+            visualizerView?.setAnimationStyle(p.getString("animation_style", "spectrum") ?: "spectrum")
+            visualizerView?.loadAnimationPreset(p.getString("animation_preset_path", null))
             hapticsEnabled = p.getBoolean("haptics_enabled", true)
             glassEnabled = p.getBoolean("glass_enabled", true)
             chromaticEnabled = p.getBoolean("chromatic_enabled", true)
@@ -273,6 +291,7 @@ import android.widget.FrameLayout
             // Keep a single dark translucent surface; artwork-derived color is washed into
             // the interior gradient by render() below.
             chromaticBackground = LayerDrawable(arrayOf(bg))
+            val customPath = getSharedPreferences(PREFS, MODE_PRIVATE).getString("custom_background_path", null)
             val container = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -285,7 +304,6 @@ import android.widget.FrameLayout
                 elevation = dp(12).toFloat()
             }
             backgroundShape = bg
-            val customPath = getSharedPreferences(PREFS, MODE_PRIVATE).getString("custom_background_path", null)
             deviceBanner = TextView(this).apply {
                 textSize = 10f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                 setPadding(dp(4), dp(2), dp(4), dp(5)); visibility = View.GONE
@@ -314,7 +332,9 @@ import android.widget.FrameLayout
             row.addView(play)
             container.addView(row)
             visualizerView = LyraVisualizerView(this).apply {
-                setAnimationStyle(getSharedPreferences(PREFS, MODE_PRIVATE).getString("animation_style", "spectrum") ?: "spectrum")
+                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                setAnimationStyle(prefs.getString("animation_style", "spectrum") ?: "spectrum")
+                loadAnimationPreset(prefs.getString("animation_preset_path", null))
                 visibility = View.GONE
             }
             container.addView(visualizerView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18)))
@@ -428,6 +448,35 @@ import android.widget.FrameLayout
             return true
         }
     
+        private fun restorePersistentTimer() {
+            val savedEnd = getSharedPreferences(PREFS, MODE_PRIVATE).getLong("timer_end_at", 0L)
+            if (savedEnd <= 0L) return
+            timerEndAt = savedEnd
+            if (savedEnd <= System.currentTimeMillis()) {
+                finishPersistentTimer()
+            } else {
+                LyraTimerScheduler.schedule(this, savedEnd)
+                timerHandler.removeCallbacks(timerTick)
+                updateTimerDisplay()
+            }
+        }
+
+        private fun finishPersistentTimer() {
+            timerEndAt = 0L
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("timer_end_at").apply()
+            LyraTimerScheduler.cancel(this)
+            notificationPreview?.text = "⏱  ¡El temporizador terminó!"
+            notificationPreview?.visibility = View.VISIBLE
+            hasNotification = true
+            root?.visibility = View.VISIBLE
+            performHaptic()
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(TIMER_NOTIFICATION_ID, NotificationCompat.Builder(this, TIMER_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Lyra · Temporizador terminado")
+                .setContentText("Tu temporizador ha terminado.").setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH).build())
+        }
+
         private fun updateTimerDisplay() {
             if (timerEndAt <= 0L) return
             val remaining = ((timerEndAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
@@ -436,14 +485,7 @@ import android.widget.FrameLayout
             hasNotification = true
             root?.visibility = View.VISIBLE
             if (remaining <= 0L) {
-                timerEndAt = 0L
-                notificationPreview?.text = "⏱  ¡El temporizador terminó!"
-                performHaptic()
-                val manager = getSystemService(NotificationManager::class.java)
-                manager.notify(TIMER_NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("Lyra · Temporizador terminado")
-                    .setContentText("Tu temporizador ha terminado.").setAutoCancel(true)
-                    .setPriority(NotificationCompat.PRIORITY_HIGH).build())
+                finishPersistentTimer()
                 return
             }
             timerHandler.postDelayed(timerTick, 1000L)
@@ -566,6 +608,8 @@ import android.widget.FrameLayout
             if (("temporizador" in lower || "timer" in lower || "alarma" in lower) && (minutes != null || seconds != null)) {
                 val total = ((minutes ?: 0) * 60 + (seconds ?: 0)).coerceIn(1, 86400)
                 timerEndAt = System.currentTimeMillis() + total * 1000L
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("timer_end_at", timerEndAt).apply()
+                LyraTimerScheduler.schedule(this, timerEndAt)
                 timerHandler.removeCallbacks(timerTick)
                 updateTimerDisplay()
                 assistantStatus?.text = "Temporizador activo"
@@ -573,8 +617,25 @@ import android.widget.FrameLayout
                 return
             }
             if (listOf("evento", "calendario", "reunión", "cita").any { it in lower }) {
+                val eventTitle = utterance.replaceFirst(Regex("(?i)^(crea|agrega|añade|programa|agenda)\\s+"), "").take(100)
+                val eventCalendar = java.util.Calendar.getInstance()
+                if ("mañana" in lower || "tomorrow" in lower) eventCalendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                val timeMatch = Regex("(?:a las|a la|at)\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE).find(lower)
                 val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
-                    putExtra(CalendarContract.Events.TITLE, utterance.replaceFirst(Regex("(?i)^(crea|agrega|añade|programa)\\s+"), "").take(100))
+                    putExtra(CalendarContract.Events.TITLE, eventTitle)
+                    if (timeMatch != null) {
+                        var hour = timeMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 23) ?: 9
+                        val minute = timeMatch.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                        val meridiem = timeMatch.groupValues[3].lowercase(Locale.ROOT)
+                        if (meridiem == "pm" && hour < 12) hour += 12
+                        if (meridiem == "am" && hour == 12) hour = 0
+                        eventCalendar.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                        eventCalendar.set(java.util.Calendar.MINUTE, minute)
+                        eventCalendar.set(java.util.Calendar.SECOND, 0)
+                        eventCalendar.set(java.util.Calendar.MILLISECOND, 0)
+                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, eventCalendar.timeInMillis)
+                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, eventCalendar.timeInMillis + 60L * 60L * 1000L)
+                    }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 runCatching { startActivity(intent); assistantStatus?.text = "Abriendo calendario"; assistantResponse?.text = "Te preparé el evento. Revisa la fecha y guárdalo en tu calendario." }.onFailure { assistantResponse?.text = "No encontré una aplicación de calendario." }
@@ -822,6 +883,9 @@ import android.widget.FrameLayout
             if (Build.VERSION.SDK_INT >= 26) {
                 val channel = NotificationChannel(CHANNEL_ID, "Lyra Dynamic", NotificationManager.IMPORTANCE_LOW)
                 getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+                getSystemService(NotificationManager::class.java).createNotificationChannel(
+                    NotificationChannel(TIMER_CHANNEL_ID, "Lyra timers", NotificationManager.IMPORTANCE_HIGH)
+                )
             }
         }
         private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -851,5 +915,6 @@ import android.widget.FrameLayout
             private const val CHANNEL_ID = "lyra_dynamic"
             private const val NOTIFICATION_ID = 7214
             private const val TIMER_NOTIFICATION_ID = 7215
+            private const val TIMER_CHANNEL_ID = "lyra_timer_alerts"
         }
     }
