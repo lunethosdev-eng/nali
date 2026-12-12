@@ -129,7 +129,7 @@
         </service>
         <service android:name="com.pokke.music.player.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter></service>
 
-        <!-- Lyra assistant triggers ------------------------------------------------->
+        <!-- Lyra assistant triggers -->
         <!-- System assistant role: long-press power (where the OEM maps it) and the
              long-press-home / corner-swipe navigation gesture. -->
         <service
