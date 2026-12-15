@@ -455,7 +455,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
             ListTile(
               leading: const Icon(Icons.folder, color: Colors.white70),
               title: Text(t('Almacenamiento (Music/Nali)',
-                  'Device storage (Music/pokke)'),
+                  'Device storage (Music/Nali)'),
                   style: const TextStyle(color: Colors.white)),
               subtitle: Text(t('Carpeta Music del teléfono', 'Phone Music folder'),
                   style: TextStyle(color: Colors.white.withOpacity(0.45))),
@@ -527,43 +527,61 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     final id = (_song!['id'] ?? _song!['title']).toString();
     final title = _song!['title']?.toString() ?? 'track';
     final artist = _song!['artist']?.toString() ?? '';
+    final downloadProgress = ValueNotifier<double?>(null);
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A1E),
-        content: Row(
-          children: [
-            const CircularProgressIndicator(color: Color(0xfffc3c44)),
-            const SizedBox(width: 16),
-            Expanded(
-                child: Text(t('Descargando…', 'Downloading…'),
-                    style: const TextStyle(color: Colors.white))),
-          ],
+        content: ValueListenableBuilder<double?>(
+          valueListenable: downloadProgress,
+          builder: (context, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t('Descargando…', 'Downloading…'),
+                  style: const TextStyle(color: Colors.white)),
+              const SizedBox(height: 14),
+              LinearProgressIndicator(
+                value: value,
+                minHeight: 5,
+                borderRadius: BorderRadius.circular(8),
+                backgroundColor: Colors.white12,
+                color: const Color(0xfffc3c44),
+              ),
+              const SizedBox(height: 8),
+              Text(value == null ? t('Preparando descarga…', 'Preparing download…') : '${(value * 100).round()}%',
+                  style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 12)),
+            ],
+          ),
         ),
       ),
     );
     try {
       if (inApp) {
         await DownloadService.instance.downloadInApp(
-            id: id, title: title, artist: artist, url: url);
+            id: id, title: title, artist: artist, url: url,
+            onProgress: (value) => downloadProgress.value = value);
       } else {
         await DownloadService.instance.downloadToDeviceMusic(
-            title: title, artist: artist, url: url);
+            title: title, artist: artist, url: url,
+            onProgress: (value) => downloadProgress.value = value);
       }
       if (mounted) {
-        Navigator.pop(context);
+        Navigator.of(context, rootNavigator: true).pop();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(t('Descarga lista', 'Download complete'))),
         );
       }
     } catch (e) {
       if (mounted) {
-        Navigator.pop(context);
+        Navigator.of(context, rootNavigator: true).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(t('Error al descargar', 'Download failed'))),
+          SnackBar(content: Text(t('Error al descargar: $e', 'Download failed: $e'))),
         );
       }
+    } finally {
+      downloadProgress.dispose();
     }
   }
 
