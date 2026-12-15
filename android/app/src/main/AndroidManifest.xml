@@ -119,6 +119,7 @@
         <receiver android:name="com.pokke.music.player.LyraTimerReceiver" android:enabled="true" android:exported="false">
             <intent-filter>
                 <action android:name="com.pokke.music.lyra.TIMER_COMPLETE" />
+                <action android:name="com.pokke.music.player.SLEEP_TIMER_COMPLETE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
