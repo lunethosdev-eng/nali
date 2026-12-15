@@ -156,6 +156,28 @@ class PluginStoreService {
     }
   }
 
+
+  /// Aggregate statistics for the signed-in developer, read from published plugin rows.
+  Future<Map<String, dynamic>> fetchDeveloperStats() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Inicia sesión para ver estadísticas.');
+    final developer = await _client.from('plugin_developers').select('id')
+        .eq('user_id', userId).eq('status', 'approved').maybeSingle();
+    if (developer == null) throw StateError('La cuenta no tiene acceso de desarrollador aprobado.');
+    final rows = await _client.from('plugins')
+        .select('id,name,status,download_count,average_rating,rating_count,updated_at')
+        .eq('developer_id', developer['id']).order('updated_at', ascending: false);
+    final plugins = (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    int total(String key) => plugins.fold<int>(0, (sum, p) => sum + ((p[key] as num?)?.toInt() ?? 0));
+    return {
+      'plugin_count': plugins.length,
+      'published_count': plugins.where((p) => p['status'] == 'published').length,
+      'downloads': total('download_count'),
+      'ratings': total('rating_count'),
+      'plugins': plugins,
+    };
+  }
+
   /// Returns null on success, or an error message for the UI.
   Future<String?> applyAsDeveloper({
     required String publicName,
