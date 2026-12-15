@@ -5,7 +5,7 @@ type ProviderName = "groq" | "openrouter" | "gemini";
 const DEFAULT_MODELS: Record<ProviderName, string[]> = {
   groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
   openrouter: ["openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct"],
-  gemini: ["gemini-2.5-flash"],
+  gemini: ["gemini-3.5-flash-lite"],
 };
 const ENDPOINTS: Record<ProviderName, string> = {
   groq: "https://api.groq.com/openai/v1/chat/completions",
@@ -46,11 +46,18 @@ Deno.serve(async (req) => {
           definitions[name].enabled = row.is_enabled !== false;
           definitions[name].primary = row.is_primary === true;
           if (Array.isArray(row.available_models) && row.available_models.length) {
-            definitions[name].models = row.available_models.map((x: unknown) => String(x)).filter(Boolean).slice(0, 8);
+            const configuredModels = row.available_models.map((x: unknown) => String(x)).filter(Boolean);
+            definitions[name].models = (name === "gemini"
+              ? configuredModels.map((model) => model === "gemini-2.5-flash" ? "gemini-3.5-flash-lite" : model)
+              : configuredModels).filter((model, index, all) => all.indexOf(model) === index).slice(0, 8);
           }
           if (row.operation_profiles && typeof row.operation_profiles === "object" && !Array.isArray(row.operation_profiles)) {
             for (const [profileName, models] of Object.entries(row.operation_profiles as Record<string, unknown>)) {
-              if (Array.isArray(models)) definitions[name].profiles[profileName.toLowerCase()] = models.map((x) => String(x)).filter(Boolean).slice(0, 8);
+              if (Array.isArray(models)) {
+                definitions[name].profiles[profileName.toLowerCase()] = models.map((x) => String(x)).map((model) =>
+                  name === "gemini" && model === "gemini-2.5-flash" ? "gemini-3.5-flash-lite" : model
+                ).filter(Boolean).slice(0, 8);
+              }
             }
           }
         }
