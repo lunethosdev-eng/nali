@@ -5,7 +5,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -92,7 +92,10 @@ actual fun HideSystemBars(hidden: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-actual fun stableStatusBarInsets(): WindowInsets = WindowInsets.statusBarsIgnoringVisibility
+// The native player intentionally hides system bars for an edge-to-edge surface.
+// Ignoring visibility reserved the hidden status-bar height anyway, leaving a black
+// strip above the artwork. Use visible insets so the sleeve can render to y=0.
+actual fun stableStatusBarInsets(): WindowInsets = WindowInsets.statusBars
 
 // Walks up the Compose view hierarchy to find a DialogWindowProvider (e.g. modal player) before falling back to Activity context.
 fun findWindow(view: android.view.View): android.view.Window? {
