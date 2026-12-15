@@ -70,8 +70,16 @@ class LyraTimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val prefs = context.getSharedPreferences(LyraDynamicService.PREFS, Context.MODE_PRIVATE)
         when (intent?.action) {
-            Intent.ACTION_BOOT_COMPLETED -> LyraTimerScheduler.restore(context)
+            Intent.ACTION_BOOT_COMPLETED -> {
+                LyraTimerScheduler.restore(context)
+                PlayerController.restoreSleepTimer(context.applicationContext)
+            }
             "com.pokke.music.lyra.TIMER_COMPLETE" -> LyraTimerScheduler.complete(context, prefs)
+            "com.pokke.music.player.SLEEP_TIMER_COMPLETE" -> {
+                val sleepPrefs = context.getSharedPreferences("nali_player_sleep_timer", Context.MODE_PRIVATE)
+                sleepPrefs.edit().remove("end_at").apply()
+                PlayerController.pauseWhenConnected(context.applicationContext)
+            }
         }
     }
 }
