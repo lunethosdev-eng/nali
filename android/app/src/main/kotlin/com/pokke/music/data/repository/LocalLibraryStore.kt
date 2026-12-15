@@ -2,6 +2,9 @@ package com.pokke.music.data.repository
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
 import android.net.Uri
 import android.os.Environment
 import androidx.datastore.preferences.core.edit
@@ -78,6 +81,60 @@ class LocalLibraryStore(private val context: Context) {
             prefs[DOWNLOAD_PATHS] = paths.toString()
         }
         return taskId
+    }
+
+    /** Downloads a second copy into the public Music/Nali folder, visible to other audio apps.
+     * Android 10+ uses MediaStore so scoped storage is respected; older versions use the
+     * public Music directory. The in-app download path remains unchanged.
+     */
+    suspend fun downloadToPublicMusic(song: Song): String {
+        val safeTitle = "${song.artist}_${song.title}".replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "track_${song.id.hashCode()}" }
+        val ext = if (!song.youtubeId.isNullOrBlank()) "m4a" else {
+            val candidate = runCatching { Uri.parse(song.audioUrl).lastPathSegment.orEmpty().substringAfterLast('.', "mp3") }.getOrDefault("mp3").lowercase()
+            candidate.takeIf { it in setOf("mp3", "m4a", "aac", "flac", "ogg", "wav", "webm") } ?: "mp3"
+        }
+        val temp = File(context.cacheDir, "nali_public_${song.id.hashCode()}_$safeTitle.$ext")
+        val manager = DownloadQueueManager.get(context)
+        val taskId = manager.enqueue(song, temp)
+        val finished = manager.tasks.first { tasks ->
+            val task = tasks[taskId]
+            task != null && task.status in setOf(DownloadQueueManager.Status.COMPLETED, DownloadQueueManager.Status.FAILED, DownloadQueueManager.Status.CANCELLED)
+        }[taskId] ?: error("No se pudo iniciar la descarga")
+        if (finished.status != DownloadQueueManager.Status.COMPLETED) {
+            throw IllegalStateException(finished.error ?: "La descarga no se completó")
+        }
+        val source = finished.filePath?.let(::File) ?: temp
+        if (!source.isFile || source.length() <= 0L) error("El archivo descargado está vacío")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, "${safeTitle}.$ext")
+                put(MediaStore.Audio.Media.TITLE, song.title)
+                put(MediaStore.Audio.Media.ARTIST, song.artist)
+                put(MediaStore.Audio.Media.ALBUM, song.album ?: "Nali")
+                put(MediaStore.Audio.Media.MIME_TYPE, when (ext) { "m4a" -> "audio/mp4"; "flac" -> "audio/flac"; "ogg" -> "audio/ogg"; "wav" -> "audio/wav"; else -> "audio/mpeg" })
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Nali")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Android no permitió crear el archivo en Music/Nali")
+            try {
+                context.contentResolver.openOutputStream(uri, "w")?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: error("No se pudo escribir el archivo en Music/Nali")
+                values.clear(); values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                if (source.absolutePath == temp.absolutePath) source.delete()
+                return uri.toString()
+            } catch (error: Throwable) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+        val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Nali")
+        if (!publicDir.exists() && !publicDir.mkdirs()) error("No se pudo crear Music/Nali")
+        val destination = File(publicDir, "${safeTitle}.$ext")
+        source.copyTo(destination, overwrite = true)
+        if (source.absolutePath == temp.absolutePath) source.delete()
+        return destination.absolutePath
     }
 
     suspend fun removeDownload(song: Song) {
