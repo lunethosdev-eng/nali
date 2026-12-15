@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ fun OverflowMenuSheet(
     onSleepTimer: () -> Unit,
     onRemoveFromQueue: () -> Unit,
     onSongInfo: () -> Unit,
+    onAudioOutput: () -> Unit = {},
     glass: Boolean = true
 ) {
     val context = LocalContext.current
@@ -124,6 +126,7 @@ fun OverflowMenuSheet(
                 MenuItem(Icons.Default.Delete, "Quitar de la cola", useLiquidMenu, onRemoveFromQueue)
                 HorizontalDivider(color = Color.White.copy(if (useLiquidMenu) .18f else .10f), modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
                 MenuItem(Icons.Default.Timer, "Temporizador de apagado", useLiquidMenu, onSleepTimer)
+                MenuItem(Icons.Default.Speaker, "Salida de audio", useLiquidMenu, onAudioOutput)
                 MenuItem(Icons.Default.Info, "Información de la canción", useLiquidMenu, onSongInfo)
             }
         }
