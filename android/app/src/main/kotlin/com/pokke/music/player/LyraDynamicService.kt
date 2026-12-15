@@ -1280,8 +1280,16 @@ class LyraDynamicService : Service(), LyraIslandListener {
                     .build()
                 assistantHttp.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        val message = response.body?.string().orEmpty().take(240)
-                        throw IllegalStateException("Fish Audio: ${response.code} $message")
+                        val raw = response.body?.string().orEmpty()
+                        val details = runCatching { JSONObject(raw) }.getOrNull()
+                        val providerMessage = details?.optString("error").orEmpty()
+                        val hint = details?.optString("hint").orEmpty()
+                        val message = buildString {
+                            append(providerMessage.ifBlank { "Fish Audio rechazó la generación" })
+                            if (hint.isNotBlank()) append(". ").append(hint)
+                            else if (raw.isNotBlank() && providerMessage.isBlank()) append(": ").append(raw.take(180))
+                        }
+                        throw IllegalStateException("Fish Audio (${response.code}): $message")
                     }
                     val bytes = response.body?.bytes() ?: throw IllegalStateException("Audio vacío")
                     if (bytes.isEmpty() || bytes.size > 12_000_000) throw IllegalStateException("Audio no válido")
