@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "653098001436",
+    "project_id": "nali-8c028",
+    "storage_bucket": "nali-8c028.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:653098001436:android:265cf961a6e4125a76ebd9",
+        "android_client_info": {
+          "package_name": "com.pokke.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD15iGirWVzuBk1TWcaqpaPn3tOapHEZKc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
