@@ -10,6 +10,7 @@ import 'developer_applications_admin_screen.dart';
 import '../../screens/profile_style_marketplace_screen.dart';
 import 'ai_studio_screen.dart';
 import 'listening_card_theme_publish_screen.dart';
+import 'my_plugins_screen.dart';
 
 class DeveloperCenterScreen extends StatefulWidget {
   const DeveloperCenterScreen({super.key});
@@ -202,7 +203,7 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla'),
+        _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen()))),
         _menuTile(Icons.palette_outlined, 'Crear estilo de perfil', 'Publicar un estilo visual para el marketplace', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileStyleMarketplaceScreen(allowPublish: true)))),
         _menuTile(Icons.style_rounded, 'Publicar tema Listening Card', 'Enviar un tema visual declarativo a revisión', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListeningCardThemePublishScreen()))),
         Padding(
@@ -218,12 +219,41 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
       ),
     ),
-        _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones y envíos'),
-        _menuTile(Icons.analytics_rounded, 'Estadísticas', 'Descargas, valoraciones, consumo IA'),
-        _menuTile(Icons.description_rounded, 'Documentación', 'Guía de desarrollo y API de proveedores'),
+        _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones y envíos', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyPluginsScreen()))),
+        _menuTile(Icons.analytics_rounded, 'Estadísticas', 'Descargas, valoraciones y publicaciones', onTap: _showDeveloperStats),
+        _menuTile(Icons.description_rounded, 'Documentación', 'Guía de desarrollo y API de proveedores', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _DeveloperDocsScreen()))),
       ],
     );
   }
+
+  Future<void> _showDeveloperStats() async {
+    showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44))));
+    try {
+      final stats = await _service.fetchDeveloperStats();
+      if (!mounted) return;
+      Navigator.pop(context);
+      showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xff202026),
+        title: const Text('Estadísticas de desarrollador', style: TextStyle(color: Colors.white)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _statLine('Plugins', '${stats['plugin_count']}'),
+          _statLine('Publicados', '${stats['published_count']}'),
+          _statLine('Descargas', '${stats['downloads']}'),
+          _statLine('Valoraciones', '${stats['ratings']}'),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar'))],
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudieron cargar las estadísticas: $e')));
+    }
+  }
+
+  Widget _statLine(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(children: [Expanded(child: Text(label, style: const TextStyle(color: Colors.white70))), Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))]),
+  );
 
   Widget _field(String label, TextEditingController ctrl, {TextInputType? keyboard, int maxLines = 1}) {
     return Padding(
@@ -265,4 +295,27 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
       ),
     );
   }
+}
+
+
+class _DeveloperDocsScreen extends StatelessWidget {
+  const _DeveloperDocsScreen();
+  @override
+  Widget build(BuildContext context) => CustomAppBackground(child: Scaffold(
+    backgroundColor: Colors.transparent,
+    appBar: AppBar(backgroundColor: Colors.transparent, title: const Text('Documentación de Nali Plugins', style: TextStyle(color: Colors.white))),
+    body: ListView(padding: const EdgeInsets.all(16), children: const [
+      Text('Plugins declarativos', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+      SizedBox(height: 8),
+      Text('Los plugins usan plugin.json y assets declarativos. No se aceptan DEX, código ejecutable, JavaScript ni scripts. Cada paquete debe declarar nombre, versión, categoría, permisos y capabilities.', style: TextStyle(color: Colors.white70, height: 1.5)),
+      SizedBox(height: 16),
+      Text('Flujo de publicación', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+      SizedBox(height: 8),
+      Text('1. Crea el manifiesto. 2. Valida permisos y capacidades. 3. Sube una versión. 4. Envía a revisión de Nali Guardian. 5. Corrige observaciones y espera aprobación. 6. La tienda muestra únicamente versiones publicadas.', style: TextStyle(color: Colors.white70, height: 1.5)),
+      SizedBox(height: 16),
+      Text('Capacidades conocidas', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+      SizedBox(height: 8),
+      Text('ui.theme · ui.home_widgets · ui.icons · audio.visualizer · player.extension · lyrics.provider · music.provider · social · utility', style: TextStyle(color: Colors.white70, height: 1.5)),
+    ]),
+  ));
 }
