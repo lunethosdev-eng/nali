@@ -7,6 +7,14 @@ class SettingsService extends ChangeNotifier {
   static final SettingsService instance = SettingsService._();
   SettingsService._();
 
+  // Must stay aligned with LyricsSource.offered in BitChord's Kotlin player.
+  static const _nativeLyricsProviders = <String>{
+    'lrc_red', 'bini_lyrics', 'better_lyrics', 'better_lyrics_portato',
+    'paxsenix', 'paxsenix_spotify', 'paxsenix_musixmatch', 'lyrics_plus',
+    'unison', 'youtube_transcript', 'youtube_music', 'kugou', 'lrclib',
+    'musixmatch', 'genius',
+  };
+
   // Appearance
   String themeModePreference = 'dark';
   bool liquidGlassEnabled = true;
@@ -107,7 +115,7 @@ class SettingsService extends ChangeNotifier {
   bool karaokeOn = true;
   /// Proveedor primario de letras (solo uno). Backups se prueban en orden si falla.
   String primaryLyricsProvider = 'lrclib';
-  List<String> lyricsBackupProviders = ['better_lyrics', 'lyrics_ovh', 'catalog'];
+  List<String> lyricsBackupProviders = ['better_lyrics', 'lyrics_plus', 'lrclib'];
 
   /// blur | solid | gradient
   String playerBackground = 'blur';
@@ -228,9 +236,13 @@ class SettingsService extends ChangeNotifier {
     coverStyle = p.getString('cover_style') ?? 'large';
     artistStyle = p.getString('artist_style') ?? 'below';
     karaokeOn = p.getBool('karaoke_on') ?? true;
-    primaryLyricsProvider = p.getString('primary_lyrics_provider') ?? 'lrclib';
-    lyricsBackupProviders = p.getStringList('lyrics_backup_providers') ??
-        const ['better_lyrics', 'lyrics_ovh', 'catalog'];
+    final savedPrimaryLyrics = p.getString('primary_lyrics_provider') ?? 'lrclib';
+    primaryLyricsProvider = _nativeLyricsProviders.contains(savedPrimaryLyrics) ? savedPrimaryLyrics : 'lrclib';
+    lyricsBackupProviders = (p.getStringList('lyrics_backup_providers') ??
+        const ['better_lyrics', 'lyrics_plus', 'lrclib'])
+        .where(_nativeLyricsProviders.contains).toList();
+    await p.setString('primary_lyrics_provider', primaryLyricsProvider);
+    await p.setStringList('lyrics_backup_providers', lyricsBackupProviders);
     playerBackground = p.getString('player_bg') ?? 'blur';
     final layout = p.getStringList('player_layout');
     if (layout != null && layout.isNotEmpty) playerLayout = layout;
@@ -494,8 +506,14 @@ class SettingsService extends ChangeNotifier {
   /// Both sides share the same FlutterSharedPreferences keys.
   Future<void> reloadLyricsPreferences() async {
     final p = await SharedPreferences.getInstance();
-    primaryLyricsProvider = p.getString('primary_lyrics_provider') ?? primaryLyricsProvider;
-    lyricsBackupProviders = p.getStringList('lyrics_backup_providers') ?? lyricsBackupProviders;
+    final savedPrimary = p.getString('primary_lyrics_provider') ?? primaryLyricsProvider;
+    primaryLyricsProvider = _nativeLyricsProviders.contains(savedPrimary) ? savedPrimary : 'lrclib';
+    lyricsBackupProviders = (p.getStringList('lyrics_backup_providers') ?? lyricsBackupProviders)
+        .where(_nativeLyricsProviders.contains).toList();
+    // Persist the migration so the native player and Settings never diverge
+    // again because of an old Flutter-only provider id.
+    await p.setString('primary_lyrics_provider', primaryLyricsProvider);
+    await p.setStringList('lyrics_backup_providers', lyricsBackupProviders);
     notifyListeners();
   }
 
