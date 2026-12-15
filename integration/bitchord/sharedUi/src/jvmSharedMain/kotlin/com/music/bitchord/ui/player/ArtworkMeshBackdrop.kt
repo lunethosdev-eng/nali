@@ -252,12 +252,42 @@ fun rememberArtworkMesh(
         }
     }
 
-    LaunchedEffect(canvasFrame) {
-        val frame = canvasFrame ?: return@LaunchedEffect
+    LaunchedEffect(canvasFrame, imageUrl, artPx) {
+        val frame = canvasFrame
+        if (frame == null) {
+            // Canvas has handed off to the still cover. The previous implementation
+            // simply returned here, leaving the final video-frame mesh frozen below
+            // the cover. Re-decode the actual cover (or use its cache entry) so the
+            // lower blur follows the static/animated artwork instead of the old clip.
+            val coverMesh = imageUrl?.let { meshCache[it] }
+            if (coverMesh != null) {
+                mesh = coverMesh
+                meshUrl = imageUrl
+                return@LaunchedEffect
+            }
+            if (imageUrl != null) {
+                val request = ImageRequest.Builder(context)
+                    .data(imageUrl.artworkAt(artPx))
+                    .size(MESH_PX)
+                    .forPixelAccess()
+                    .build()
+                repeat(MESH_ATTEMPTS) { attempt ->
+                    if (attempt > 0) delay(MESH_RETRY_DELAY_MS)
+                    val result = SingletonImageLoader.get(context).execute(request)
+                    val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@repeat
+                    val found = withContext(Dispatchers.Default) { meshOf(bitmap, imageUrl.hashCode()) }
+                    if (found != null) {
+                        meshCache[imageUrl] = found
+                        mesh = found
+                    }
+                    meshUrl = imageUrl
+                    return@LaunchedEffect
+                }
+            }
+            return@LaunchedEffect
+        }
         // Reject frames that are too dark or uniform — they are almost always
-        // the first read after a surface recreation, before ExoPlayer has
-        // decoded real content.  A frame whose mean luminance is below this
-        // threshold is discarded; the last valid mesh is kept instead.
+        // the first read after a surface recreation, before ExoPlayer has decoded.
         val found = withContext(Dispatchers.Default) {
             if (isLikelyBlackFrame(frame)) null else meshOf(frame, imageUrl?.hashCode() ?: 0)
         } ?: return@LaunchedEffect
