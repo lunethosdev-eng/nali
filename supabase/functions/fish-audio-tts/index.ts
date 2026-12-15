@@ -1,4 +1,4 @@
-  // Lyra Dynamic speech synthesis proxy.
+// Lyra Dynamic speech synthesis proxy.
 // Fish Audio credentials remain in Supabase Edge Function Secrets.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -56,33 +56,47 @@ serve(async (req) => {
   if (!Object.hasOwn(VOICES, voiceId)) return json({ error: "Unsupported voice" }, 400);
 
   try {
-    const upstream = await fetch("https://api.fish.audio/v1/tts", {
+    const requestTts = (model: "s3-pro" | "s3-pro-free") => fetch("https://api.fish.audio/v1/tts", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "model": "s3-pro",
+        "model": model,
       },
-      body: JSON.stringify({
-        text,
-        reference_id: voiceId,
-        format: "mp3",
-      }),
+      body: JSON.stringify({ text, reference_id: voiceId, format: "mp3" }),
       signal: AbortSignal.timeout(55_000),
     });
 
+    // Paid S3 Pro returns HTTP 402 when the account has no API credit.
+    // Fish Audio offers the same S3 model on its fair-use free tier, so
+    // transparently retry there before reporting a billing failure.
+    let upstream = await requestTts("s3-pro");
+    let usedModel: "s3-pro" | "s3-pro-free" = "s3-pro";
+    if (upstream.status === 402) {
+      await upstream.body?.cancel();
+      upstream = await requestTts("s3-pro-free");
+      usedModel = "s3-pro-free";
+    }
+
     if (!upstream.ok) {
-      const detail = (await upstream.text()).slice(0, 500);
+      const detail = (await upstream.text()).slice(0, 700);
+      const noCredit = upstream.status === 402;
+      const authRejected = upstream.status === 401 || upstream.status === 403;
       return json({
-        error: upstream.status === 401 || upstream.status === 403
+        error: authRejected
           ? "Fish Audio rechazó la clave o los permisos del proveedor"
-          : "Fish Audio synthesis failed",
-        code: upstream.status === 401 || upstream.status === 403 ? "FISH_AUDIO_AUTH_FAILED" : "FISH_AUDIO_UPSTREAM_FAILED",
+          : noCredit
+            ? "Fish Audio no tiene crédito disponible y el modelo gratuito no aceptó la solicitud"
+            : "Fish Audio synthesis failed",
+        code: authRejected ? "FISH_AUDIO_AUTH_FAILED" : noCredit ? "FISH_AUDIO_CREDIT_REQUIRED" : "FISH_AUDIO_UPSTREAM_FAILED",
         upstream_status: upstream.status,
+        attempted_models: ["s3-pro", "s3-pro-free"],
         detail,
-        hint: upstream.status === 401 || upstream.status === 403
+        hint: authRejected
           ? "Comprueba FISH_AUDIO_API_KEY en Supabase Edge Function Secrets."
-          : "Revisa el detalle devuelto por Fish Audio y el estado de tu cuenta.",
+          : noCredit
+            ? "La API agotó el crédito de S3 Pro y también rechazó el nivel gratuito. Revisa el saldo/API Billing de Fish Audio."
+            : "Revisa el detalle devuelto por Fish Audio y el estado de tu cuenta.",
       }, upstream.status === 402 ? 402 : 502);
     }
 
@@ -99,6 +113,7 @@ serve(async (req) => {
         "Content-Length": String(audio.byteLength),
         "Cache-Control": "no-store",
         "X-Lyra-Voice-Id": voiceId,
+        "X-Lyra-TTS-Model": usedModel,
       },
     });
   } catch (error) {
