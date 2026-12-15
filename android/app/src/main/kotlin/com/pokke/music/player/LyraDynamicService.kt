@@ -433,39 +433,41 @@ class LyraDynamicService : Service(), LyraIslandListener {
 
     private fun ensureOverlay() {
         if (islandView != null) return
-
-        val geo = LyraGeometry.fromContext(this, buildConfig())
-        geometry = geo
-
-        val view = LyraIslandView(this, geo, controller).apply {
-            listener = this@LyraDynamicService
-        }
-        islandView = view
-        applyAppearance()
-
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        try {
+            val geo = LyraGeometry.fromContext(this, buildConfig())
+            geometry = geo
+            val view = LyraIslandView(this, geo, controller).apply {
+                listener = this@LyraDynamicService
             }
-        }
-        params = lp
-        runCatching { wm.addView(view, lp) }.onFailure {
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0
+                y = 0
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            islandView = view
+            params = lp
+            applyAppearance()
+            wm.addView(view, lp)
+            boundsApplied = false
+        } catch (error: Throwable) {
+            android.util.Log.e("LyraDynamic", "Unable to create overlay", error)
             islandView = null
             params = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
@@ -1320,9 +1322,17 @@ class LyraDynamicService : Service(), LyraIslandListener {
                         player.prepareAsync()
                     }.onFailure { file.delete() }
                 }
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
                 audioFile?.delete()
-                // Keep the written response usable even if Fish Audio is unavailable.
+                // Keep the written answer visible, but expose why optional speech failed.
+                Handler(Looper.getMainLooper()).post {
+                    assistantInfo = assistantInfo.copy(
+                        phase = LyraAssistantPhase.ANSWER,
+                        statusLabel = "Voz no disponible",
+                        reply = error.localizedMessage?.take(180) ?: "Fish Audio no pudo generar la voz. Revisa FISH_AUDIO_API_KEY y la sesión."
+                    )
+                    render()
+                }
             }
         }.start()
     }
