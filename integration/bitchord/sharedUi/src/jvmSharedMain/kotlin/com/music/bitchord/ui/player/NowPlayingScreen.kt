@@ -822,6 +822,8 @@ fun NowPlayingScreen(
     onQueueDragActiveChange: (Boolean) -> Unit = {},
     onClearQueue: () -> Unit,
     onOpenMenu: () -> Unit,
+    /** Reports the actual overflow-button bounds so host popups remain attached in lyrics and landscape layouts. */
+    onMenuAnchorChanged: (Rect) -> Unit = {},
     onOpenAlbum: (String) -> Unit,
     /**
      * Opens an artist's page. [browseId] is null for anyone but the lead credit:
@@ -3869,7 +3871,12 @@ fun NowPlayingScreen(
                                 } else {
                                     Haptic.Tap
                                 },
-                                modifier = Modifier.menuAnchor(),
+                                modifier = Modifier
+                                    .menuAnchor()
+                                    .onGloballyPositioned { coordinates ->
+                                        val bounds = coordinates.boundsInRoot()
+                                        onMenuAnchorChanged(Rect(bounds.left, bounds.top, bounds.right, bounds.bottom))
+                                    },
                             )
                         }
 
