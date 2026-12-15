@@ -1,6 +1,7 @@
 package com.pokke.music.ui.player
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -12,10 +13,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -26,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.lyrics.LyricLine as BitChordLyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
+import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song as BitChordSong
 import com.music.bitchord.playback.PlaybackPosition
@@ -40,6 +44,7 @@ import com.pokke.music.data.repository.LocalLibraryStore
 import com.pokke.music.player.PlayerController
 import com.pokke.music.player.PokkeAndroidPlayerHost
 import com.pokke.music.ui.sheets.OverflowMenuSheet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +74,16 @@ fun BitChordNowPlayingHost(
     val session by authRepository.session.collectAsState()
     val playhead = remember { PlaybackPosition() }
     var lyrics by remember(current?.id) { mutableStateOf<List<BitChordLyricLine>?>(null) }
+    var activeLyricsSource by remember(current?.id) { mutableStateOf<LyricsSource?>(null) }
+    val lyricsProviderStates = remember(current?.id) {
+        mutableStateMapOf<LyricsSource, LyricsProviderState>()
+    }
+    val flutterPrefs = remember(context) {
+        context.getSharedPreferences("FlutterSharedPreferences", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedLyricsProvider by remember(flutterPrefs) {
+        mutableStateOf(flutterPrefs.getString("flutter.primary_lyrics_provider", "lrclib") ?: "lrclib")
+    }
     var favorite by remember(current?.id) { mutableStateOf(false) }
     var accountName by remember { mutableStateOf<String?>(null) }
     var showMenu by remember { mutableStateOf(false) }
@@ -84,14 +99,71 @@ fun BitChordNowPlayingHost(
         playhead.report(positionMs)
         playhead.advancing = isPlaying
     }
-    LaunchedEffect(current?.id) {
-        val song = current ?: return@LaunchedEffect
-        val supplied = song.lyrics.map { BitChordLyricLine(timeMs = it.timeMs, text = it.text) }
-        lyrics = if (supplied.isNotEmpty()) supplied else withContext(Dispatchers.IO) {
-            runCatching {
-                MusicMetadataApi.lyrics(song.title, song.artist, song.album, song.durationSeconds).lines
-                    .map { BitChordLyricLine(timeMs = it.timeMs, text = it.text) }
-            }.getOrNull()
+    // Flutter SharedPreferences is the single persisted source of truth for the
+    // primary provider. This listener also covers split-screen/settings changes
+    // while the native player is still alive.
+    DisposableEffect(flutterPrefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "flutter.primary_lyrics_provider") {
+                val next = prefs.getString(key, "lrclib") ?: "lrclib"
+                if (next != selectedLyricsProvider) selectedLyricsProvider = next
+            }
+        }
+        flutterPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { flutterPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    LaunchedEffect(current?.id, selectedLyricsProvider) {
+        val track = current ?: return@LaunchedEffect
+        val sourceById = LyricsSource.offered.associateBy { it.name.lowercase() }
+        val primary = sourceById[selectedLyricsProvider] ?: LyricsSource.LRCLIB
+        val savedBackups = flutterPrefs.getStringSet("flutter.lyrics_backup_providers", mutableSetOf<String>()).orEmpty()
+        val orderedSources = (listOf(primary) + savedBackups.mapNotNull(sourceById::get))
+            .distinct()
+        val sources = orderedSources.toSet()
+        lyricsProviderStates.clear()
+        orderedSources.forEach { lyricsProviderStates[it] = LyricsProviderState.NOT_FETCHED }
+        activeLyricsSource = null
+        lyrics = null
+
+        val nativeResult = withContext(Dispatchers.IO) {
+            try {
+                LyricsRepository.lyrics(
+                    videoId = track.youtubeId ?: track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    durationMs = track.durationSeconds.coerceAtLeast(0).toLong() * 1000L,
+                    album = track.album,
+                    sources = sources,
+                    order = orderedSources,
+                    prioritizeSyllableSync = true,
+                    onSourceStarted = { source ->
+                        lyricsProviderStates[source] = LyricsProviderState.FETCHING
+                    },
+                    onSourceResult = { source, result ->
+                        lyricsProviderStates[source] = if (result == null) LyricsProviderState.NOT_FOUND else LyricsProviderState.FOUND
+                    },
+                    onSourceCancelled = { source ->
+                        lyricsProviderStates[source] = LyricsProviderState.NOT_FETCHED
+                    },
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        if (nativeResult != null && nativeResult.lines.isNotEmpty()) {
+            activeLyricsSource = nativeResult.source
+            lyrics = nativeResult.lines
+        } else {
+            val supplied = track.lyrics.map { BitChordLyricLine(timeMs = it.timeMs, text = it.text) }
+            lyrics = if (supplied.isNotEmpty()) supplied else withContext(Dispatchers.IO) {
+                runCatching {
+                    MusicMetadataApi.lyrics(track.title, track.artist, track.album, track.durationSeconds).lines
+                        .map { BitChordLyricLine(timeMs = it.timeMs, text = it.text) }
+                }.getOrNull()
+            }
         }
     }
     LaunchedEffect(current?.id, session?.userId) {
@@ -119,7 +191,7 @@ fun BitChordNowPlayingHost(
     }
     val bitSong = remember(song, resolvedCover) { song.toBitChordSong(resolvedCover) }
     val bitQueue = remember(queue) { queue.map { it.toBitChordSong(CoverUrls.absolute(it.displayCoverUrl) ?: CoverResolver.cached(it.id)) } }
-    val lyricSource = if (lyrics.isNullOrEmpty()) null else LyricsSource.LRCLIB
+    val lyricSource = activeLyricsSource
 
     fun toggleFavorite() {
         if (session == null) {
@@ -173,8 +245,14 @@ fun BitChordNowPlayingHost(
         onListenTogether = {},
         lyrics = lyrics,
         lyricsSource = lyricSource,
-        lyricsProviderStates = if (lyricSource == null) emptyMap() else mapOf(lyricSource to LyricsProviderState.FOUND),
-        onSelectLyricsProvider = {},
+        lyricsProviderStates = lyricsProviderStates,
+        onSelectLyricsProvider = { source ->
+            val providerId = source.name.lowercase()
+            // Write the same key used by Flutter's SettingsService, so the
+            // selected source is reflected when Flutter resumes.
+            flutterPrefs.edit().putString("flutter.primary_lyrics_provider", providerId).apply()
+            selectedLyricsProvider = providerId
+        },
         lyricsUnavailable = lyrics.isNullOrEmpty(),
         lyricsOffsetOpen = false,
         onDismissLyricsOffset = {},
