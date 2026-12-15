@@ -3,6 +3,7 @@ package com.pokke.music.ui.player
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +79,11 @@ fun FullPlayerScreen(
     var coverCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val preferences = remember(context) { UserPreferences(context) }
     val blurPlayerBackground by preferences.blurPlayerBackground.collectAsState(false)
+    val animatedBackgroundBlur by animateDpAsState(
+        targetValue = if (blurPlayerBackground) 60.dp else 0.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+        label = "playerBackgroundBlur",
+    )
     val animatedCovers by preferences.autoAnimatedCovers.collectAsState(initial = true)
     val liquidGlassEnabled by preferences.liquidGlassEnabled.collectAsState(false)
     val liquidSliderEnabled by preferences.liquidSliderEnabled.collectAsState(true)
@@ -174,7 +180,7 @@ fun FullPlayerScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(if (blurPlayerBackground) 60.dp else 0.dp)
+                    .blur(animatedBackgroundBlur)
                     .graphicsLayer { alpha = 0.82f }
             )
         }
