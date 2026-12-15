@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -17,7 +19,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,7 +65,6 @@ fun OverflowMenuSheet(
     onSleepTimer: () -> Unit,
     onRemoveFromQueue: () -> Unit,
     onSongInfo: () -> Unit,
-    onAudioOutput: () -> Unit = {},
     glass: Boolean = true
 ) {
     val context = LocalContext.current
@@ -92,8 +93,9 @@ fun OverflowMenuSheet(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
-        Box(
+        BoxWithConstraints(
             Modifier.width(280.dp)
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(220.dp))
                 .graphicsLayer {
                     this.alpha = alpha
                     this.scaleX = scaleX
@@ -115,7 +117,7 @@ fun OverflowMenuSheet(
                 )
                 .padding(vertical = 8.dp)
         ) {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 MenuItem(Icons.Default.Share, "Compartir canción", useLiquidMenu, onShareSong)
                 MenuItem(Icons.Default.Favorite, "Agregar / quitar de favoritos", useLiquidMenu, onFavorite)
                 MenuItem(Icons.Default.Download, "Descargar para offline", useLiquidMenu, onDownload)
@@ -126,7 +128,6 @@ fun OverflowMenuSheet(
                 MenuItem(Icons.Default.Delete, "Quitar de la cola", useLiquidMenu, onRemoveFromQueue)
                 HorizontalDivider(color = Color.White.copy(if (useLiquidMenu) .18f else .10f), modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
                 MenuItem(Icons.Default.Timer, "Temporizador de apagado", useLiquidMenu, onSleepTimer)
-                MenuItem(Icons.Default.Speaker, "Salida de audio", useLiquidMenu, onAudioOutput)
                 MenuItem(Icons.Default.Info, "Información de la canción", useLiquidMenu, onSongInfo)
             }
         }
