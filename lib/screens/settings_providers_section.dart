@@ -24,24 +24,25 @@ class _SettingsProvidersSectionState extends State<SettingsProvidersSection> wit
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
 
+  // Keep this list aligned with LyricsSource.offered in BitChord. These are
+  // actual native player sources; Flutter-only fallbacks are not advertised as
+  // if the Kotlin player could select them.
   static const _lyricsOptions = <(String, String, String)>[
     ('lrc_red', 'lrc.red', 'Apple Music · sincronización por sílaba'),
     ('bini_lyrics', 'BiniLyrics', 'Coincidencia por grabación'),
     ('better_lyrics', 'BetterLyrics', 'Apple Music · palabra por palabra'),
     ('better_lyrics_portato', 'BetterLyrics Portato', 'QQ Music · karaoke'),
     ('paxsenix', 'PaxSenix', 'Apple Music · sin clave'),
-    ('paxsenix_spotify', 'PaxSenix: Spotify', 'Requiere API compatible'),
-    ('paxsenix_musixmatch', 'PaxSenix: Musixmatch', 'Letras sincronizadas'),
+    ('paxsenix_spotify', 'PaxSenix: Spotify', 'Letras de Spotify · requiere API compatible'),
+    ('paxsenix_musixmatch', 'PaxSenix: Musixmatch', 'Musixmatch · requiere API compatible'),
     ('lyrics_plus', 'LyricsPlus', 'Sincronización comunitaria'),
     ('unison', 'Unison', 'Aportaciones de oyentes'),
-    ('youtube_transcript', 'YouTube captions', 'Subtítulos del vídeo'),
-    ('youtube_music', 'YouTube Music', 'Letras de YouTube Music'),
+    ('youtube_transcript', 'YouTube captions', 'Subtítulos del vídeo actual'),
+    ('youtube_music', 'YouTube Music', 'Letras de la pestaña Lyrics'),
     ('kugou', 'KuGou', 'Letras LRC'),
     ('lrclib', 'LRCLIB', 'Letras sincronizadas y texto'),
     ('musixmatch', 'Musixmatch', 'Catálogo de letras'),
     ('genius', 'Genius', 'Texto sin sincronización'),
-    ('lyrics_ovh', 'Lyrics.ovh', 'Proveedor Flutter · texto plano'),
-    ('catalog', 'Catálogo Nali', 'Respaldo mediante Edge Function'),
   ];
 
   @override
