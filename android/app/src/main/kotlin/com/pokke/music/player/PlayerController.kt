@@ -1,7 +1,11 @@
 package com.pokke.music.player
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.net.Uri
 import java.io.File
@@ -110,12 +114,14 @@ object PlayerController {
     }
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         AndroidInnerTubeBootstrap.install(context.applicationContext)
         if (libraryStore == null) libraryStore = LocalLibraryStore(context.applicationContext)
         if (controller != null || controllerFuture != null) return
         val token = SessionToken(context.applicationContext, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context.applicationContext, token).buildAsync()
         controllerFuture = future
+        restoreSleepTimer(context.applicationContext)
         Futures.addCallback(future, object : FutureCallback<MediaController> {
             override fun onSuccess(mediaController: MediaController?) {
                 if (mediaController == null) return
@@ -511,29 +517,96 @@ object PlayerController {
     }
 
 
+    private const val SLEEP_PREFS = "nali_player_sleep_timer"
+    private const val SLEEP_END_AT = "end_at"
+    private const val SLEEP_ACTION = "com.pokke.music.player.SLEEP_TIMER_COMPLETE"
+    private const val SLEEP_REQUEST_CODE = 7392
+
+    private fun sleepPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, LyraTimerReceiver::class.java).setAction(SLEEP_ACTION)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        return PendingIntent.getBroadcast(context, SLEEP_REQUEST_CODE, intent, flags)
+    }
+
+    private fun scheduleSleepAlarm(context: Context, endAt: Long) {
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = sleepPendingIntent(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, pending)
+        } else {
+            alarm.set(AlarmManager.RTC_WAKEUP, endAt, pending)
+        }
+    }
+
     fun startSleepTimer(minutes: Int) {
         cancelSleepTimer()
         if (minutes <= 0) return
-        val total = minutes * 60_000L
-        _sleepTimerRemainingMs.value = total
+        val context = appContext ?: return
+        val endAt = System.currentTimeMillis() + minutes.coerceAtMost(24 * 60) * 60_000L
+        context.getSharedPreferences(SLEEP_PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(SLEEP_END_AT, endAt).apply()
+        scheduleSleepAlarm(context, endAt)
+        runSleepCountdown(endAt)
+    }
+
+    private var appContext: Context? = null
+
+    private fun runSleepCountdown(endAt: Long) {
+        sleepTimerJob?.cancel()
         sleepTimerJob = scope.launch {
-            var remaining = total
-            while (remaining > 0L) {
-                val step = minOf(1_000L, remaining)
-                delay(step)
-                remaining -= step
+            while (true) {
+                val remaining = (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
                 _sleepTimerRemainingMs.value = remaining
+                if (remaining <= 0L) break
+                delay(minOf(1_000L, remaining))
             }
-            controller?.pause()
+            appContext?.getSharedPreferences(SLEEP_PREFS, Context.MODE_PRIVATE)?.edit()?.remove(SLEEP_END_AT)?.apply()
+            appContext?.let { cancelSleepAlarm(it) }
+            appContext?.let { pauseWhenConnected(it) }
             _sleepTimerRemainingMs.value = null
             sleepTimerJob = null
         }
+    }
+
+    private fun cancelSleepAlarm(context: Context) {
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarm.cancel(sleepPendingIntent(context))
+    }
+
+    fun restoreSleepTimer(context: Context) {
+        appContext = context.applicationContext
+        val prefs = appContext!!.getSharedPreferences(SLEEP_PREFS, Context.MODE_PRIVATE)
+        val endAt = prefs.getLong(SLEEP_END_AT, 0L)
+        if (endAt <= 0L) return
+        if (endAt <= System.currentTimeMillis()) {
+            prefs.edit().remove(SLEEP_END_AT).apply()
+            cancelSleepAlarm(appContext!!)
+            pauseWhenConnected(appContext!!)
+        } else {
+            scheduleSleepAlarm(appContext!!, endAt)
+            runSleepCountdown(endAt)
+        }
+    }
+
+    /** Called by the alarm receiver even if the UI process was reclaimed. */
+    fun pauseWhenConnected(context: Context) {
+        appContext = context.applicationContext
+        if (controller != null) { controller?.pause(); return }
+        init(context.applicationContext)
+        val future = controllerFuture ?: return
+        Futures.addCallback(future, object : FutureCallback<MediaController> {
+            override fun onSuccess(mediaController: MediaController?) { mediaController?.pause() }
+            override fun onFailure(t: Throwable) { _playbackError.value = "No se pudo pausar al terminar el temporizador: ${t.localizedMessage}" }
+        }, MoreExecutors.directExecutor())
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _sleepTimerRemainingMs.value = null
+        appContext?.getSharedPreferences(SLEEP_PREFS, Context.MODE_PRIVATE)?.edit()?.remove(SLEEP_END_AT)?.apply()
+        appContext?.let { cancelSleepAlarm(it) }
     }
 
     /** Keep the MediaSession alive when the Activity is closed. */
