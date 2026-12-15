@@ -4,10 +4,15 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -52,9 +57,8 @@ import com.pokke.music.data.remote.MusicMetadataApi
 import com.pokke.music.data.remote.CoverResolver
 import com.pokke.music.data.remote.CoverUrls
 import com.pokke.music.data.model.Playlist
-import com.pokke.music.ui.sheets.AudioOutputSheet
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import com.pokke.music.data.repository.AuthRepository
@@ -111,7 +115,6 @@ fun BitChordNowPlayingHost(
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showSongInfo by remember { mutableStateOf(false) }
-    var showAudioOutput by remember { mutableStateOf(false) }
     var timerMinutes by remember { mutableIntStateOf(30) }
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var menuMessage by remember { mutableStateOf<String?>(null) }
@@ -388,39 +391,56 @@ fun BitChordNowPlayingHost(
             onSleepTimer = { showMenu = false; showSleepTimer = true },
             onRemoveFromQueue = { PlayerController.removeQueueItem(queueIndex); showMenu = false },
             onSongInfo = { showMenu = false; showSongInfo = true },
-            onAudioOutput = { showMenu = false; showAudioOutput = true },
             glass = true,
         )
     }
 
     if (showDownloadPicker) {
-        AlertDialog(
-            onDismissRequest = { showDownloadPicker = false },
-            title = { Text("Descargar canción", color = Color.White) },
-            text = {
-                Column {
-                    Text("Elige dónde guardar el archivo.", color = Color.White.copy(.72f))
-                    TextButton(onClick = {
+        Dialog(onDismissRequest = { showDownloadPicker = false }) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF292832), Color(0xFF19191F), Color(0xFF24212B))),
+                        RoundedCornerShape(30.dp)
+                    )
+                    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.25f), Color.White.copy(.06f))), RoundedCornerShape(30.dp))
+                    .padding(22.dp)
+            ) {
+                Text("Descargar canción", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.size(7.dp))
+                Text("Elige dónde quieres guardar esta canción.", color = Color.White.copy(.64f), fontSize = 14.sp)
+                Spacer(Modifier.size(20.dp))
+                DownloadDestinationOption(
+                    symbol = "◉",
+                    title = "Dentro de Nali",
+                    subtitle = "Offline · caché privado de la aplicación",
+                    onClick = {
                         showDownloadPicker = false
                         scope.launch {
                             runCatching { library.download(song) }
                                 .onSuccess { Toast.makeText(context, "Descarga guardada dentro de Nali", Toast.LENGTH_SHORT).show() }
                                 .onFailure { Toast.makeText(context, it.localizedMessage ?: "No se pudo descargar", Toast.LENGTH_LONG).show() }
                         }
-                    }) { Text("Dentro de la app · Offline") }
-                    TextButton(onClick = {
+                    }
+                )
+                Spacer(Modifier.size(10.dp))
+                DownloadDestinationOption(
+                    symbol = "↓",
+                    title = "Almacenamiento del dispositivo",
+                    subtitle = "Guardar archivo en Música/Nali",
+                    onClick = {
                         showDownloadPicker = false
                         scope.launch {
                             runCatching { library.downloadToPublicMusic(song) }
                                 .onSuccess { Toast.makeText(context, "Guardada en Music/Nali", Toast.LENGTH_LONG).show() }
                                 .onFailure { Toast.makeText(context, it.localizedMessage ?: "No se pudo guardar en Music/Nali", Toast.LENGTH_LONG).show() }
                         }
-                    }) { Text("Almacenamiento del dispositivo · Music/Nali") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showDownloadPicker = false }) { Text("Cerrar") } },
-            containerColor = Color(0xFF242328), titleContentColor = Color.White, textContentColor = Color.White,
-        )
+                    }
+                )
+                Spacer(Modifier.size(14.dp))
+                TextButton(onClick = { showDownloadPicker = false }, modifier = Modifier.align(Alignment.End)) { Text("Cerrar", color = Color(0xFFC4B5FD)) }
+            }
+        }
     }
     if (showPlaylistPicker) {
         AlertDialog(
@@ -484,11 +504,6 @@ fun BitChordNowPlayingHost(
             containerColor = Color(0xFF242328), titleContentColor = Color.White, textContentColor = Color.White,
         )
     }
-    if (showAudioOutput) {
-        ModalBottomSheet(onDismissRequest = { showAudioOutput = false }, containerColor = Color(0xFF17171B)) {
-            AudioOutputSheet(onDismiss = { showAudioOutput = false }, glass = true)
-        }
-    }
     if (menuMessage != null) {
         AlertDialog(onDismissRequest = { menuMessage = null }, text = { Text(menuMessage.orEmpty()) }, confirmButton = { TextButton(onClick = { menuMessage = null }) { Text("Aceptar") } })
     }
@@ -505,3 +520,32 @@ private fun Song.toBitChordSong(resolvedCover: String? = null) = BitChordSong(
     durationText = durationSeconds.takeIf { it > 0 }?.let { seconds -> "%d:%02d".format(seconds / 60, seconds % 60) },
     albumName = album,
 )
+
+
+@Composable
+private fun DownloadDestinationOption(
+    symbol: String,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(.075f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(.09f)),
+            contentAlignment = Alignment.Center,
+        ) { Text(symbol, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Medium) }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Spacer(Modifier.size(3.dp))
+            Text(subtitle, color = Color.White.copy(.58f), fontSize = 11.sp)
+        }
+    }
+}
