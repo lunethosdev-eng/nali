@@ -20,6 +20,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
   bool _loading = false;
   String? _lastProvider;
   String? _lastModel;
+  String _provider = 'auto';
   List<String> _detectedPermissions = [];
   List<String> _detectedCapabilities = [];
 
@@ -37,6 +38,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
         'nali-ai-router',
         body: {
           'profile': 'balanced',
+          if (_provider != 'auto') 'force_provider': _provider,
           'operation': 'ai_studio_generate',
           'messages': [
             {
@@ -73,16 +75,43 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
         _resultCtrl.text = content;
         _extractManifestHints(content);
       } else {
-        _resultCtrl.text = 'Error: ${res.data ?? res.status}';
+        _resultCtrl.text = _formatRouterError(res.data, res.status);
       }
     } catch (e) {
-      _resultCtrl.text =
-          'No se pudo contactar con el router de IA.\nAsegúrate de haber configurado GROQ_API_KEY y/o OPENROUTER_API_KEY en Supabase Secrets.\n\n$e';
+      final details = e.toString();
+      _resultCtrl.text = 'No se pudo completar la solicitud al router de IA.\n\n'
+          '${details.contains('401') || details.contains('Unauthorized') ? 'El proveedor rechazó la autenticación (401). Revisa la clave del proveedor en Supabase Edge Function Secrets; no pegues claves en la app.' : 'Comprueba tu sesión, conexión y el estado de la Edge Function.'}\n\n$details';
     }
 
     if (mounted) setState(() => _loading = false);
   }
 
+
+
+  String _formatRouterError(dynamic payload, int status) {
+    if (payload is! Map) return 'Error del router de IA ($status): $payload';
+    final data = Map<String, dynamic>.from(payload);
+    final failures = data['failures'];
+    final lines = <String>[
+      'Router de IA · HTTP $status',
+      (data['error'] ?? 'No se pudo generar el resultado.').toString(),
+      if (data['hint'] != null) data['hint'].toString(),
+    ];
+    if (failures is List) {
+      for (final item in failures.take(8)) {
+        if (item is Map) {
+          lines.add('- ${item['provider'] ?? 'proveedor'} / ${item['model'] ?? 'modelo'}: '
+              'HTTP ${item['status'] ?? '—'} · ${item['message'] ?? 'sin detalle'}');
+        }
+      }
+    }
+    final missing = data['missing_secrets'];
+    if (missing is List && missing.isNotEmpty) {
+      lines.add('Secretos faltantes: ${missing.join(', ')}');
+    }
+    lines.add('Las claves se configuran en Supabase → Edge Function Secrets, nunca dentro de Nali.');
+    return lines.join('\n');
+  }
 
   void _extractManifestHints(String content) {
     final perms = <String>{};
@@ -170,6 +199,26 @@ class _AiStudioScreenState extends State<AiStudioScreen> {
                         fontSize: 12,
                         height: 1.35,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _provider,
+                      dropdownColor: const Color(0xff202026),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Proveedor de IA',
+                        labelStyle: TextStyle(color: Colors.white70),
+                        enabledBorder: UnderlineInputBorder(
+                          borderSide: BorderSide(color: Colors.white24),
+                        ),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'auto', child: Text('Automático · fallback')),
+                        DropdownMenuItem(value: 'groq', child: Text('Groq')),
+                        DropdownMenuItem(value: 'openrouter', child: Text('OpenRouter')),
+                        DropdownMenuItem(value: 'gemini', child: Text('Gemini')),
+                      ],
+                      onChanged: _loading ? null : (value) => setState(() => _provider = value ?? 'auto'),
                     ),
                     const SizedBox(height: 12),
                     TextField(
