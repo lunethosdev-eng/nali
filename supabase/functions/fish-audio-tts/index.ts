@@ -1,4 +1,4 @@
-// Lyra Dynamic speech synthesis proxy.
+  // Lyra Dynamic speech synthesis proxy.
 // Fish Audio credentials remain in Supabase Edge Function Secrets.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -28,7 +28,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
 
-  const apiKey = Deno.env.get("FISH_AUDIO_API_KEY");
+  const apiKey = Deno.env.get("FISH_AUDIO_API_KEY")?.trim();
   if (!apiKey) return json({ error: "Fish Audio is not configured. Add FISH_AUDIO_API_KEY to Supabase Edge Function Secrets." }, 503);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -74,10 +74,16 @@ serve(async (req) => {
     if (!upstream.ok) {
       const detail = (await upstream.text()).slice(0, 500);
       return json({
-        error: "Fish Audio synthesis failed",
+        error: upstream.status === 401 || upstream.status === 403
+          ? "Fish Audio rechazó la clave o los permisos del proveedor"
+          : "Fish Audio synthesis failed",
+        code: upstream.status === 401 || upstream.status === 403 ? "FISH_AUDIO_AUTH_FAILED" : "FISH_AUDIO_UPSTREAM_FAILED",
         upstream_status: upstream.status,
         detail,
-      }, upstream.status === 401 ? 502 : upstream.status === 402 ? 402 : 502);
+        hint: upstream.status === 401 || upstream.status === 403
+          ? "Comprueba FISH_AUDIO_API_KEY en Supabase Edge Function Secrets."
+          : "Revisa el detalle devuelto por Fish Audio y el estado de tu cuenta.",
+      }, upstream.status === 402 ? 402 : 502);
     }
 
     const audio = await upstream.arrayBuffer();
