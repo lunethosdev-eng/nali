@@ -31,9 +31,9 @@ Deno.serve(async (req) => {
 
     // Provider keys are ONLY read from Edge Function secrets, never from client payloads or public tables.
     const definitions: Record<ProviderName, { key: string | undefined; models: string[]; enabled: boolean; primary: boolean; profiles: Record<string, string[]> }> = {
-      groq: { key: Deno.env.get("GROQ_API_KEY"), models: DEFAULT_MODELS.groq, enabled: true, primary: false, profiles: {} },
-      openrouter: { key: Deno.env.get("OPENROUTER_API_KEY"), models: DEFAULT_MODELS.openrouter, enabled: true, primary: false, profiles: {} },
-      gemini: { key: Deno.env.get("GEMINI_API_KEY"), models: DEFAULT_MODELS.gemini, enabled: true, primary: false, profiles: {} },
+      groq: { key: Deno.env.get("GROQ_API_KEY")?.trim(), models: DEFAULT_MODELS.groq, enabled: true, primary: false, profiles: {} },
+      openrouter: { key: Deno.env.get("OPENROUTER_API_KEY")?.trim(), models: DEFAULT_MODELS.openrouter, enabled: true, primary: false, profiles: {} },
+      gemini: { key: Deno.env.get("GEMINI_API_KEY")?.trim(), models: DEFAULT_MODELS.gemini, enabled: true, primary: false, profiles: {} },
     };
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (serviceKey) {
@@ -93,8 +93,9 @@ Deno.serve(async (req) => {
             const retryable = response.status === 408 || response.status === 409 || response.status === 425 || response.status === 429 || response.status >= 500;
             failures.push({ provider, model, status: response.status, message, retryable });
             console.warn("ai_provider_rejected", provider, model, response.status, message);
-            // Invalid credentials/provider access cannot be repaired by trying another model at this provider.
+            // Credentials/permissions are provider-wide; don't waste requests on other models.
             if (response.status === 401 || response.status === 403) break;
+            // A model can be retired or unavailable to this account; try the next configured model.
             continue;
           }
           if (!Array.isArray(data.choices) || !data.choices.length) { failures.push({ provider, model, message: "empty_choices" }); continue; }
@@ -110,6 +111,15 @@ Deno.serve(async (req) => {
       const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
       await admin.from("ai_usage_logs").insert({ user_id: user.id, operation: String(body.operation ?? "chat"), success: false }).then(() => {}).catch(() => {});
     }
-    return json({ error: "No AI provider available", code: "AI_PROVIDER_REQUEST_FAILED", configured_providers: active, missing_secrets: missing, attempted_profile: profileName, failures: failures.slice(0, 18), hint: "La clave existe, pero el proveedor rechazó la solicitud o el modelo no está disponible. Revisa failures." }, 503);
+    const authRejected = failures.some((failure) => failure.status === 401 || failure.status === 403);
+    return json({
+      error: authRejected ? "Uno o más proveedores rechazaron la autenticación" : "No AI provider available",
+      code: authRejected ? "AI_PROVIDER_AUTH_FAILED" : "AI_PROVIDER_REQUEST_FAILED",
+      configured_providers: active, missing_secrets: missing, attempted_profile: profileName,
+      failures: failures.slice(0, 18),
+      hint: authRejected
+        ? "Actualiza la clave del proveedor indicado en Supabase Edge Function Secrets. No envíes la clave desde el cliente."
+        : "Revisa el estado HTTP y el mensaje de cada modelo en failures; el router intentó los proveedores habilitados.",
+    }, 503);
   } catch (error) { console.error("nali_ai_router_error", String(error)); return json({ error: "AI router internal error", details: String(error).slice(0, 300) }, 500); }
 });
