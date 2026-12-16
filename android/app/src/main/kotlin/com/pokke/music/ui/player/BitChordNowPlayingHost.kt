@@ -151,7 +151,17 @@ fun BitChordNowPlayingHost(
         val track = current ?: return@LaunchedEffect
         val sourceById = LyricsSource.offered.associateBy { it.name.lowercase() }
         val primary = sourceById[selectedLyricsProvider] ?: LyricsSource.LRCLIB
-        val savedBackups = flutterPrefs.getStringSet("flutter.lyrics_backup_providers", mutableSetOf<String>()).orEmpty()
+        // Read through all to tolerate old/corrupt preference types. getStringSet() throws
+        // ClassCastException when a previous app version stored this key as a String.
+        val backupKey = "flutter.lyrics_backup_providers"
+        val rawBackups = flutterPrefs.all[backupKey]
+        val parsedBackups = (rawBackups as? Set<*>)?.mapNotNull { it as? String }?.toSet()
+        val savedBackups = parsedBackups ?: setOf("better_lyrics", "lyrics_plus", "lrclib")
+        // Repair the stored type as well, so Flutter's getStringList() cannot hit the same
+        // legacy value later in Settings.
+        if (parsedBackups == null || (rawBackups as? Set<*>)?.size != parsedBackups.size) {
+            flutterPrefs.edit().putStringSet(backupKey, savedBackups).apply()
+        }
         val orderedSources = (listOf(primary) + savedBackups.mapNotNull(sourceById::get))
             .distinct()
         val sources = orderedSources.toSet()
