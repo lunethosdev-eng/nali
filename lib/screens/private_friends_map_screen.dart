@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:battery_plus/battery_plus.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -25,6 +26,14 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
   String _shareMode = 'selected';
   bool _sharing = false;
   bool _hasLocationRow = false;
+  final Battery _battery = Battery();
+  bool _shareBattery = false;
+  bool _shareTopArtist = false;
+  bool _shareTopSong = false;
+  bool _shareListeningHours = false;
+  int? _batteryPercent;
+  String? _topArtist;
+  String? _topSong;
   bool _loading = true;
   String? _error;
   String? get _uid => _db.auth.currentUser?.id;
@@ -62,6 +71,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     try {
       final links = await _db.from('friendships').select('requester_id,addressee_id').eq('status', 'accepted').or('requester_id.eq.$_uid,addressee_id.eq.$_uid');
       final ids = <String>{};
+      ids.add(_uid!);
       for (final row in links) {
         final other = row['requester_id'] == _uid ? row['addressee_id'] : row['requester_id'];
         if (other is String) ids.add(other);
@@ -69,12 +79,19 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
       final profiles = ids.isEmpty ? <dynamic>[] : await _db.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', ids.toList());
       _friends = profiles.map((e) => Map<String, dynamic>.from(e)).toList();
       _profiles = {for (final p in _friends) p['id'].toString(): p};
-      final own = await _db.from('friend_locations').select('share_mode,allowed_friend_ids,sharing_enabled').eq('user_id', _uid!).maybeSingle();
+      final own = await _db.from('friend_locations').select('share_mode,allowed_friend_ids,sharing_enabled,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours').eq('user_id', _uid!).maybeSingle();
       _hasLocationRow = own != null;
       if (own != null) {
         _shareMode = (own['share_mode'] ?? 'selected').toString();
         _allowedFriendIds = ((own['allowed_friend_ids'] as List?) ?? const []).map((e) => e.toString()).toSet();
         _sharing = own['sharing_enabled'] == true;
+        _shareBattery = own['share_battery'] == true;
+        _batteryPercent = (own['battery_percent'] as num?)?.toInt();
+        _shareTopArtist = own['share_top_artist'] == true;
+        _topArtist = own['top_artist']?.toString();
+        _shareTopSong = own['share_top_song'] == true;
+        _topSong = own['top_song']?.toString();
+        _shareListeningHours = false;
       }
       await _loadLocations();
       if (_sharing) await _resumeForegroundSharing();
@@ -85,7 +102,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
 
   Future<void> _loadLocations() async {
     try {
-      final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at').eq('sharing_enabled', true);
+      final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours').eq('sharing_enabled', true);
       if (!mounted) return;
       setState(() => _locations = rows.map((e) => Map<String, dynamic>.from(e)).toList());
     } catch (_) {}
@@ -149,9 +166,14 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
         'updated_at': DateTime.now().toUtc().toIso8601String(),
         'share_mode': _shareMode,
         'allowed_friend_ids': _allowedFriendIds.toList(),
-        'share_music': false,
-        'share_battery': false,
-        'battery_percent': null,
+        'share_music': _shareTopArtist || _shareTopSong || _shareListeningHours,
+        'share_battery': _shareBattery,
+        'battery_percent': _shareBattery ? await _battery.batteryLevel : null,
+        'share_top_artist': _shareTopArtist,
+        'top_artist': _shareTopArtist ? _topArtist : null,
+        'share_top_song': _shareTopSong,
+        'top_song': _shareTopSong ? _topSong : null,
+        'share_listening_hours': _shareListeningHours,
       }, onConflict: 'user_id');
       if (mounted) setState(() { _myPosition = position; _sharing = true; _hasLocationRow = true; });
     } catch (e) { if (mounted) _message('No se pudo guardar tu ubicación: $e'); }
@@ -174,12 +196,35 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     if (uid == null) return;
     if (!_hasLocationRow) { _message('Activa primero el uso compartido para guardar la configuración de privacidad.'); return; }
     try {
-      await _db.from('friend_locations').update({'share_mode': _shareMode, 'allowed_friend_ids': _allowedFriendIds.toList(), 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', uid);
+      if (_shareBattery) _batteryPercent = await _battery.batteryLevel;
+      if (_shareTopArtist || _shareTopSong) {
+        final recent = await _db.from('song_plays').select('title,artist').eq('user_id', uid).order('created_at', ascending: false).limit(500);
+        if (_shareTopArtist) { final counts = <String, int>{}; for (final item in recent) { final a = (item['artist'] ?? '').toString(); if (a.isNotEmpty) counts[a] = (counts[a] ?? 0) + 1; } if (counts.isNotEmpty) _topArtist = counts.entries.reduce((a,b) => a.value >= b.value ? a : b).key; }
+        if (_shareTopSong) { final counts = <String, int>{}; for (final item in recent) { final a = (item['title'] ?? '').toString(); if (a.isNotEmpty) counts[a] = (counts[a] ?? 0) + 1; } if (counts.isNotEmpty) _topSong = counts.entries.reduce((a,b) => a.value >= b.value ? a : b).key; }
+      }
+      await _db.from('friend_locations').update({'share_mode': _shareMode, 'allowed_friend_ids': _allowedFriendIds.toList(), 'share_battery': _shareBattery, 'battery_percent': _shareBattery ? _batteryPercent : null, 'share_top_artist': _shareTopArtist, 'top_artist': _shareTopArtist ? _topArtist : null, 'share_top_song': _shareTopSong, 'top_song': _shareTopSong ? _topSong : null, 'share_listening_hours': _shareListeningHours, 'share_music': _shareTopArtist || _shareTopSong || _shareListeningHours, 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', uid);
       if (mounted) _message('Privacidad actualizada.');
       await _loadLocations();
       if (_sharing) await _resumeForegroundSharing();
     } catch (e) { if (mounted) _message('No se pudo guardar la privacidad: $e'); }
   }
+
+  void _showMapProfile(Map<String, dynamic> row) {
+    final id = row['user_id'].toString();
+    final profile = _profiles[id] ?? <String, dynamic>{};
+    final avatar = (profile['avatar_url'] ?? '').toString();
+    showModalBottomSheet<void>(context: context, backgroundColor: const Color(0xff17171d), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))), builder: (ctx) => SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [CircleAvatar(radius: 27, backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null, child: avatar.isEmpty ? const Icon(Icons.person_outline) : null), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text((profile['display_name'] ?? profile['username'] ?? 'Usuario').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)), Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white54))]))]),
+      const SizedBox(height: 16),
+      if (row['share_battery'] == true && row['battery_percent'] != null) _mapInfo(Icons.battery_5_bar_outlined, 'Batería', '${row['battery_percent']}%'),
+      if (row['share_top_artist'] == true && (row['top_artist'] ?? '').toString().isNotEmpty) _mapInfo(Icons.person_outline, 'Artista más escuchado', row['top_artist'].toString()),
+      if (row['share_top_song'] == true && (row['top_song'] ?? '').toString().isNotEmpty) _mapInfo(Icons.music_note_outlined, 'Canción más reproducida', row['top_song'].toString()),
+      if (row['share_listening_hours'] == true) const Text('Horas escuchadas: aún no hay un total sincronizado verificable.', style: TextStyle(color: Colors.white54)),
+      if (row['share_battery'] != true && row['share_top_artist'] != true && row['share_top_song'] != true && row['share_listening_hours'] != true) const Text('Este usuario solo comparte su ubicación.', style: TextStyle(color: Colors.white54)),
+    ]))));
+  }
+
+  Widget _mapInfo(IconData icon, String label, String value) => Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [Icon(icon, color: const Color(0xffe8a0c0), size: 19), const SizedBox(width: 10), Expanded(child: Text(label, style: const TextStyle(color: Colors.white60))), Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)))]));
 
   void _message(String value) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value))); }
 
@@ -199,27 +244,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
                 point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 58, height: 58,
-                child: Column(children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: const Color(0xff24242b),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: row['user_id'] == _uid ? const Color(0xffe8a0c0) : Colors.white, width: 2),
-                    ),
-                    child: ClipOval(
-                      child: ((_profiles[row['user_id']]?['avatar_url'] ?? '').toString().startsWith('http'))
-                          ? Image.network(
-                              _profiles[row['user_id']]['avatar_url'].toString(),
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const Icon(Icons.person_outline_rounded, color: Colors.white70),
-                            )
-                          : const Icon(Icons.person_outline_rounded, color: Colors.white70),
-                    ),
-                  ),
-                  Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
-                ]),
+                child: GestureDetector(onTap: () => _showMapProfile(row), child: Column(children: [Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: ClipOval(child: (( _profiles[row['user_id']]?['avatar_url'] ?? '').toString().isNotEmpty) ? Image.network(_profiles[row['user_id']]['avatar_url'].toString(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70))) : const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70)))), Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)])),
               ),
             ]),
           ],
@@ -233,6 +258,12 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
             const SizedBox(height: 6),
             SizedBox(height: 108, child: ListView(children: _friends.map((friend) { final id = friend['id'].toString(); return CheckboxListTile(dense: true, value: _allowedFriendIds.contains(id), activeColor: const Color(0xffe8a0c0), title: Text('@${friend['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white, fontSize: 13)), onChanged: (v) => setState(() { if (v == true) { _allowedFriendIds.add(id); } else { _allowedFriendIds.remove(id); } })); }).toList())),
           ],
+          const Divider(color: Colors.white12),
+          const Text('Datos que compartes en el mapa', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Porcentaje de batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => setState(() => _shareBattery = v)),
+          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Artista más escuchado', style: TextStyle(color: Colors.white70)), value: _shareTopArtist, onChanged: (v) => setState(() => _shareTopArtist = v)),
+          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Canción más reproducida', style: TextStyle(color: Colors.white70)), value: _shareTopSong, onChanged: (v) => setState(() => _shareTopSong = v)),
+          const Text('El total de horas escuchadas aparecerá cuando el registro de tiempo real de reproducción esté sincronizado; no se estimará a partir de canciones iniciadas.', style: TextStyle(color: Colors.white38, fontSize: 11)),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _savePrivacy, child: const Text('Guardar privacidad'))),
         ])),
       ]),
