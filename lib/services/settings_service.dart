@@ -156,10 +156,10 @@ class SettingsService extends ChangeNotifier {
 
   // ── Beta / experimental ───────────────────────────────────────────
   bool betaAiLyricsTranslate = false;
-  bool betaAiKaraokeSync = true;
+  bool betaAiKaraokeSync = false;
   bool betaNavCollapseOnScroll = true;
   bool betaPlayerBlurDismiss = true;
-  bool betaSmartQueue = true;
+  bool betaSmartQueue = false;
   String betaGroqKey = '';
   String betaOpenRouterKey = '';
   /// none | message | joyous | bubble | twinkle | marimba | chime
@@ -264,11 +264,11 @@ class SettingsService extends ChangeNotifier {
     navBubble = p.getBool('nav_bubble') ?? true;
     homeCardDensity = p.getString('home_density') ?? 'normal';
 
-    betaAiLyricsTranslate = p.getBool('beta_ai_translate') ?? false;
-    betaAiKaraokeSync = p.getBool('beta_ai_karaoke') ?? true;
+    betaAiLyricsTranslate = false;
+    betaAiKaraokeSync = false;
     betaNavCollapseOnScroll = p.getBool('beta_nav_collapse') ?? true;
     betaPlayerBlurDismiss = p.getBool('beta_player_blur') ?? true;
-    betaSmartQueue = p.getBool('beta_smart_queue') ?? true;
+    betaSmartQueue = false;
     betaGroqKey = p.getString('beta_groq_key') ?? '';
     betaOpenRouterKey = p.getString('beta_or_key') ?? '';
     notificationSound = p.getString('notif_sound') ?? 'chime';
@@ -297,10 +297,10 @@ class SettingsService extends ChangeNotifier {
     flags['pl_numbers'] = playlistShowNumbers;
     flags['pl_drag'] = playlistDragHandles;
     flags['play_karaoke'] = karaokeOn;
-    flags['beta_ai'] = betaAiLyricsTranslate || betaAiKaraokeSync;
+    flags['beta_ai'] = false;
     flags['beta_nav_collapse'] = betaNavCollapseOnScroll;
     flags['beta_player_blur'] = betaPlayerBlurDismiss;
-    flags['beta_smart_queue'] = betaSmartQueue;
+    flags['beta_smart_queue'] = false;
     await _syncNativeCrossfade();
   }
 
@@ -333,10 +333,8 @@ class SettingsService extends ChangeNotifier {
       'pl_numbers',
       'pl_drag',
       'play_karaoke',
-      'beta_ai',
       'beta_nav_collapse',
       'beta_player_blur',
-      'beta_social',
     };
     return on.contains(id);
   }
