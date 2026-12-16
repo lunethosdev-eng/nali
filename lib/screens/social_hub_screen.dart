@@ -1,8 +1,15 @@
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:video_player/video_player.dart';
-import 'private_friends_map_screen.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
+
+import '../services/social_gif_service.dart';
+import 'private_friends_map_screen.dart';
 
 /// Flutter entry point for Nali's existing friends, messaging and stories tables.
 /// All reads/writes are user-scoped and rely on the project's RLS policies.
@@ -439,9 +446,13 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   final _db = Supabase.instance.client;
   final _text = TextEditingController();
   final _picker = ImagePicker();
+  final _recorder = AudioRecorder();
+  final _voicePlayer = AudioPlayer();
   List> _messages = [];
   bool _sending = false;
+  bool _recording = false;
   String? _error;
+  String? _recordPath;
   RealtimeChannel? _channel;
 
   @override
@@ -459,6 +470,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   void dispose() {
     if (_channel != null) _db.removeChannel(_channel!);
     _text.dispose();
+    _recorder.dispose();
+    _voicePlayer.dispose();
     super.dispose();
   }
 
@@ -468,10 +481,18 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final mapped = >[];
       for (final raw in rows) {
         final row = Map<String, dynamic>.from(raw);
+        final type = row['message_type']?.toString();
         final path = (row['media_url'] ?? row['attachment_url'] ?? '').toString();
-        if (path.isNotEmpty && !path.startsWith('http')) {
-          try { row['signed_media_url'] = await _db.storage.from('social-media').createSignedUrl(path, 3600); } catch (_) {}
-        } else if (path.startsWith('http')) { row['signed_media_url'] = path; }
+        if (path.isNotEmpty && !path.startsWith('http') && (type == 'image' || type == 'video' || type == 'voice')) {
+          try {
+            final signed = await _db.storage.from('social-media').createSignedUrl(path, 3600);
+            row['signed_media_url'] = signed;
+            if (type == 'voice') row['resolved_media_url'] = signed;
+          } catch (_) {}
+        } else if (path.startsWith('http')) {
+          row['signed_media_url'] = path;
+          if (type == 'voice') row['resolved_media_url'] = path;
+        }
         mapped.add(row);
       }
       if (mounted) setState(() { _messages = mapped; _error = null; });
@@ -507,38 +528,285 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     finally { if (mounted) setState(() => _sending = false); }
   }
 
+  Future<void> _sendGif(SocialGif gif) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': gif.title.isEmpty ? 'GIF' : gif.title, 'message_type': 'gif', 'media_url': gif.gifUrl});
+      await _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el GIF: $e'))); }
+    finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  Future<void> _openGifPicker() async {
+    final query = TextEditingController();
+    List<SocialGif> results = [];
+    bool loading = false;
+    String? error;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xff17171d),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          Future<void> search() async {
+            if (query.text.trim().isEmpty) return;
+            refresh(() { loading = true; error = null; });
+            try {
+              final found = await SocialGifService.instance.search(query.text);
+              refresh(() => results = found);
+            } catch (e) {
+              refresh(() => error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              refresh(() => loading = false);
+            }
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+              child: SizedBox(
+                height: MediaQuery.of(context).size.height * .66,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: query,
+                            autofocus: true,
+                            style: const TextStyle(color: Colors.white),
+                            onSubmitted: (_) => search(),
+                            decoration: const InputDecoration(
+                              hintText: 'Buscar GIF en GIPHY',
+                              hintStyle: TextStyle(color: Colors.white54),
+                              prefixIcon: Icon(Icons.search, color: Colors.white54),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: loading ? null : search,
+                          icon: const Icon(Icons.arrow_forward, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                    if (loading) const LinearProgressIndicator(minHeight: 2),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(error!, style: const TextStyle(color: Colors.orangeAccent)),
+                      ),
+                    Expanded(
+                      child: results.isEmpty
+                          ? const Center(
+                              child: Text('Busca una reacción o expresión.', style: TextStyle(color: Colors.white54)),
+                            )
+                          : GridView.builder(
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                                childAspectRatio: 1.25,
+                              ),
+                              itemCount: results.length,
+                              itemBuilder: (_, i) {
+                                final gif = results[i];
+                                return InkWell(
+                                  onTap: () {
+                                    Navigator.pop(sheetContext);
+                                    _sendGif(gif);
+                                  },
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.network(
+                                      gif.previewUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const ColoredBox(
+                                        color: Colors.white10,
+                                        child: Icon(Icons.broken_image, color: Colors.white54),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text('Powered by GIPHY', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    query.dispose();
+  }
+
+  Future<void> _toggleVoiceRecording() async {
+    if (_sending) return;
+    if (!_recording) {
+      try {
+        if (!await _recorder.hasPermission()) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nali necesita permiso de micrófono para grabar una nota de voz.')));
+          return;
+        }
+        final directory = await getTemporaryDirectory();
+        _recordPath = '${directory.path}/nali_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+        await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 96000, sampleRate: 44100), path: _recordPath!);
+        if (mounted) setState(() => _recording = true);
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo iniciar la grabación: $e'))); }
+      return;
+    }
+    setState(() { _recording = false; _sending = true; });
+    try {
+      final path = await _recorder.stop();
+      final uid = _db.auth.currentUser?.id;
+      if (path == null || uid == null) return;
+      final file = File(path);
+      if (!await file.exists() || await file.length() < 512) throw Exception('La grabación está vacía.');
+      if (await file.length() > 12 * 1024 * 1024) throw Exception('La nota de voz supera el límite de 12 MB.');
+      final objectPath = 'chat/${widget.conversationId}/$uid/voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await _db.storage.from('social-media').upload(objectPath, file, fileOptions: const FileOptions(contentType: 'audio/mp4', upsert: false));
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': 'Nota de voz', 'message_type': 'voice', 'media_url': objectPath});
+      await _load();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar la nota de voz: $e'))); }
+    finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  Widget _messageContent(Map<String, dynamic> message) {
+    final type = message['message_type']?.toString() ?? 'text';
+    final media = (message['signed_media_url'] ?? message['media_url'] ?? '').toString();
+
+    if (type == 'gif' && media.isNotEmpty) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.network(
+              media,
+              width: 220,
+              height: 180,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const SizedBox(
+                width: 220,
+                height: 100,
+                child: Center(child: Text('GIF no disponible', style: TextStyle(color: Colors.white70))),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text((message['body'] ?? 'GIF').toString(), style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        ],
+      );
+    }
+
+    if (type == 'voice') {
+      final url = message['resolved_media_url']?.toString();
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            onPressed: url == null ? null : () => _voicePlayer.play(UrlSource(url)),
+            icon: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 30),
+          ),
+          const Text('Nota de voz', style: TextStyle(color: Colors.white)),
+        ],
+      );
+    }
+
+    if (type == 'image' && media.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.network(
+          media,
+          width: 240,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => const Text('No se pudo cargar la imagen', style: TextStyle(color: Colors.white70)),
+        ),
+      );
+    }
+
+    if (type == 'video' && media.isNotEmpty) {
+      return _SocialVideoPreview(url: media);
+    }
+
+    return Text((message['body'] ?? '').toString(), style: const TextStyle(color: Colors.white));
+  }
+
   @override
   Widget build(BuildContext context) {
     final uid = _db.auth.currentUser?.id;
     return Scaffold(
       backgroundColor: const Color(0xff0b0b0e),
-      appBar: AppBar(backgroundColor: const Color(0xff0b0b0e), foregroundColor: Colors.white, title: Text(widget.title), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(
+        backgroundColor: const Color(0xff0b0b0e),
+        foregroundColor: Colors.white,
+        title: Text(widget.title),
+        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
+      ),
       body: Column(children: [
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
-        Expanded(child: ListView.builder(padding: const EdgeInsets.all(12), itemCount: _messages.length, itemBuilder: (_, i) {
-          final m = _messages[i];
-          final mine = m['sender_id'] == uid;
-          final media = (m['signed_media_url'] ?? '').toString();
-          final type = (m['message_type'] ?? 'text').toString();
-          return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            padding: const EdgeInsets.all(10),
-            constraints: const BoxConstraints(maxWidth: 300),
-            decoration: BoxDecoration(color: mine ? const Color(0xff704f68) : Colors.white12, borderRadius: BorderRadius.circular(16)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (media.isNotEmpty && type == 'image') ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(media, width: 240, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la imagen', style: TextStyle(color: Colors.white70)))),
-              if (media.isNotEmpty && type == 'video') _SocialVideoPreview(url: media),
-              if (type == 'text' || media.isEmpty) Text((m['body'] ?? '').toString(), style: const TextStyle(color: Colors.white)),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: _messages.length,
+            itemBuilder: (_, i) {
+              final m = _messages[i];
+              final mine = m['sender_id'] == uid;
+              return Align(
+                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.all(10),
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  decoration: BoxDecoration(
+                    color: mine ? const Color(0xff704f68) : Colors.white12,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: _messageContent(m),
+                ),
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 8, 8, 12),
+            child: Row(children: [
+              IconButton(onPressed: _sending || _recording ? null : () => _sendMedia(false), tooltip: 'Enviar foto', icon: const Icon(Icons.photo_outlined, color: Colors.white70)),
+              IconButton(onPressed: _sending || _recording ? null : () => _sendMedia(true), tooltip: 'Enviar video', icon: const Icon(Icons.videocam_outlined, color: Colors.white70)),
+              IconButton(onPressed: _sending || _recording ? null : _openGifPicker, tooltip: 'Enviar GIF', icon: const Icon(Icons.gif_box_outlined, color: Colors.white70)),
+              IconButton(
+                onPressed: _sending ? null : _toggleVoiceRecording,
+                tooltip: _recording ? 'Detener y enviar' : 'Grabar nota de voz',
+                icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none_rounded, color: _recording ? Colors.redAccent : Colors.white70),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: _recording ? 'Grabando nota de voz…' : 'Escribe un mensaje…',
+                    hintStyle: const TextStyle(color: Colors.white38),
+                    filled: true,
+                    fillColor: Colors.white10,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton.filled(onPressed: _sending || _recording ? null : _send, icon: const Icon(Icons.send_rounded)),
             ]),
-          ));
-        })),
-        SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(8, 8, 12, 12), child: Row(children: [
-          IconButton(onPressed: _sending ? null : () => _sendMedia(false), icon: const Icon(Icons.photo_outlined, color: Colors.white70)),
-          IconButton(onPressed: _sending ? null : () => _sendMedia(true), icon: const Icon(Icons.videocam_outlined, color: Colors.white70)),
-          Expanded(child: TextField(controller: _text, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Escribe un mensaje…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)))),
-          const SizedBox(width: 8),
-          IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send_rounded)),
-        ]))),
+          ),
+        ),
       ]),
     );
   }
