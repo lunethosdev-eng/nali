@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +60,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.Dialog
@@ -78,10 +81,12 @@ internal data class NaliPlayerThemeOption(
 
 private val naliThemes = listOf(
     NaliPlayerThemeOption("nali", "Nali Player", "Diseño predeterminado", Color(0xFFFC3C44)),
-    NaliPlayerThemeOption("classic", "Classic", "Rueda táctil inspirada en iPod", Color(0xFFB8C4D4)),
+    NaliPlayerThemeOption("classic", "iPod Classic", "Rueda táctil inspirada en iPod", Color(0xFFB8C4D4)),
     NaliPlayerThemeOption("retro", "Retro", "Cassette y estética analógica", Color(0xFFFFB45C)),
     NaliPlayerThemeOption("editorial", "Editorial", "Portada y tipografía", Color(0xFFE6D9C6)),
     NaliPlayerThemeOption("pulse", "Pulse", "Contraste y ritmo", Color(0xFF8D7CFF)),
+    NaliPlayerThemeOption("kawaii", "Kawaii", "Pasteles, detalles suaves y corazones", Color(0xFFFF9BCB)),
+    NaliPlayerThemeOption("material", "Material Expressive", "Superficies tonales y controles expresivos", Color(0xFFB6C8FF)),
     NaliPlayerThemeOption("custom", "+ Crear tu player", "Diseña un reproductor a tu gusto", Color(0xFF55D6C2)),
 )
 
@@ -231,6 +236,10 @@ private fun ThemePreview(theme: NaliPlayerThemeOption, accent: Color) {
                     Text("N", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Light)
                 } else if (theme.id == "retro") {
                     Text("▰  ▰", color = Color.White, fontSize = 24.sp)
+                } else if (theme.id == "kawaii") {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("♡", color = Color.White, fontSize = 54.sp); Text("✿", color = Color.White.copy(alpha = .8f), fontSize = 20.sp) }
+                } else if (theme.id == "material") {
+                    Text("M3", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
                 } else if (theme.id == "custom") {
                     Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(58.dp))
                 } else {
@@ -280,6 +289,8 @@ fun NaliAlternatePlayerScreen(
         "classic" -> Color(0xFFB8C4D4)
         "retro" -> Color(0xFFFFB45C)
         "editorial" -> Color(0xFFE6D9C6)
+        "kawaii" -> Color(0xFFFF9BCB)
+        "material" -> Color(0xFFB6C8FF)
         else -> Color(0xFF8D7CFF)
     }
     val haptics = LocalHapticFeedback.current
@@ -290,12 +301,14 @@ fun NaliAlternatePlayerScreen(
         "editorial" -> Brush.verticalGradient(listOf(Color(0xFF2D2A27), Color(0xFF090807)))
         "classic" -> Brush.verticalGradient(listOf(Color(0xFF29313B), Color(0xFF07090D)))
         "custom" -> Brush.verticalGradient(listOf(Color(backgroundArgb), Color(0xFF050507)))
+        "kawaii" -> Brush.verticalGradient(listOf(Color(0xFF493044), Color(0xFF211722), Color(0xFF09080D)))
+        "material" -> Brush.verticalGradient(listOf(Color(0xFF303A50), Color(0xFF171C28), Color(0xFF08090D)))
         else -> Brush.verticalGradient(listOf(Color(0xFF24203D), Color(0xFF07070C)))
     }
     Column(Modifier.fillMaxSize().background(background).padding(horizontal = 22.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.ArrowBack, null, tint = Color.White) }
-            Text(when(themeId) { "classic" -> "CLASSIC"; "retro" -> "RETRO DECK"; "editorial" -> "EDITORIAL"; "custom" -> "MY PLAYER"; else -> "PULSE" }, color = Color.White.copy(alpha = .65f), fontSize = 11.sp, letterSpacing = 2.sp)
+            Text(when(themeId) { "classic" -> "CLASSIC"; "retro" -> "RETRO DECK"; "editorial" -> "EDITORIAL"; "kawaii" -> "KAWAII"; "material" -> "MATERIAL EXPRESSIVE"; "custom" -> "MY PLAYER"; else -> "PULSE" }, color = Color.White.copy(alpha = .65f), fontSize = 11.sp, letterSpacing = 2.sp)
             IconButton(onClick = onOpenThemes) { Icon(Icons.Default.Tune, null, tint = Color.White) }
         }
         Spacer(Modifier.height(12.dp))
@@ -309,13 +322,33 @@ fun NaliAlternatePlayerScreen(
                     themeId == "custom" && coverStyle == "circle" -> CircleShape
                     themeId == "custom" && coverStyle == "square" -> RoundedCornerShape(2.dp)
                     themeId == "retro" -> RoundedCornerShape(12.dp)
+                    themeId == "kawaii" -> RoundedCornerShape(36.dp)
+                    themeId == "material" -> RoundedCornerShape(28.dp)
                     else -> RoundedCornerShape(24.dp)
                 }
             )
                 .pointerInput(onArtworkLongPress) {
-                    detectTapGestures(
-                        onLongPress = { onArtworkLongPress() }
-                    )
+                    while (true) {
+                        val down = awaitPointerEventScope { awaitFirstDown(requireUnconsumed = false) }
+                        coroutineScope {
+                            val longPressJob = launch {
+                                delay(4_000L)
+                                onArtworkLongPress()
+                            }
+                            try {
+                                awaitPointerEventScope {
+                                    var tracking = true
+                                    while (tracking) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        tracking = change?.pressed == true
+                                    }
+                                }
+                            } finally {
+                                longPressJob.cancel()
+                            }
+                        }
+                    }
                 }
                 .background(Color.White.copy(alpha = .08f))
         )
@@ -330,6 +363,12 @@ fun NaliAlternatePlayerScreen(
             Text(formatPlayerTime(durationMs), color = Color.White.copy(alpha = .45f), fontSize = 10.sp)
         }
         Spacer(Modifier.height(12.dp))
+        if (themeId == "kawaii") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { Text("♡  made with love  ♡", color = accent, fontSize = 12.sp, letterSpacing = 1.1.sp) }
+        }
+        if (themeId == "material") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { Text("NOW PLAYING  ·  EXPRESSIVE", color = accent, fontSize = 10.sp, letterSpacing = 1.5.sp) }
+        }
         if (themeId == "classic") {
             // A functional touch wheel: swiping around the ring steps through the queue;
             // the centre button is the transport control.
@@ -367,6 +406,18 @@ fun NaliAlternatePlayerScreen(
                     Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(34.dp))
                 }
                 IconButton(onClick = onNext, modifier = Modifier.size(54.dp)) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+            }
+            if (themeId == "kawaii") {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0x22FF9BCB)).padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Text("♡", color = accent, fontSize = 22.sp); Text("soft mix", color = Color.White.copy(alpha = .78f), fontSize = 12.sp); Text("✿", color = accent, fontSize = 22.sp)
+                }
+            }
+            if (themeId == "material") {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0x332F80ED)).padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Text("SHUFFLE", color = accent, fontSize = 10.sp); Text("REPEAT", color = Color.White.copy(alpha = .7f), fontSize = 10.sp); Text("QUEUE", color = Color.White.copy(alpha = .7f), fontSize = 10.sp)
+                }
             }
             if (themeId == "retro") {
                 Spacer(Modifier.height(12.dp))
