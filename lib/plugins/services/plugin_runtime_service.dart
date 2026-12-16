@@ -134,11 +134,14 @@ class PluginRuntimeService {
       if (packageUrl == null || packageUrl.isEmpty) {
         return (ok: false, message: 'El backend no devolvió URL de paquete.');
       }
+      if (expectedSha == null || !RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedSha)) {
+        return (ok: false, message: 'El backend no devolvió un SHA-256 válido; instalación bloqueada.');
+      }
 
       // Security: only allow official storage hosts (adjust to your bucket domain)
       final uri = Uri.tryParse(packageUrl);
-      if (uri == null || !(uri.scheme == 'https')) {
-        return (ok: false, message: 'URL de paquete no válida.');
+      if (uri == null || uri.scheme != 'https' || uri.host != Uri.parse(_client.storage.url).host) {
+        return (ok: false, message: 'La URL no pertenece al almacenamiento seguro de Nali.');
       }
 
       // 2. Download
@@ -151,12 +154,14 @@ class PluginRuntimeService {
         return (ok: false, message: 'El paquete supera el límite de 25 MB.');
       }
 
-      // 3. SHA-256 verification
-      if (expectedSha != null && expectedSha.isNotEmpty) {
-        final digest = sha256.convert(bytes).toString().toLowerCase();
-        if (digest != expectedSha) {
-          return (ok: false, message: 'Verificación SHA-256 fallida. Instalación abortada.');
-        }
+      // 3. ZIP signature + mandatory SHA-256 verification.
+      if (bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b ||
+          !{0x03, 0x05, 0x07}.contains(bytes[2])) {
+        return (ok: false, message: 'El archivo descargado no es un ZIP válido.');
+      }
+      final digest = sha256.convert(bytes).toString().toLowerCase();
+      if (digest != expectedSha) {
+        return (ok: false, message: 'Verificación SHA-256 fallida. Instalación abortada.');
       }
 
       // 4. Decode ZIP
@@ -196,28 +201,61 @@ class PluginRuntimeService {
       }
 
       final manifestJson = jsonDecode(utf8.decode(manifestFile.content as List<int>)) as Map<String, dynamic>;
-      final manifestId = manifestJson['id']?.toString() ?? pluginId;
+      final manifestId = manifestJson['id']?.toString() ?? '';
+      if (manifestId != pluginId) {
+        return (ok: false, message: 'El identificador del manifiesto no coincide con el plugin publicado.');
+      }
       final manifestName = manifestJson['name']?.toString() ?? pluginId;
       final manifestVersion = manifestJson['version']?.toString() ?? version;
       final capabilities = (manifestJson['permissions'] as List? ?? manifestJson['capabilities'] as List? ?? [])
           .map((e) => e.toString())
           .toList();
 
-      // 5. Extract to app documents
+      // 5. Extract into a staging directory. Keep the current installation intact
+      // until every file has been written successfully.
       final docs = await getApplicationDocumentsDirectory();
-      final targetDir = Directory('${docs.path}/nali_plugins/$manifestId');
-      if (await targetDir.exists()) {
-        await targetDir.delete(recursive: true);
-      }
-      await targetDir.create(recursive: true);
+      final pluginRoot = Directory('${docs.path}/nali_plugins');
+      await pluginRoot.create(recursive: true);
+      final targetDir = Directory('${pluginRoot.path}/$manifestId');
+      final stagingDir = Directory('${pluginRoot.path}/.$manifestId.installing');
+      final backupDir = Directory('${pluginRoot.path}/.$manifestId.previous');
+      if (await stagingDir.exists()) await stagingDir.delete(recursive: true);
+      // Keep exactly one previous version for an explicit rollback. The old
+      // backup is not removed until the new archive has been fully staged.
+      await stagingDir.create(recursive: true);
 
       for (final file in archive) {
         if (!file.isFile) continue;
         final name = file.name.replaceAll('\\', '/');
-        final outPath = '${targetDir.path}/$name';
+        final outPath = '${stagingDir.path}/$name';
         final outFile = File(outPath);
         await outFile.parent.create(recursive: true);
         await outFile.writeAsBytes(file.content as List<int>);
+      }
+
+      // The archive is completely staged and validated. Replace the previous
+      // rollback slot only now, then atomically swap the active installation.
+      if (await backupDir.exists()) await backupDir.delete(recursive: true);
+
+      // Atomically swap staged package into place, rolling back on failure.
+      var movedOld = false;
+      try {
+        if (await targetDir.exists()) {
+          await targetDir.rename(backupDir.path);
+          movedOld = true;
+          final previousMatches = _installed.where((p) => p.id == manifestId).toList();
+          final previousRecord = previousMatches.isEmpty ? null : previousMatches.first;
+          if (previousRecord != null) {
+            await File('${backupDir.path}/.nali-plugin-state.json')
+                .writeAsString(jsonEncode(previousRecord.toJson()), flush: true);
+          }
+        }
+        await stagingDir.rename(targetDir.path);
+        // Do not delete backupDir here: My Plugins exposes a one-step rollback.
+      } catch (_) {
+        if (await targetDir.exists()) await targetDir.delete(recursive: true);
+        if (movedOld && await backupDir.exists()) await backupDir.rename(targetDir.path);
+        rethrow;
       }
 
       // 6. Apply capabilities
@@ -318,6 +356,76 @@ class PluginRuntimeService {
     }
   }
 
+  /// Restores the immediately previous verified package, if one exists.
+  /// The currently installed directory is kept intact unless the swap succeeds.
+  Future<({bool ok, String message})> rollbackPlugin(String pluginId) async {
+    await load();
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final root = Directory('${docs.path}/nali_plugins');
+      final target = Directory('${root.path}/$pluginId');
+      final backup = Directory('${root.path}/.$pluginId.previous');
+      final current = Directory('${root.path}/.$pluginId.rollback-current');
+      final stateFile = File('${backup.path}/.nali-plugin-state.json');
+      if (!await backup.exists() || !await stateFile.exists()) {
+        return (ok: false, message: 'No hay una versión anterior disponible para restaurar.');
+      }
+      final previous = InstalledPluginRecord.fromJson(
+        Map<String, dynamic>.from(jsonDecode(await stateFile.readAsString()) as Map),
+      );
+      if (previous.id != pluginId || previous.version.isEmpty) {
+        return (ok: false, message: 'La copia anterior no superó la validación de metadatos.');
+      }
+      if (await current.exists()) await current.delete(recursive: true);
+      var movedCurrent = false;
+      try {
+        if (await target.exists()) { await target.rename(current.path); movedCurrent = true; }
+        await backup.rename(target.path);
+        final restoredState = File('${target.path}/.nali-plugin-state.json');
+        if (await restoredState.exists()) await restoredState.delete();
+        if (movedCurrent && await current.exists()) await current.delete(recursive: true);
+      } catch (_) {
+        if (await target.exists()) await target.delete(recursive: true);
+        if (movedCurrent && await current.exists()) await current.rename(target.path);
+        rethrow;
+      }
+
+      await _removePluginProviders(pluginId);
+      if (previous.registeredProviders != null) {
+        await _registerProvidersFromPlugin(pluginId, previous.registeredProviders!);
+      }
+      _installed.removeWhere((p) => p.id == pluginId);
+      _installed.add(InstalledPluginRecord(
+        id: previous.id, version: previous.version, name: previous.name,
+        capabilities: previous.capabilities, permissions: previous.permissions,
+        installPath: target.path, installedAt: DateTime.now(), isActive: previous.isActive,
+        appliedTheme: previous.appliedTheme, homeCards: previous.homeCards,
+        registeredProviders: previous.registeredProviders,
+      ));
+      await _persist();
+      final userId = _client.auth.currentUser?.id;
+      if (userId != null) {
+        try { await _client.from('plugin_installations').update({'version': previous.version, 'is_active': previous.isActive, 'installed_at': DateTime.now().toIso8601String()}).eq('user_id', userId).eq('plugin_id', pluginId); } catch (_) {}
+      }
+      return (ok: true, message: 'Se restauró la versión ${previous.version}.');
+    } catch (e) {
+      return (ok: false, message: 'No se pudo revertir el plugin: $e');
+    }
+  }
+
+  Future<bool> hasRollback(String pluginId) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final root = Directory('${docs.path}/nali_plugins');
+    return await File('${root.path}/.$pluginId.previous/.nali-plugin-state.json').exists();
+  }
+
+  Future<void> _removePluginProviders(String pluginId) async {
+    await CustomProviderService.instance.load();
+    final ids = CustomProviderService.instance.providers
+        .where((p) => p.id.startsWith('plugin.$pluginId.')).map((p) => p.id).toList();
+    for (final id in ids) { await CustomProviderService.instance.remove(id); }
+  }
+
   Future<({bool ok, String message})> uninstall(String pluginId) async {
     await load();
     final matches = _installed.where((p) => p.id == pluginId).toList();
@@ -333,17 +441,12 @@ class PluginRuntimeService {
     try {
       final dir = Directory(record.installPath);
       if (await dir.exists()) await dir.delete(recursive: true);
+      final backup = Directory('${dir.parent.path}/.${pluginId}.previous');
+      if (await backup.exists()) await backup.delete(recursive: true);
     } catch (_) {}
 
     // Remove providers registered by this plugin
-    await CustomProviderService.instance.load();
-    final toRemove = CustomProviderService.instance.providers
-        .where((p) => p.id.startsWith('plugin.$pluginId.'))
-        .map((p) => p.id)
-        .toList();
-    for (final id in toRemove) {
-      await CustomProviderService.instance.remove(id);
-    }
+    await _removePluginProviders(pluginId);
 
     _installed.removeWhere((p) => p.id == pluginId);
     await _persist();
