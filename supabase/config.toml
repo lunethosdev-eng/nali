@@ -33,3 +33,6 @@ verify_jwt = true
 
 [functions.fish-audio-tts]
 verify_jwt = true
+
+[functions.nali-giphy-search]
+verify_jwt = true
