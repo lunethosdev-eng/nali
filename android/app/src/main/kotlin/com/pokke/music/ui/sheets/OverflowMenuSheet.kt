@@ -87,7 +87,9 @@ fun OverflowMenuSheet(
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (useLiquidMenu) 220 else 130), label = "menuAlpha")
     val radius by animateDpAsState(if (visible && useLiquidMenu) 22.dp else 18.dp, tween(330), label = "menuRadius")
-    val shape = RoundedCornerShape(18.dp)
+    // The droplet expands from the measured anchor and settles into the menu's
+    // glass silhouette. Keep the animated radius on the actual clip/border.
+    val shape = RoundedCornerShape(radius)
 
     val positionProvider = remember(anchorRect) { AnchorAwareMenuPositionProvider(anchorRect) }
     Popup(
@@ -106,6 +108,9 @@ fun OverflowMenuSheet(
                     // Droplet detaching from the ⋯ button (top-right)
                     translationY = if (useLiquidMenu) (1f - scaleY) * -18f else 0f
                     translationX = if (useLiquidMenu) (1f - scaleX) * 8f else 0f
+                    // A subtle squash gives the popup a liquid settling motion.
+                    rotationX = if (useLiquidMenu) (1f - scaleY) * -2.2f else 0f
+                    cameraDistance = 18f * density
                 }
                 .shadow(if (useLiquidMenu) 28.dp else 16.dp, shape, clip = false)
                 .clip(shape)
