@@ -59,6 +59,20 @@ class BitChordPlayerActivity : ComponentActivity() {
     }
 
     override fun finish() {
+        // Ask Android to blur the Flutter window underneath while BitChord slides
+        // away. This is a real window blur on supported Android versions; older
+        // devices keep the existing slide transition without a fake overlay.
+        val blurDismissEnabled = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+            .getBoolean("flutter.flag_beta_player_blur", true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDismissEnabled) {
+            runCatching {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                val params = window.attributes
+                params.blurBehindRadius = 26
+                params.dimAmount = 0.08f
+                window.attributes = params
+            }
+        }
         super.finish()
         overridePendingTransition(0, com.pokke.music.R.anim.player_exit_down)
     }
