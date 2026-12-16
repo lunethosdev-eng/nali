@@ -186,10 +186,9 @@ class SettingsService extends ChangeNotifier {
     {'id': 'pl_numbers', 'cat': 'playlist', 'es': 'Numeración en playlists', 'en': 'Playlist numbers'},
     {'id': 'pl_drag', 'cat': 'playlist', 'es': 'Asas de arrastre', 'en': 'Drag handles'},
     {'id': 'play_karaoke', 'cat': 'playback', 'es': 'Karaoke', 'en': 'Karaoke'},
-    {'id': 'beta_ai', 'cat': 'beta', 'es': 'IA (traducción / karaoke)', 'en': 'AI (translate / karaoke)'},
     {'id': 'beta_nav_collapse', 'cat': 'beta', 'es': 'Nav colapsa al scroll', 'en': 'Collapse nav on scroll'},
     {'id': 'beta_player_blur', 'cat': 'beta', 'es': 'Dismiss con blur progresivo', 'en': 'Progressive blur dismiss'},
-    {'id': 'beta_smart_queue', 'cat': 'beta', 'es': 'Cola inteligente auto', 'en': 'Smart auto queue'},
+    {'id': 'beta_social', 'cat': 'beta', 'es': 'Funciones sociales', 'en': 'Social features'},
   ];
 
   final Map<String, bool> flags = {};
@@ -337,7 +336,7 @@ class SettingsService extends ChangeNotifier {
       'beta_ai',
       'beta_nav_collapse',
       'beta_player_blur',
-      'beta_smart_queue',
+      'beta_social',
     };
     return on.contains(id);
   }
