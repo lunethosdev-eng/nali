@@ -24,10 +24,10 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   late final TabController _tabs = TabController(length: 4, vsync: this);
   final _search = TextEditingController();
   bool _busy = false;
-  List> _friends = [];
-  List> _requests = [];
-  List> _stories = [];
-  List> _chats = [];
+  List<Map<String, dynamic>> _friends = [];
+  List<Map<String, dynamic>> _requests = [];
+  List<Map<String, dynamic>> _stories = [];
+  List<Map<String, dynamic>> _chats = [];
   Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
   String? _error;
   RealtimeChannel? _socialChannel;
@@ -70,8 +70,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     try {
       final uid = _uid!;
       final links = await _db.from('friendships').select().or('requester_id.eq.$uid,addressee_id.eq.$uid').order('updated_at', ascending: false);
-      final accepted = >[];
-      final incoming = >[];
+      final accepted = <Map<String, dynamic>>[];
+      final incoming = <Map<String, dynamic>>[];
       final ids = <String>{};
       for (final raw in links) {
         final row = Map<String, dynamic>.from(raw);
@@ -88,7 +88,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
       }
       final memberships = await _db.from('conversation_members').select('conversation_id,last_read_at,joined_at').eq('user_id', uid).order('joined_at', ascending: false);
       final conversationIds = memberships.map((m) => m['conversation_id'].toString()).toList();
-      final chatRows = >[];
+      final chatRows = <Map<String, dynamic>>[];
       if (conversationIds.isNotEmpty) {
         final convs = await _db.from('conversations').select('id,title,is_group,created_at').inFilter('id', conversationIds);
         for (final conv in convs) {
@@ -238,7 +238,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     if (_uid == null || _friends.isEmpty) return;
     final name = TextEditingController();
     final selected = <String>{};
-    final result = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: const Text('Crear grupo', style: TextStyle(color: Colors.white)),
       content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -332,7 +332,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   Future<void> _createTextStory() async {
     final controller = TextEditingController();
     String audience = 'friends';
-    final value = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final value = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: const Text('Nueva historia', style: TextStyle(color: Colors.white)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -368,7 +368,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     if (file == null || !mounted) return;
     String audience = 'friends';
     final caption = TextEditingController();
-    final choice = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final choice = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: Text(video ? 'Historia de video' : 'Historia de foto', style: const TextStyle(color: Colors.white)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -448,7 +448,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
   final _voicePlayer = AudioPlayer();
-  List> _messages = [];
+  List<Map<String, dynamic>> _messages = [];
   bool _sending = false;
   bool _recording = false;
   String? _error;
@@ -478,7 +478,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   Future<void> _load() async {
     try {
       final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
-      final mapped = >[];
+      final mapped = <Map<String, dynamic>>[];
       for (final raw in rows) {
         final row = Map<String, dynamic>.from(raw);
         final type = row['message_type']?.toString();
