@@ -218,6 +218,18 @@ class MainActivity : AudioServiceActivity() {
                             pendingLyraAssistantRequest = false
                             result.success(pending)
                         }
+                        "showFloatingPlayer" -> {
+                            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+                                result.error("overlay_permission", "Concede a Nali el permiso de mostrar sobre otras aplicaciones", null)
+                            } else {
+                                com.pokke.music.player.NaliFloatingPlayerService.show(this)
+                                result.success(true)
+                            }
+                        }
+                        "hideFloatingPlayer" -> {
+                            com.pokke.music.player.NaliFloatingPlayerService.hide(this)
+                            result.success(true)
+                        }
                         "hasOverlayPermission" -> result.success(Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this))
                         "hasAssistantRole" -> result.success(hasAssistantRole())
                         "requestAssistantRole" -> {
