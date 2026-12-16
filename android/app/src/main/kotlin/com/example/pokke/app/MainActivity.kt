@@ -2,6 +2,9 @@ package com.pokke.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.ContentValues
+import android.provider.MediaStore
+import android.os.Environment
 import android.os.Bundle
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -88,6 +91,49 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         FlutterPlayerBridge(this, flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/storage")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "publishMusicFile") { result.notImplemented(); return@setMethodCallHandler }
+                try {
+                    val sourcePath = call.argument<String>("path") ?: error("Falta el archivo temporal")
+                    val source = File(sourcePath)
+                    if (!source.isFile || source.length() <= 0L) error("El archivo descargado está vacío o no existe")
+                    val title = call.argument<String>("title").orEmpty().ifBlank { "Nali track" }
+                    val artist = call.argument<String>("artist").orEmpty()
+                    val safeName = ("${artist}_$title").replace(Regex("[^A-Za-z0-9 _.-]"), "_").trim().ifBlank { "Nali track" }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Audio.Media.DISPLAY_NAME, "$safeName.mp3")
+                            put(MediaStore.Audio.Media.TITLE, title)
+                            put(MediaStore.Audio.Media.ARTIST, artist)
+                            put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Nali")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: error("Android no pudo crear el archivo en Music/Nali")
+                        try {
+                            contentResolver.openOutputStream(uri, "w")?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                                ?: error("No se pudo escribir el archivo en el almacenamiento público")
+                            val ready = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                            contentResolver.update(uri, ready, null, null)
+                            result.success(uri.toString())
+                        } catch (error: Throwable) {
+                            contentResolver.delete(uri, null, null)
+                            throw error
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Nali")
+                        if (!directory.exists() && !directory.mkdirs()) error("No se pudo crear Music/Nali")
+                        val destination = File(directory, "$safeName.mp3")
+                        source.copyTo(destination, overwrite = true)
+                        result.success(destination.absolutePath)
+                    }
+                } catch (error: Throwable) {
+                    result.error("publish_music_failed", error.localizedMessage ?: "No se pudo guardar en Music/Nali", null)
+                }
+            }
         val nativePreferences = UserPreferences(applicationContext)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/native_preferences")
             .setMethodCallHandler { call, result ->
