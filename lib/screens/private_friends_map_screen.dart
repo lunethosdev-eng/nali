@@ -199,7 +199,27 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
                 point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 58, height: 58,
-                child: Column(children: [Container(width: 38, height: 38, decoration: BoxDecoration(color: row['user_id'] == _uid ? const Color(0xffe8a0c0) : const Color(0xff8d7cff), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: const Icon(Icons.person_pin_circle, color: Colors.white)), Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)]),
+                child: Column(children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xff24242b),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: row['user_id'] == _uid ? const Color(0xffe8a0c0) : Colors.white, width: 2),
+                    ),
+                    child: ClipOval(
+                      child: ((_profiles[row['user_id']]?['avatar_url'] ?? '').toString().startsWith('http'))
+                          ? Image.network(
+                              _profiles[row['user_id']]['avatar_url'].toString(),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Icon(Icons.person_outline_rounded, color: Colors.white70),
+                            )
+                          : const Icon(Icons.person_outline_rounded, color: Colors.white70),
+                    ),
+                  ),
+                  Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                ]),
               ),
             ]),
           ],
