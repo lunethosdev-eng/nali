@@ -18,6 +18,7 @@ import 'package:nali/screens/settings_providers_section.dart';
 import 'package:nali/screens/spotify_web_import_screen.dart';
 import 'package:nali/screens/listen_together_screen.dart';
 import 'package:nali/screens/social_hub_screen.dart';
+import 'package:nali/screens/private_friends_map_screen.dart';
 import 'package:nali/screens/wrapped_screen.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -1211,7 +1212,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     },
                   ),
                 ])),
-                _incompleteNote(t('Los controles de ubicación y permisos sociales requieren todavía una integración de consentimiento; no se comparte ubicación desde esta pantalla.', 'Location and social-consent controls still need integration; this screen does not share location.')),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(
+                  leading: const Icon(Icons.map_outlined, color: Color(0xffe8a0c0)),
+                  title: Text(t('Ubicación y datos compartidos', 'Location and shared data'), style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(t('Controla quién puede ver tu ubicación y los datos que compartes en el mapa.', 'Control who can see your location and the data you share on the map.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())),
+                )),
               ],
               if (widget.category == 'personalization') ...[
                 _section(t('Personalización del perfil', 'Profile personalization')),
@@ -1641,18 +1648,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     SwitchListTile(
                       activeColor: const Color(0xfffc3c44),
-                      title: Text(t('IA (traducir / karaoke)', 'AI (translate / karaoke)'),
-                          style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(
-                        t('Traducción de letras y sync de karaoke',
-                            'Lyrics translation & karaoke sync'),
-                        style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12),
-                      ),
-                      value: s.flag('beta_ai', def: true),
-                      onChanged: (v) => s.setFlag('beta_ai', v),
-                    ),
-                    SwitchListTile(
-                      activeColor: const Color(0xfffc3c44),
                       title: Text(t('Nav colapsa al scroll', 'Collapse nav on scroll'),
                           style: const TextStyle(color: Colors.white)),
                       subtitle: Text(
@@ -1677,17 +1672,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     SwitchListTile(
                       activeColor: const Color(0xfffc3c44),
-                      title: Text(t('Cola inteligente', 'Smart queue'),
-                          style: const TextStyle(color: Colors.white)),
-                      value: s.flag('beta_smart_queue', def: true),
-                      onChanged: (v) => s.setFlag('beta_smart_queue', v),
-                    ),
-                    SwitchListTile(
-                      activeColor: const Color(0xfffc3c44),
-                      title: Text(t('Etiquetas del nav', 'Nav labels'),
-                          style: const TextStyle(color: Colors.white)),
-                      value: s.flag('nav_labels', def: true),
-                      onChanged: (v) => s.setFlag('nav_labels', v),
+                      title: Text(t('Comunidad', 'Community'), style: const TextStyle(color: Colors.white)),
+                      subtitle: Text(t('Activa amigos, chats e historias. Sus ajustes de privacidad estarán en Privacidad.', 'Enables friends, chats and stories. Privacy controls stay under Privacy.'), style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
+                      value: s.flag('beta_social'),
+                      onChanged: (v) async {
+                        await s.setFlag('beta_social', v);
+                        if (mounted) setState(() {});
+                      },
                     ),
                   ],
                 ),
@@ -1791,7 +1782,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'privacy' => t('Privacidad', 'Privacy'), 'personalization' => t('Personalización', 'Personalization'),
     'playback' => t('Reproducción', 'Playback'), 'lyrics' => t('Letras', 'Lyrics'),
     'library' => t('Biblioteca', 'Library'), 'notifications' => t('Notificaciones', 'Notifications'),
-    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'), 'lyra' => 'Lyra Dynamic',
+    'social' => t('Comunidad', 'Community'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'), 'lyra' => 'Lyra Dynamic',
     _ => t('Ajustes', 'Settings'),
   };
 
@@ -1805,7 +1796,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('lyrics', Icons.lyrics_outlined, t('Letras y proveedores', 'Lyrics and providers'), const Color(0xff7fc9ee)),
       ('library', Icons.library_music_outlined, t('Caché, importación y playlists', 'Cache, imports and playlists'), const Color(0xffa7c77a)),
       ('notifications', Icons.notifications_none_rounded, t('Sonidos y alertas', 'Sounds and alerts'), const Color(0xffffca70)),
-      ('social', Icons.people_outline_rounded, t('Escucha compartida y comunidad', 'Shared listening and community'), const Color(0xff7fc4c9)),
+      if (s.flag('beta_social')) ('social', Icons.people_outline_rounded, t('Comunidad', 'Community'), const Color(0xff7fc4c9)),
       ('dj', Icons.podcasts_rounded, t('Radio de voz', 'Voice radio'), const Color(0xfffc3c44)),
       ('canvas', Icons.movie_outlined, t('Apple Music, Spotify y portadas animadas', 'Apple Music, Spotify and animated covers'), const Color(0xffb0a0ff)),
       ('extensions', Icons.extension_rounded, t('Tienda, plugins y seguridad', 'Store, plugins and security'), const Color(0xfffc3c44)),
