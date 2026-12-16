@@ -14,31 +14,48 @@ class SocialHubScreen extends StatefulWidget {
 
 class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProviderStateMixin {
   final _db = Supabase.instance.client;
-  late final TabController _tabs = TabController(length: 3, vsync: this);
+  late final TabController _tabs = TabController(length: 4, vsync: this);
   final _search = TextEditingController();
   bool _busy = false;
-  List<Map<String, dynamic>> _friends = [];
-  List<Map<String, dynamic>> _requests = [];
-  List<Map<String, dynamic>> _stories = [];
-  List<Map<String, dynamic>> _chats = [];
+  List> _friends = [];
+  List> _requests = [];
+  List> _stories = [];
+  List> _chats = [];
+  Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
   String? _error;
   RealtimeChannel? _socialChannel;
   String? get _uid => _db.auth.currentUser?.id;
 
   @override
-  void initState() { super.initState(); _loadAll(); _subscribeSocial(); }
+  void initState() {
+    super.initState();
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging && _tabs.index == 3 && mounted) {
+        _loadAll();
+      }
+    });
+    _loadAll();
+    _subscribeSocial();
+  }
+
   void _subscribeSocial() {
     final uid = _uid;
     if (uid == null) return;
     _socialChannel = _db.channel('nali-social-$uid')
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'friendships', callback: (_) { if (mounted) _loadAll(); })
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'stories', callback: (_) { if (mounted) _loadAll(); })
-      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: (_) { if (mounted) _loadAll(); })
-      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'story_reactions', callback: (_) { if (mounted) _loadAll(); })
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: (_) { if (mounted && _tabs.index == 3) _loadAll(); })
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'story_reactions', callback: (_) { if (mounted && _tabs.index == 3) _loadAll(); })
       .subscribe();
   }
+
   @override
-  void dispose() { if (_socialChannel != null) _db.removeChannel(_socialChannel!); _tabs.dispose(); _search.dispose(); super.dispose(); }
+  void dispose() {
+    if (_socialChannel != null) _db.removeChannel(_socialChannel!);
+    _tabs.dispose();
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _loadAll() async {
     if (_uid == null) { setState(() => _error = 'Inicia sesión para usar las funciones sociales.'); return; }
@@ -46,8 +63,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     try {
       final uid = _uid!;
       final links = await _db.from('friendships').select().or('requester_id.eq.$uid,addressee_id.eq.$uid').order('updated_at', ascending: false);
-      final accepted = <Map<String, dynamic>>[];
-      final incoming = <Map<String, dynamic>>[];
+      final accepted = >[];
+      final incoming = >[];
       final ids = <String>{};
       for (final raw in links) {
         final row = Map<String, dynamic>.from(raw);
@@ -64,7 +81,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
       }
       final memberships = await _db.from('conversation_members').select('conversation_id,last_read_at,joined_at').eq('user_id', uid).order('joined_at', ascending: false);
       final conversationIds = memberships.map((m) => m['conversation_id'].toString()).toList();
-      final chatRows = <Map<String, dynamic>>[];
+      final chatRows = >[];
       if (conversationIds.isNotEmpty) {
         final convs = await _db.from('conversations').select('id,title,is_group,created_at').inFilter('id', conversationIds);
         for (final conv in convs) {
@@ -73,12 +90,24 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
         }
       }
       final stories = await _db.from('stories').select('id,user_id,media_url,media_type,caption,background,expires_at,created_at,audience').gt('expires_at', DateTime.now().toUtc().toIso8601String()).order('created_at', ascending: false).limit(80);
+      List<List<dynamic>> activity;
+      try {
+        activity = await Future.wait([
+          _db.from('messages').select('id').eq('sender_id', uid).isFilter('deleted_at', null),
+          _db.from('stories').select('id').eq('user_id', uid),
+          _db.from('story_reactions').select('id').eq('user_id', uid),
+          _db.from('friendships').select('id').eq('status', 'accepted').or('requester_id.eq.$uid,addressee_id.eq.$uid'),
+        ]);
+      } catch (_) {
+        activity = [<dynamic>[], <dynamic>[], <dynamic>[], <dynamic>[]];
+      }
       if (!mounted) return;
       setState(() {
         _friends = accepted.map((e) => {...e, 'profile': e['profile']}).toList();
         _requests = incoming.map((e) => {...e, 'profile': e['profile']}).toList();
         _stories = stories.map((e) => Map<String, dynamic>.from(e)).toList();
         _chats = chatRows;
+        _activityStats = {'messages': activity[0].length, 'stories': activity[1].length, 'reactions': activity[2].length, 'friends': activity[3].length};
       });
     } catch (e) {
       if (mounted) setState(() => _error = 'No se pudieron cargar las funciones sociales: $e');
@@ -113,8 +142,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     final otherId = friend['profile']['id'].toString();
     try {
       String? conversationId;
-      // Reuse an existing one-to-one conversation instead of creating a new
-      // empty thread every time the friend row is opened.
       final mine = await _db.from('conversation_members').select('conversation_id').eq('user_id', _uid!);
       for (final membership in mine) {
         final id = membership['conversation_id'].toString();
@@ -142,14 +169,48 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xff0b0b0e),
-    appBar: AppBar(backgroundColor: const Color(0xff0b0b0e), foregroundColor: Colors.white, title: const Text('Nali Social'), actions: [IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())), icon: const Icon(Icons.map_outlined)), IconButton(onPressed: _busy ? null : _loadAll, icon: const Icon(Icons.refresh_rounded))], bottom: TabBar(controller: _tabs, indicatorColor: const Color(0xffe8a0c0), labelColor: Colors.white, unselectedLabelColor: Colors.white54, tabs: const [Tab(icon: Icon(Icons.people_alt_outlined), text: 'Amigos'), Tab(icon: Icon(Icons.chat_bubble_outline), text: 'Chats'), Tab(icon: Icon(Icons.circle_outlined), text: 'Historias')])),
-    body: _error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white70), textAlign: TextAlign.center))) : Stack(children: [TabBarView(controller: _tabs, children: [_friendsTab(), _chatsTab(), _storiesTab()]), if (_busy) const LinearProgressIndicator(minHeight: 2, color: Color(0xffe8a0c0), backgroundColor: Colors.transparent)]),
+    appBar: AppBar(
+      backgroundColor: const Color(0xff0b0b0e),
+      foregroundColor: Colors.white,
+      title: const Text('Nali Social'),
+      actions: [
+        IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())), icon: const Icon(Icons.map_outlined)),
+        IconButton(onPressed: _busy ? null : _loadAll, icon: const Icon(Icons.refresh_rounded)),
+      ],
+      bottom: TabBar(
+        controller: _tabs,
+        indicatorColor: const Color(0xffe8a0c0),
+        labelColor: Colors.white,
+        unselectedLabelColor: Colors.white54,
+        tabs: const [
+          Tab(icon: Icon(Icons.people_alt_outlined), text: 'Amigos'),
+          Tab(icon: Icon(Icons.chat_bubble_outline), text: 'Chats'),
+          Tab(icon: Icon(Icons.circle_outlined), text: 'Historias'),
+          Tab(icon: Icon(Icons.insights_outlined), text: 'Actividad'),
+        ],
+      ),
+    ),
+    body: _error != null
+        ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white70), textAlign: TextAlign.center)))
+        : Stack(children: [
+            TabBarView(controller: _tabs, children: [_friendsTab(), _chatsTab(), _storiesTab(), _activityTab()]),
+            if (_busy) const LinearProgressIndicator(minHeight: 2, color: Color(0xffe8a0c0), backgroundColor: Colors.transparent),
+          ]),
   );
 
   Widget _friendsTab() => ListView(padding: const EdgeInsets.all(16), children: [
-    Row(children: [Expanded(child: TextField(controller: _search, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Buscar por nombre de usuario', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))), const SizedBox(width: 8), IconButton.filled(onPressed: _busy ? null : _findAndRequest, icon: const Icon(Icons.person_add_alt_1))]),
-    if (_requests.isNotEmpty) ...[const SizedBox(height: 22), const Text('Solicitudes recibidas', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)), for (final r in _requests) _profileTile(r['profile'], trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(onPressed: () => _respond(r, true), icon: const Icon(Icons.check_circle, color: Colors.greenAccent)), IconButton(onPressed: () => _respond(r, false), icon: const Icon(Icons.close, color: Colors.white54))]))],
-    const SizedBox(height: 22), Text('Amigos · ${_friends.length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+    Row(children: [
+      Expanded(child: TextField(controller: _search, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Buscar por nombre de usuario', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
+      const SizedBox(width: 8),
+      IconButton.filled(onPressed: _busy ? null : _findAndRequest, icon: const Icon(Icons.person_add_alt_1)),
+    ]),
+    if (_requests.isNotEmpty) ...[
+      const SizedBox(height: 22),
+      const Text('Solicitudes recibidas', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+      for (final r in _requests) _profileTile(r['profile'], trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(onPressed: () => _respond(r, true), icon: const Icon(Icons.check_circle, color: Colors.greenAccent)), IconButton(onPressed: () => _respond(r, false), icon: const Icon(Icons.close, color: Colors.white54))])),
+    ],
+    const SizedBox(height: 22),
+    Text('Amigos · ${_friends.length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
     if (_friends.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Todavía no tienes amigos agregados.', style: TextStyle(color: Colors.white54))),
     for (final f in _friends) _profileTile(f['profile'], trailing: IconButton(onPressed: () => _openChat(f), icon: const Icon(Icons.chat_bubble_outline, color: Colors.white70))),
   ]);
@@ -157,22 +218,40 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   Widget _chatsTab() => ListView(padding: const EdgeInsets.all(16), children: [
     Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: _friends.isEmpty ? null : _createGroupChat, icon: const Icon(Icons.group_add_outlined), label: const Text('Nuevo grupo'))),
     if (_chats.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Tus conversaciones aparecerán aquí.', style: TextStyle(color: Colors.white54))),
-    for (final c in _chats) ListTile(leading: CircleAvatar(backgroundColor: Colors.white12, child: Icon(c['is_group'] == true ? Icons.groups : Icons.person, color: Colors.white70)), title: Text((c['title'] ?? (c['is_group'] == true ? 'Grupo' : 'Conversación')).toString(), style: const TextStyle(color: Colors.white)), subtitle: Text((c['last_message']?['body'] ?? 'Sin mensajes').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(conversationId: c['id'].toString(), title: (c['title'] ?? 'Chat').toString()))).then((_) => _loadAll()))
+    for (final c in _chats) ListTile(
+      leading: CircleAvatar(backgroundColor: Colors.white12, child: Icon(c['is_group'] == true ? Icons.groups : Icons.person, color: Colors.white70)),
+      title: Text((c['title'] ?? (c['is_group'] == true ? 'Grupo' : 'Conversación')).toString(), style: const TextStyle(color: Colors.white)),
+      subtitle: Text((c['last_message']?['body'] ?? 'Sin mensajes').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
+      trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(conversationId: c['id'].toString(), title: (c['title'] ?? 'Chat').toString()))).then((_) => _loadAll()),
+    ),
   ]);
 
   Future<void> _createGroupChat() async {
     if (_uid == null || _friends.isEmpty) return;
     final name = TextEditingController();
     final selected = <String>{};
-    final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final result = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: const Text('Crear grupo', style: TextStyle(color: Colors.white)),
       content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, children: [
         TextField(controller: name, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Nombre del grupo', labelStyle: TextStyle(color: Colors.white54))),
         const SizedBox(height: 8),
-        SizedBox(height: 280, child: ListView(shrinkWrap: true, children: _friends.map((f) { final profile = Map<String, dynamic>.from(f['profile']); final id = profile['id'].toString(); return CheckboxListTile(value: selected.contains(id), activeColor: const Color(0xffe8a0c0), title: Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)), onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } })); }).toList())),
+        SizedBox(height: 280, child: ListView(shrinkWrap: true, children: _friends.map((f) {
+          final profile = Map<String, dynamic>.from(f['profile']);
+          final id = profile['id'].toString();
+          return CheckboxListTile(
+            value: selected.contains(id),
+            activeColor: const Color(0xffe8a0c0),
+            title: Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)),
+            onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } }),
+          );
+        }).toList())),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(dialogContext, {'title': name.text.trim(), 'members': selected.toList()}), child: const Text('Crear'))],
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+        FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(dialogContext, {'title': name.text.trim(), 'members': selected.toList()}), child: const Text('Crear')),
+      ],
     )));
     name.dispose();
     if (result == null) return;
@@ -189,14 +268,76 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   }
 
   Widget _storiesTab() => ListView(padding: const EdgeInsets.all(16), children: [
-    Row(children: [const Expanded(child: Text('Historias recientes', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))), PopupMenuButton<String>(icon: const Icon(Icons.add_circle_outline, color: Colors.white), color: const Color(0xff25252d), onSelected: (v) { if (v == 'text') _createTextStory(); if (v == 'image') _createMediaStory(false); if (v == 'video') _createMediaStory(true); }, itemBuilder: (_) => const [PopupMenuItem(value: 'text', child: Text('Historia de texto')), PopupMenuItem(value: 'image', child: Text('Foto')), PopupMenuItem(value: 'video', child: Text('Video'))])]),
-    const SizedBox(height: 8), if (_stories.isEmpty) const Text('No hay historias disponibles ahora.', style: TextStyle(color: Colors.white54)),
-    for (final s in _stories) Card(color: Colors.white10, child: ListTile(leading: CircleAvatar(backgroundColor: Colors.white12, child: Icon(s['media_type'] == 'video' ? Icons.play_arrow : s['media_type'] == 'image' ? Icons.photo : Icons.text_fields, color: Colors.white70)), title: Text((s['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white)), subtitle: Text('Audiencia: ${s['audience']} · ${s['media_type']}', style: const TextStyle(color: Colors.white54)), onTap: () => _showStory(s))) ]);
+    Row(children: [
+      const Expanded(child: Text('Historias recientes', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))),
+      PopupMenuButton<String>(
+        icon: const Icon(Icons.add_circle_outline, color: Colors.white),
+        color: const Color(0xff25252d),
+        onSelected: (v) { if (v == 'text') _createTextStory(); if (v == 'image') _createMediaStory(false); if (v == 'video') _createMediaStory(true); },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'text', child: Text('Historia de texto')),
+          PopupMenuItem(value: 'image', child: Text('Foto')),
+          PopupMenuItem(value: 'video', child: Text('Video')),
+        ],
+      ),
+    ]),
+    const SizedBox(height: 8),
+    if (_stories.isEmpty) const Text('No hay historias disponibles ahora.', style: TextStyle(color: Colors.white54)),
+    for (final s in _stories) Card(
+      color: Colors.white10,
+      child: ListTile(
+        leading: CircleAvatar(backgroundColor: Colors.white12, child: Icon(s['media_type'] == 'video' ? Icons.play_arrow : s['media_type'] == 'image' ? Icons.photo : Icons.text_fields, color: Colors.white70)),
+        title: Text((s['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white)),
+        subtitle: Text('Audiencia: ${s['audience']} · ${s['media_type']}', style: const TextStyle(color: Colors.white54)),
+        onTap: () => _showStory(s),
+      ),
+    ),
+  ]);
+
+  Widget _activityTab() => RefreshIndicator(
+    onRefresh: _loadAll,
+    child: ListView(padding: const EdgeInsets.all(18), children: [
+      const Text('Tu actividad en Nali', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      const Text('Totales de tu cuenta según los registros sociales disponibles.', style: TextStyle(color: Colors.white54)),
+      const SizedBox(height: 18),
+      _activityMetric(Icons.chat_bubble_outline, 'Mensajes enviados', _activityStats['messages'] ?? 0),
+      _activityMetric(Icons.auto_awesome_outlined, 'Historias publicadas', _activityStats['stories'] ?? 0),
+      _activityMetric(Icons.favorite_border, 'Reacciones enviadas', _activityStats['reactions'] ?? 0),
+      _activityMetric(Icons.people_alt_outlined, 'Amistades aceptadas', _activityStats['friends'] ?? 0),
+      const SizedBox(height: 12),
+      const Text('Desliza hacia abajo para actualizar las estadísticas.', style: TextStyle(color: Colors.white38, fontSize: 12)),
+    ]),
+  );
+
+  Widget _activityMetric(IconData icon, String label, int value) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: Colors.white.withOpacity(.07), borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white.withOpacity(.06))),
+    child: Row(children: [
+      Icon(icon, color: const Color(0xffe8a0c0)),
+      const SizedBox(width: 14),
+      Expanded(child: Text(label, style: const TextStyle(color: Colors.white70))),
+      Text(value.toString(), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+    ]),
+  );
 
   Future<void> _createTextStory() async {
     final controller = TextEditingController();
     String audience = 'friends';
-    final value = await showDialog<Map<String, String>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(backgroundColor: const Color(0xff1b1b22), title: const Text('Nueva historia', style: TextStyle(color: Colors.white)), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: controller, maxLength: 400, maxLines: 4, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: '¿Qué quieres compartir?', hintStyle: TextStyle(color: Colors.white38))), const SizedBox(height: 8), DropdownButtonFormField<String>(value: audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede verla', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Amigos')), DropdownMenuItem(value: 'public', child: Text('Pública'))], onChanged: (v) => refresh(() => audience = v ?? 'friends'))]), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () { final text = controller.text.trim(); if (text.isNotEmpty) Navigator.pop(dialogContext, {'text': text, 'audience': audience}); }, child: const Text('Publicar'))])));
+    final value = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+      backgroundColor: const Color(0xff1b1b22),
+      title: const Text('Nueva historia', style: TextStyle(color: Colors.white)),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: controller, maxLength: 400, maxLines: 4, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: '¿Qué quieres compartir?', hintStyle: TextStyle(color: Colors.white38))),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(value: audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede verla', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Amigos')), DropdownMenuItem(value: 'public', child: Text('Pública'))], onChanged: (v) => refresh(() => audience = v ?? 'friends')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+        FilledButton(onPressed: () { final text = controller.text.trim(); if (text.isNotEmpty) Navigator.pop(dialogContext, {'text': text, 'audience': audience}); }, child: const Text('Publicar')),
+      ],
+    )));
     controller.dispose();
     if (value == null || _uid == null) return;
     try {
@@ -220,7 +361,18 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     if (file == null || !mounted) return;
     String audience = 'friends';
     final caption = TextEditingController();
-    final choice = await showDialog<Map<String, String>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(backgroundColor: const Color(0xff1b1b22), title: Text(video ? 'Historia de video' : 'Historia de foto', style: const TextStyle(color: Colors.white)), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: caption, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Añade un texto (opcional)', hintStyle: TextStyle(color: Colors.white38))), DropdownButtonFormField<String>(value: audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), items: const [DropdownMenuItem(value: 'friends', child: Text('Amigos')), DropdownMenuItem(value: 'public', child: Text('Pública'))], onChanged: (v) => refresh(() => audience = v ?? 'friends'))]), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () => Navigator.pop(dialogContext, {'audience': audience, 'caption': caption.text.trim()}), child: const Text('Publicar'))])));
+    final choice = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+      backgroundColor: const Color(0xff1b1b22),
+      title: Text(video ? 'Historia de video' : 'Historia de foto', style: const TextStyle(color: Colors.white)),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: caption, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Añade un texto (opcional)', hintStyle: TextStyle(color: Colors.white38))),
+        DropdownButtonFormField<String>(value: audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), items: const [DropdownMenuItem(value: 'friends', child: Text('Amigos')), DropdownMenuItem(value: 'public', child: Text('Pública'))], onChanged: (v) => refresh(() => audience = v ?? 'friends')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, {'audience': audience, 'caption': caption.text.trim()}), child: const Text('Publicar')),
+      ],
+    )));
     caption.dispose();
     if (choice == null) return;
     try {
@@ -231,7 +383,12 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo publicar la historia: $e'))); }
   }
 
-  Widget _profileTile(dynamic profile, {Widget? trailing}) => ListTile(leading: CircleAvatar(backgroundColor: Colors.white12, backgroundImage: (profile['avatar_url'] is String && (profile['avatar_url'] as String).isNotEmpty) ? NetworkImage(profile['avatar_url']) : null, child: profile['avatar_url'] == null ? const Icon(Icons.person, color: Colors.white70) : null), title: Text((profile['display_name'] ?? profile['username'] ?? 'Usuario').toString(), style: const TextStyle(color: Colors.white)), subtitle: Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white54)), trailing: trailing);
+  Widget _profileTile(dynamic profile, {Widget? trailing}) => ListTile(
+    leading: CircleAvatar(backgroundColor: Colors.white12, backgroundImage: (profile['avatar_url'] is String && (profile['avatar_url'] as String).isNotEmpty) ? NetworkImage(profile['avatar_url']) : null, child: profile['avatar_url'] == null ? const Icon(Icons.person, color: Colors.white70) : null),
+    title: Text((profile['display_name'] ?? profile['username'] ?? 'Usuario').toString(), style: const TextStyle(color: Colors.white)),
+    subtitle: Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white54)),
+    trailing: trailing,
+  );
 
   Future<void> _showStory(Map<String, dynamic> story) async {
     String? mediaUrl;
@@ -241,20 +398,48 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
       catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo abrir el contenido privado: $e'))); return; }
     }
     if (!mounted) return;
-    showDialog(context: context, builder: (dialogContext) => Dialog(backgroundColor: const Color(0xff17171d), child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [Text((story['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white, fontSize: 18)), const SizedBox(height: 12), if (story['media_type'] == 'text') Text((story['background'] ?? '').toString(), style: const TextStyle(color: Colors.white70)) else if (mediaUrl != null && story['media_type'] == 'image') ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(mediaUrl!, fit: BoxFit.contain, height: 420, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la foto', style: TextStyle(color: Colors.white70)))) else if (mediaUrl != null) _SocialVideoPreview(url: mediaUrl!), const SizedBox(height: 14), Wrap(spacing: 8, children: ['❤️','😂','🔥','👏'].map((emoji) => ActionChip(label: Text(emoji), onPressed: () async { try { await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji}); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reacción enviada.'))); } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo reaccionar: $e'))); } if (dialogContext.mounted) Navigator.pop(dialogContext); })).toList()), const SizedBox(height: 8), Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar')))]))));
+    showDialog(context: context, builder: (dialogContext) => Dialog(
+      backgroundColor: const Color(0xff17171d),
+      child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text((story['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white, fontSize: 18)),
+        const SizedBox(height: 12),
+        if (story['media_type'] == 'text')
+          Text((story['background'] ?? '').toString(), style: const TextStyle(color: Colors.white70))
+        else if (mediaUrl != null && story['media_type'] == 'image')
+          ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(mediaUrl!, fit: BoxFit.contain, height: 420, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la foto', style: TextStyle(color: Colors.white70))))
+        else if (mediaUrl != null)
+          _SocialVideoPreview(url: mediaUrl!),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, children: ['❤️', '😂', '🔥', '👏'].map((emoji) => ActionChip(
+          label: Text(emoji),
+          onPressed: () async {
+            try {
+              await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reacción enviada.')));
+            } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo reaccionar: $e'))); }
+            if (dialogContext.mounted) Navigator.pop(dialogContext);
+          },
+        )).toList()),
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar'))),
+      ])),
+    ));
   }
 }
 
 class _SocialChatScreen extends StatefulWidget {
-  final String conversationId; final String title;
+  final String conversationId;
+  final String title;
   const _SocialChatScreen({required this.conversationId, required this.title});
-  @override State<_SocialChatScreen> createState() => _SocialChatScreenState();
+  @override
+  State<_SocialChatScreen> createState() => _SocialChatScreenState();
 }
+
 class _SocialChatScreenState extends State<_SocialChatScreen> {
   final _db = Supabase.instance.client;
   final _text = TextEditingController();
   final _picker = ImagePicker();
-  List<Map<String, dynamic>> _messages = [];
+  List> _messages = [];
   bool _sending = false;
   String? _error;
   RealtimeChannel? _channel;
@@ -280,7 +465,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   Future<void> _load() async {
     try {
       final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
-      final mapped = <Map<String, dynamic>>[];
+      final mapped = >[];
       for (final raw in rows) {
         final row = Map<String, dynamic>.from(raw);
         final path = (row['media_url'] ?? row['attachment_url'] ?? '').toString();
@@ -335,17 +520,24 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           final mine = m['sender_id'] == uid;
           final media = (m['signed_media_url'] ?? '').toString();
           final type = (m['message_type'] ?? 'text').toString();
-          return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.symmetric(vertical: 4), padding: const EdgeInsets.all(10), constraints: const BoxConstraints(maxWidth: 300), decoration: BoxDecoration(color: mine ? const Color(0xff704f68) : Colors.white12, borderRadius: BorderRadius.circular(16)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (media.isNotEmpty && type == 'image') ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(media, width: 240, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la imagen', style: TextStyle(color: Colors.white70)))),
-            if (media.isNotEmpty && type == 'video') _SocialVideoPreview(url: media),
-            if (type == 'text' || media.isEmpty) Text((m['body'] ?? '').toString(), style: const TextStyle(color: Colors.white)),
-          ])));
+          return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.all(10),
+            constraints: const BoxConstraints(maxWidth: 300),
+            decoration: BoxDecoration(color: mine ? const Color(0xff704f68) : Colors.white12, borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (media.isNotEmpty && type == 'image') ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(media, width: 240, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la imagen', style: TextStyle(color: Colors.white70)))),
+              if (media.isNotEmpty && type == 'video') _SocialVideoPreview(url: media),
+              if (type == 'text' || media.isEmpty) Text((m['body'] ?? '').toString(), style: const TextStyle(color: Colors.white)),
+            ]),
+          ));
         })),
         SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(8, 8, 12, 12), child: Row(children: [
           IconButton(onPressed: _sending ? null : () => _sendMedia(false), icon: const Icon(Icons.photo_outlined, color: Colors.white70)),
           IconButton(onPressed: _sending ? null : () => _sendMedia(true), icon: const Icon(Icons.videocam_outlined, color: Colors.white70)),
           Expanded(child: TextField(controller: _text, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Escribe un mensaje…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)))),
-          const SizedBox(width: 8), IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send_rounded)),
+          const SizedBox(width: 8),
+          IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send_rounded)),
         ]))),
       ]),
     );
@@ -355,7 +547,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
 class _SocialVideoPreview extends StatefulWidget {
   final String url;
   const _SocialVideoPreview({required this.url});
-  @override State<_SocialVideoPreview> createState() => _SocialVideoPreviewState();
+  @override
+  State<_SocialVideoPreview> createState() => _SocialVideoPreviewState();
 }
 
 class _SocialVideoPreviewState extends State<_SocialVideoPreview> {
@@ -376,6 +569,12 @@ class _SocialVideoPreviewState extends State<_SocialVideoPreview> {
     final controller = _controller;
     if (_error != null) return const Text('No se pudo reproducir el video.', style: TextStyle(color: Colors.white70));
     if (controller == null || !controller.value.isInitialized) return const SizedBox(width: 240, height: 150, child: Center(child: CircularProgressIndicator()));
-    return SizedBox(width: 240, child: Column(children: [AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)), IconButton(onPressed: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); }, icon: Icon(controller.value.isPlaying ? Icons.pause_circle : Icons.play_circle, color: Colors.white, size: 36))]));
+    return SizedBox(width: 240, child: Column(children: [
+      AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)),
+      IconButton(
+        onPressed: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); },
+        icon: Icon(controller.value.isPlaying ? Icons.pause_circle : Icons.play_circle, color: Colors.white, size: 36),
+      ),
+    ]));
   }
 }
