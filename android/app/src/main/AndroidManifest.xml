@@ -36,7 +36,7 @@
 
     <application
         android:label="Nali"
-        android:name="${applicationName}"
+        android:name="com.pokke.music.NaliApplication"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
         <activity
@@ -96,6 +96,7 @@
         </receiver>
 
         <meta-data android:name="flutterEmbedding" android:value="2"/>
+        <receiver android:name="androidx.mediarouter.media.MediaTransferReceiver" />
     
         <activity
             android:name="com.pokke.music.ui.player.BitChordPlayerActivity"
