@@ -1586,6 +1586,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const Divider(color: Colors.white12, height: 1),
                   ListTile(
+                    leading: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white70),
+                    title: Text(t('Abrir reproductor flotante', 'Open floating player'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                    subtitle: Text(t('Ventana independiente y arrastrable con controles de BitChord.', 'Independent draggable window with BitChord controls.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    trailing: const Icon(Icons.open_in_new_rounded, color: Colors.white54),
+                    onTap: () async {
+                      try {
+                        final opened = await LyraDynamicService.instance.showFloatingPlayer();
+                        if (mounted && !opened && !_lyraOverlayPermission) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Concede el permiso de superposición y vuelve a intentarlo.', 'Grant overlay permission and try again.'))));
+                        }
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('No se pudo abrir el reproductor flotante: $e', 'Could not open floating player: $e'))));
+                      }
+                    },
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  ListTile(
                     leading: const Icon(Icons.mic_none_rounded, color: Colors.white70),
                     title: Text(t('Micrófono para Lyra Assistant', 'Lyra Assistant microphone'), style: const TextStyle(color: Colors.white, fontSize: 14)),
                     subtitle: Text(t('Se solicitará al iniciar un reconocimiento. Nunca escucha en segundo plano.', 'Requested only when recognition starts. Never listens in the background.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
