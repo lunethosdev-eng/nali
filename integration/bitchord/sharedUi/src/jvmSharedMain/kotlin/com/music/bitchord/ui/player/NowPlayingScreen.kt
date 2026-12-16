@@ -1452,15 +1452,6 @@ fun NowPlayingScreen(
     // composition pass, so the still art is whole again in the very frame the
     // clip goes, rather than a frame later with no artwork anywhere.
     val heroClip = canvas?.takeIf { heroMode && !collapsePastHalf }
-    // A captured video frame is only a temporary colour source. When the clip
-    // is removed/handed back to the still cover, clear it immediately so the
-    // backdrop's blur/mesh is rebuilt from the actual cover instead of freezing
-    // the last Canvas frame underneath the artwork.
-    LaunchedEffect(canvas?.url, canvasRendered, heroMode, collapsePastHalf) {
-        if (canvas == null || !canvasRendered || !heroMode || collapsePastHalf) {
-            canvasFrame = null
-        }
-    }
     val spotifyCanvasFullscreen = spotifyCanvasOnPhone &&
         heroClip?.source == CanvasSource.SPOTIFY
     val spotifyCanvasPresentation = spotifyCanvasFullscreen && canvasRendered
