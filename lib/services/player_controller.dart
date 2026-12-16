@@ -735,7 +735,13 @@ class PlayerController extends ChangeNotifier {
   /// Crossfade to another song using dual players (settings crossfade).
   Future<void> crossfadeTo(Map<String, dynamic> song,
       {Duration fade = const Duration(seconds: 4)}) async {
-    if (_usesNativePlayer) { await playSong(song, forceRestart: true); return; }
+    if (_usesNativePlayer) {
+      await NativePlayerBridge.instance.invoke('crossfadeToSong', {
+        'song': NativePlayerBridge.safeSong(song),
+        'fadeMs': fade.inMilliseconds.clamp(1000, 12000),
+      });
+      return;
+    }
     final provider = (song['provider'] ?? song['source'] ?? '').toString().toLowerCase();
     final url = (song['audio_url'] ?? song['stream_url'] ?? '').toString();
     if (provider == 'youtube_music' || url.isEmpty) {
