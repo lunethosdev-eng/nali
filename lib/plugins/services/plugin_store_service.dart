@@ -226,80 +226,51 @@ class PluginStoreService {
     await _client.from('plugin_versions').update({'status': 'published'}).eq('id', versionId).eq('plugin_id', pluginId);
   }
 
-  /// Returns null on success, or an error message for the UI.
+  /// Returns null on success, or a message when the server could not notify the administrator.
   Future<String?> applyAsDeveloper({
     required String publicName,
     required String email,
     required String intent,
     String? previousExperience,
   }) async {
-    final userId = _client.auth.currentUser?.id;
-    if (userId == null) {
+    if (_client.auth.currentUser == null) {
       return 'Debes iniciar sesión con tu cuenta Nali.';
     }
 
-    final payload = {
-      'user_id': userId,
-      'public_name': publicName,
-      'email': email,
-      'intent': intent,
-      'previous_experience': previousExperience,
-      'status': 'pending',
-      'created_at': DateTime.now().toIso8601String(),
-    };
-
-    // 1) Preferred: dedicated Edge Function (service role + email).
-    // Preserve the server error so the UI can show the actual configuration/RLS issue.
-    String? edgeFunctionError;
     try {
-      final res = await _client.functions.invoke('nali-developer-apply', body: {
-        'public_name': publicName,
-        'email': email,
-        'intent': intent,
-        'previous_experience': previousExperience,
-      });
-      if (res.status >= 200 && res.status < 300) {
-        return null;
+      final response = await _client.functions.invoke(
+        'nali-developer-apply',
+        body: {
+          'public_name': publicName,
+          'email': email,
+          'intent': intent,
+          'previous_experience': previousExperience,
+        },
+      );
+
+      final data = response.data;
+      if (response.status < 200 || response.status >= 300) {
+        final detail = data is Map
+            ? (data['error']?.toString() ?? data.toString())
+            : (data?.toString() ?? 'HTTP ${response.status}');
+        return 'No se pudo registrar la solicitud: $detail';
       }
-      final data = res.data;
-      edgeFunctionError = data is Map
-          ? (data['error']?.toString() ?? data.toString())
-          : (res.data?.toString() ?? 'HTTP ${res.status}');
-    } catch (e) {
-      edgeFunctionError = e.toString();
-    }
 
-    // 2) Direct table insert
-    try {
-      await _client.from('plugin_developer_applications').insert(payload);
-      try {
-        await _client.functions.invoke('nali-send-admin-notification', body: {
-          'type': 'developer_application',
-          'user_id': userId,
-          'public_name': publicName,
-          'summary': 'Nueva solicitud de desarrollador: $publicName ($email)\nIntent: $intent',
-        });
-      } catch (_) {}
-      return null;
-    } catch (e) {
-      // 3) Last resort: notification-only edge function with full payload
-      try {
-        final res = await _client.functions.invoke('nali-send-admin-notification', body: {
-          'type': 'developer_application',
-          'user_id': userId,
-          'public_name': publicName,
-          'summary':
-              'SOLICITUD DESARROLLADOR\nNombre: $publicName\nEmail: $email\nIntent: $intent\nExperiencia: ${previousExperience ?? "-"}\nUser: $userId',
-        });
-        if (res.status >= 200 && res.status < 300) {
-          return null; // at least admin got the email
+      if (data is Map) {
+        final emailStatus = data['email'];
+        if (emailStatus is Map && emailStatus['admin_sent'] != true) {
+          final missing = emailStatus['missing_secrets'];
+          final detail = emailStatus['admin_error']?.toString() ??
+              (missing is List ? missing.join(', ') : null) ??
+              'Resend no confirmó el envío al administrador.';
+          return 'La solicitud quedó guardada, pero no se pudo enviar el aviso al administrador. Revisa la configuración de correo en Supabase: $detail';
         }
-      } catch (_) {}
-      final server = edgeFunctionError == null ? '' : '\nEdge Function: $edgeFunctionError';
-      return 'No se pudo registrar la solicitud. Revisa la migración SQL, el despliegue de nali-developer-apply y la variable SUPABASE_SERVICE_ROLE_KEY. Detalle: $e$server';
+      }
+      return null;
+    } catch (error) {
+      return 'No se pudo registrar la solicitud mediante nali-developer-apply. Comprueba el despliegue de la función y sus secretos de Supabase. Detalle: $error';
     }
   }
-
 
   /// Creates a private draft owned by the currently approved developer.
   Future<String> createDraftPlugin({
