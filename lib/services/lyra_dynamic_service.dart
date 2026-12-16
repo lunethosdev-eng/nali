@@ -48,6 +48,20 @@ class LyraDynamicService {
     if (supported) await _channel.invokeMethod<void>('requestOverlayPermission');
   }
 
+  /// Opens Nali's independent draggable player window (not Android system PiP).
+  Future<bool> showFloatingPlayer() async {
+    if (!supported) return false;
+    if (!await hasOverlayPermission()) {
+      await requestOverlayPermission();
+      return false;
+    }
+    return await _channel.invokeMethod<bool>('showFloatingPlayer') ?? false;
+  }
+
+  Future<void> hideFloatingPlayer() async {
+    if (supported) await _channel.invokeMethod<void>('hideFloatingPlayer');
+  }
+
   Future<bool> enable({required bool alwaysVisible, required bool showRemaining, bool showLiveLyrics = false, bool visualizerEnabled = false, bool hapticsEnabled = true, bool glassEnabled = true, bool chromaticEnabled = true, int widthDp = 260, int heightDp = 64, String cornerStyle = 'pill', String springProfile = 'expressive', int offsetXDp = 0, int offsetYDp = 0, String gestureSingle = 'expand', String gestureDouble = 'assistant', String gestureHold = 'collapse', String personality = 'default', String backgroundPreset = 'midnight', String animationStyle = 'spectrum', String customPersonality = '', String voiceId = 'd4efcc49bf3b4e4da060b23f6d9e5a83', bool voiceOutputEnabled = true, bool assistantPowerButton = false, bool assistantNavGesture = false, bool reduceMotion = false, String accentColor = '', double glassIntensity = 1.0, bool hideInLandscape = false}) async {
     if (!supported) return false;
     await cacheNativeSession();
