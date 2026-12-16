@@ -1212,13 +1212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     },
                   ),
                 ])),
-                LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(
-                  leading: const Icon(Icons.map_outlined, color: Color(0xffe8a0c0)),
-                  title: Text(t('Ubicación y datos compartidos', 'Location and shared data'), style: const TextStyle(color: Colors.white)),
-                  subtitle: Text(t('Controla quién puede ver tu ubicación y los datos que compartes en el mapa.', 'Control who can see your location and the data you share on the map.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())),
-                )),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.map_outlined, color: Color(0xff7fc4c9)), title: Text(t('Mapa privado', 'Private map'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Controla la ubicación y qué datos de actividad compartes.', 'Control location and which activity data you share.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())))),
               ],
               if (widget.category == 'personalization') ...[
                 _section(t('Personalización del perfil', 'Profile personalization')),
@@ -1672,13 +1666,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     SwitchListTile(
                       activeColor: const Color(0xfffc3c44),
-                      title: Text(t('Comunidad', 'Community'), style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(t('Activa amigos, chats e historias. Sus ajustes de privacidad estarán en Privacidad.', 'Enables friends, chats and stories. Privacy controls stay under Privacy.'), style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
+                      title: Text(t('Funciones sociales', 'Social features'), style: const TextStyle(color: Colors.white)),
+                      subtitle: Text(t('Activa chats, historias, perfiles sociales y solicitudes de amistad.', 'Enable chats, stories, social profiles and friend requests.'), style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
                       value: s.flag('beta_social'),
-                      onChanged: (v) async {
-                        await s.setFlag('beta_social', v);
-                        if (mounted) setState(() {});
-                      },
+                      onChanged: (v) => s.setFlag('beta_social', v),
+                    ),
+                    SwitchListTile(
+                      activeColor: const Color(0xfffc3c44),
+                      title: Text(t('Etiquetas del nav', 'Nav labels'),
+                          style: const TextStyle(color: Colors.white)),
+                      value: s.flag('nav_labels', def: true),
+                      onChanged: (v) => s.setFlag('nav_labels', v),
                     ),
                   ],
                 ),
@@ -1782,7 +1780,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'privacy' => t('Privacidad', 'Privacy'), 'personalization' => t('Personalización', 'Personalization'),
     'playback' => t('Reproducción', 'Playback'), 'lyrics' => t('Letras', 'Lyrics'),
     'library' => t('Biblioteca', 'Library'), 'notifications' => t('Notificaciones', 'Notifications'),
-    'social' => t('Comunidad', 'Community'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'), 'lyra' => 'Lyra Dynamic',
+    'social' => t('Social', 'Social'), 'dj' => t('Radio', 'Radio'), 'canvas' => t('Canvas', 'Canvas'), 'extensions' => t('Extensiones', 'Extensions'), 'advanced' => t('Ajustes avanzados', 'Advanced settings'), 'lyra' => 'Lyra Dynamic',
     _ => t('Ajustes', 'Settings'),
   };
 
@@ -1796,7 +1794,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('lyrics', Icons.lyrics_outlined, t('Letras y proveedores', 'Lyrics and providers'), const Color(0xff7fc9ee)),
       ('library', Icons.library_music_outlined, t('Caché, importación y playlists', 'Cache, imports and playlists'), const Color(0xffa7c77a)),
       ('notifications', Icons.notifications_none_rounded, t('Sonidos y alertas', 'Sounds and alerts'), const Color(0xffffca70)),
-      if (s.flag('beta_social')) ('social', Icons.people_outline_rounded, t('Comunidad', 'Community'), const Color(0xff7fc4c9)),
+      ('social', Icons.people_outline_rounded, t('Escucha compartida y comunidad', 'Shared listening and community'), const Color(0xff7fc4c9)),
       ('dj', Icons.podcasts_rounded, t('Radio de voz', 'Voice radio'), const Color(0xfffc3c44)),
       ('canvas', Icons.movie_outlined, t('Apple Music, Spotify y portadas animadas', 'Apple Music, Spotify and animated covers'), const Color(0xffb0a0ff)),
       ('extensions', Icons.extension_rounded, t('Tienda, plugins y seguridad', 'Store, plugins and security'), const Color(0xfffc3c44)),
@@ -1825,7 +1823,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 6),
         Text(t('Cada categoría abre sus propios controles.', 'Each category opens its own controls.'), style: const TextStyle(color: Colors.white54, fontSize: 13)),
         const SizedBox(height: 18),
-        for (final item in items)
+        for (final item in items.where((item) => item.$1 != 'social' || s.flag('beta_social')))
           _editorCard(
             icon: item.$2,
             color: item.$4,
