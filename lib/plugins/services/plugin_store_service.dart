@@ -2,6 +2,8 @@
 // Communicates only with Supabase (RLS + Edge Functions).
 // Never holds or exposes AI / Resend API keys.
 
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/plugin_models.dart';
 
@@ -178,6 +180,52 @@ class PluginStoreService {
     };
   }
 
+  /// Lists the current developer's own submissions and their latest version state.
+  Future<List<Map<String, dynamic>>> fetchDeveloperPlugins() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Inicia sesión para ver tus plugins.');
+    final developer = await _client.from('plugin_developers').select('id')
+        .eq('user_id', userId).eq('status', 'approved').single();
+    final rows = await _client.from('plugins').select('id,name,description,category,status,current_version,manifest,download_count,average_rating,rating_count,updated_at,published_at')
+        .eq('developer_id', developer['id']).order('updated_at', ascending: false);
+    final result = <Map<String, dynamic>>[];
+    for (final raw in rows) {
+      final plugin = Map<String, dynamic>.from(raw);
+      final versions = await _client.from('plugin_versions').select('id,version,status,created_at,risk_level,requires_human_review')
+          .eq('plugin_id', plugin['id']).order('created_at', ascending: false).limit(5);
+      plugin['versions'] = versions.map((e) => Map<String, dynamic>.from(e)).toList();
+      plugin['latest_version'] = (plugin['versions'] as List).isEmpty ? null : (plugin['versions'] as List).first;
+      result.add(plugin);
+    }
+    return result;
+  }
+
+  /// Publishes only a version that has passed Guardian and any required human review.
+  Future<void> publishApprovedPlugin({required String pluginId, required String versionId}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Inicia sesión para publicar.');
+    final developer = await _client.from('plugin_developers').select('id')
+        .eq('user_id', userId).eq('status', 'approved').single();
+    final version = await _client.from('plugin_versions').select('id,plugin_id,status,version,package_url,sha256,package_size_bytes')
+        .eq('id', versionId).eq('plugin_id', pluginId).single();
+    if (version['status'] != 'approved') {
+      throw StateError('Esta versión aún no está aprobada por Nali Guardian o por revisión humana.');
+    }
+    if ((version['package_url'] ?? '').toString().isEmpty || (version['sha256'] ?? '').toString().isEmpty) {
+      throw StateError('La versión aprobada no tiene un paquete íntegro asociado.');
+    }
+    await _client.from('plugins').update({
+      'status': 'published',
+      'package_url': version['package_url'],
+      'sha256': version['sha256'],
+      'package_size_bytes': version['package_size_bytes'],
+      'current_version': version['version'],
+      'published_at': DateTime.now().toUtc().toIso8601String(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', pluginId).eq('developer_id', developer['id']);
+    await _client.from('plugin_versions').update({'status': 'published'}).eq('id', versionId).eq('plugin_id', pluginId);
+  }
+
   /// Returns null on success, or an error message for the UI.
   Future<String?> applyAsDeveloper({
     required String publicName,
@@ -252,6 +300,74 @@ class PluginStoreService {
     }
   }
 
+
+  /// Creates a private draft owned by the currently approved developer.
+  Future<String> createDraftPlugin({
+    required String name,
+    required String description,
+    required PluginCategory category,
+    required Map<String, dynamic> manifest,
+  }) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Inicia sesión para publicar plugins.');
+    final developer = await _client.from('plugin_developers').select('id')
+        .eq('user_id', userId).eq('status', 'approved').single();
+    final developerId = developer['id'].toString();
+    final slug = name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
+    final pluginId = '${slug.isEmpty ? 'nali-plugin' : slug}-${DateTime.now().microsecondsSinceEpoch}';
+    final completeManifest = <String, dynamic>{
+      ...manifest,
+      'id': pluginId,
+      'name': name.trim(),
+      'category': category.databaseKey,
+    };
+    await _client.from('plugins').insert({
+      'id': pluginId,
+      'developer_id': developerId,
+      'name': name.trim(),
+      'description': description.trim(),
+      'category': category.databaseKey,
+      'status': 'draft',
+      'manifest': completeManifest,
+      'current_version': completeManifest['version'] ?? '1.0.0',
+    });
+    return pluginId;
+  }
+
+  /// Uploads a ZIP package privately and records its digest and version metadata.
+  Future<String> uploadPluginVersion({
+    required String pluginId,
+    required String version,
+    required String changelog,
+    required Uint8List bytes,
+  }) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Inicia sesión para publicar plugins.');
+    final developer = await _client.from('plugin_developers').select('id')
+        .eq('user_id', userId).eq('status', 'approved').single();
+    final developerId = developer['id'].toString();
+    final plugin = await _client.from('plugins').select('id,developer_id')
+        .eq('id', pluginId).eq('developer_id', developerId).single();
+    final digest = sha256.convert(bytes).toString();
+    final safeVersion = version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+    final path = '$developerId/$pluginId/$safeVersion.zip';
+    await _client.storage.from('plugin-packages').uploadBinary(
+      path, bytes,
+      fileOptions: const FileOptions(contentType: 'application/zip', upsert: false),
+    );
+    final versionRow = await _client.from('plugin_versions').upsert({
+      'plugin_id': plugin['id'],
+      'version': version,
+      'changelog': changelog,
+      'package_url': path,
+      'sha256': digest,
+      'package_size_bytes': bytes.length,
+      'status': 'draft',
+    }, onConflict: 'plugin_id,version').select('id').single();
+    // Keep the currently published package untouched until this version passes review.
+    return versionRow['id'].toString();
+  }
+
   /// Submit a plugin version for review → triggers Guardian analysis.
   Future<Map<String, dynamic>?> submitPluginForReview({
     required String pluginId,
@@ -288,9 +404,9 @@ class PluginStoreService {
       if (res.status == 200 && res.data is Map) {
         return Map<String, dynamic>.from(res.data as Map);
       }
-      return null;
-    } catch (_) {
-      return null;
+      return {'error': 'Nali Guardian respondió HTTP ${res.status}: ${res.data}'};
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 
