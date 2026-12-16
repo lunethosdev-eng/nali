@@ -11,6 +11,9 @@ import '../../screens/profile_style_marketplace_screen.dart';
 import 'ai_studio_screen.dart';
 import 'listening_card_theme_publish_screen.dart';
 import 'my_plugins_screen.dart';
+import 'plugin_publish_screen.dart';
+import 'developer_plugins_screen.dart';
+import 'plugin_admin_review_screen.dart';
 
 class DeveloperCenterScreen extends StatefulWidget {
   const DeveloperCenterScreen({super.key});
@@ -203,7 +206,8 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Nuevo proyecto o desde plantilla', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen()))),
+        _menuTile(Icons.add_box_rounded, 'Crear plugin', 'Diseñar con AI Studio y generar plugin.json', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen()))),
+        _menuTile(Icons.publish_rounded, 'Publicar plugin', 'Subir ZIP, registrar versión y enviar a Nali Guardian', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginPublishScreen()))),
         _menuTile(Icons.palette_outlined, 'Crear estilo de perfil', 'Publicar un estilo visual para el marketplace', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileStyleMarketplaceScreen(allowPublish: true)))),
         _menuTile(Icons.style_rounded, 'Publicar tema Listening Card', 'Enviar un tema visual declarativo a revisión', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListeningCardThemePublishScreen()))),
         Padding(
@@ -219,7 +223,8 @@ class _DeveloperCenterScreenState extends State<DeveloperCenterScreen> {
         ),
       ),
     ),
-        _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones y envíos', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyPluginsScreen()))),
+        _menuTile(Icons.inventory_2_rounded, 'Mis plugins', 'Gestionar versiones, revisión y publicación', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DeveloperPluginsScreen()))),
+        _menuTile(Icons.admin_panel_settings_outlined, 'Revisión de plugins · Admin', 'Aprobar o rechazar versiones que requieren revisión humana', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PluginAdminReviewScreen()))),
         _menuTile(Icons.analytics_rounded, 'Estadísticas', 'Descargas, valoraciones y publicaciones', onTap: _showDeveloperStats),
         _menuTile(Icons.description_rounded, 'Documentación', 'Guía de desarrollo y API de proveedores', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _DeveloperDocsScreen()))),
       ],
