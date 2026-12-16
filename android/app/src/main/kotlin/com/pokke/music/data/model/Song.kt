@@ -13,7 +13,8 @@ data class Song(
     val lyricsUrl: String? = null,
     val genre: String? = null,
     val youtubeId: String? = null,
-    val lyrics: List<LyricLine> = emptyList()
+    val lyrics: List<LyricLine> = emptyList(),
+    val audioMimeType: String? = null
 ) {
     val hasAnimatedCover: Boolean get() = !animatedCoverUrl.isNullOrBlank()
     val durationMs: Long get() = durationSeconds * 1000L
