@@ -115,6 +115,7 @@ fun BitChordNowPlayingHost(
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showSongInfo by remember { mutableStateOf(false) }
+    var showCastPicker by remember { mutableStateOf(false) }
     var timerMinutes by remember { mutableIntStateOf(30) }
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var menuMessage by remember { mutableStateOf<String?>(null) }
@@ -391,9 +392,12 @@ fun BitChordNowPlayingHost(
             onSleepTimer = { showMenu = false; showSleepTimer = true },
             onRemoveFromQueue = { PlayerController.removeQueueItem(queueIndex); showMenu = false },
             onSongInfo = { showMenu = false; showSongInfo = true },
+            onCast = { showMenu = false; showCastPicker = true },
             glass = true,
         )
     }
+
+    if (showCastPicker) CastRoutePickerDialog(onDismiss = { showCastPicker = false })
 
     if (showDownloadPicker) {
         Dialog(onDismissRequest = { showDownloadPicker = false }) {
