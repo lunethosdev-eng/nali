@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nali/services/native_player_bridge.dart';
 
 /// Settings that are actually wired to UI / playback / privacy.
 class SettingsService extends ChangeNotifier {
@@ -301,6 +302,19 @@ class SettingsService extends ChangeNotifier {
     flags['beta_nav_collapse'] = betaNavCollapseOnScroll;
     flags['beta_player_blur'] = betaPlayerBlurDismiss;
     flags['beta_smart_queue'] = betaSmartQueue;
+    await _syncNativeCrossfade();
+  }
+
+  Future<void> _syncNativeCrossfade() async {
+    if (!NativePlayerBridge.instance.supported) return;
+    try {
+      await NativePlayerBridge.instance.invoke('configureCrossfade', {
+        'enabled': crossfade,
+        'seconds': crossfadeSeconds.round().clamp(2, 12),
+      });
+    } catch (e) {
+      debugPrint('native crossfade settings: $e');
+    }
   }
 
   bool _defaultFor(String id) {
@@ -547,6 +561,7 @@ class SettingsService extends ChangeNotifier {
     await p.setBool('dl_wifi', downloadsWifiOnly);
     await p.setBool('crossfade', crossfade);
     await p.setDouble('crossfade_sec', crossfadeSeconds);
+    await _syncNativeCrossfade();
 
     await p.setString('slider_style', sliderStyle);
     await p.setString('slider_thumb', sliderThumb);
