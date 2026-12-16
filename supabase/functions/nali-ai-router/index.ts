@@ -28,6 +28,16 @@ Deno.serve(async (req) => {
     const body = await req.json();
     if (!Array.isArray(body.messages) || body.messages.length === 0) return json({ error: "messages_required" }, 400);
     if (body.messages.length > 30) return json({ error: "too_many_messages" }, 413);
+    // Multimodal requests must stay on Gemini. Never forward an image payload to
+    // text-only fallback providers when Gemini is unavailable or rejects a key.
+    const hasImageInput = body.messages.some((message: any) =>
+      Array.isArray(message?.content) && message.content.some((part: any) =>
+        part?.type === "image_url" || part?.type === "input_image" || part?.inline_data || part?.inlineData
+      )
+    );
+    if (hasImageInput && body.force_provider && String(body.force_provider).toLowerCase() !== "gemini") {
+      return json({ error: "image_requests_require_gemini", code: "MULTIMODAL_PROVIDER_REQUIRED", hint: "Selecciona Gemini para analizar imágenes." }, 400);
+    }
 
     // Provider keys are ONLY read from Edge Function secrets, never from client payloads or public tables.
     const definitions: Record<ProviderName, { key: string | undefined; models: string[]; enabled: boolean; primary: boolean; profiles: Record<string, string[]> }> = {
@@ -72,9 +82,16 @@ Deno.serve(async (req) => {
     const order: ProviderName[] = ["groq", "openrouter", "gemini"];
     order.sort((a, b) => Number(definitions[b].primary) - Number(definitions[a].primary));
     if (["groq", "openrouter", "gemini"].includes(requested)) order.splice(0, order.length, requested, ...order.filter(x => x !== requested));
-    const active = order.filter(name => definitions[name].enabled && definitions[name].key);
+    const active = order.filter(name => definitions[name].enabled && definitions[name].key && (!hasImageInput || name === "gemini"));
     const missing = order.filter(name => definitions[name].enabled && !definitions[name].key).map(name => SECRET_NAMES[name]);
-    if (!active.length) return json({ error: "No AI provider available", code: "AI_PROVIDER_SECRETS_MISSING", missing_secrets: missing, hint: "Añade al menos una clave como secreto de Edge Functions en Supabase." }, 503);
+    if (!active.length) return json({
+      error: hasImageInput ? "Gemini no está disponible para analizar esta imagen" : "No AI provider available",
+      code: hasImageInput ? "GEMINI_MULTIMODAL_UNAVAILABLE" : "AI_PROVIDER_SECRETS_MISSING",
+      missing_secrets: hasImageInput ? (missing.includes("GEMINI_API_KEY") ? ["GEMINI_API_KEY"] : []) : missing,
+      hint: hasImageInput
+        ? "Configura GEMINI_API_KEY en Supabase → Edge Function Secrets y comprueba que Gemini esté habilitado. La imagen no se enviará a proveedores alternativos."
+        : "Añade al menos una clave como secreto de Edge Functions en Supabase.",
+    }, 503);
 
     const failures: Array<{ provider: string; model: string; status?: number; message: string; retryable?: boolean }> = [];
     for (const provider of active) {
