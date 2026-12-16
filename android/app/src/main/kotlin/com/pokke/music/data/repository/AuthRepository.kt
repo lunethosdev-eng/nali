@@ -33,6 +33,25 @@ class AuthRepository(context: Context) {
     private val _session = MutableStateFlow<AuthSession?>(null)
     val session: StateFlow<AuthSession?> = _session
 
+    /** Receives the active Flutter/Supabase session so native BitChord uses the same account. */
+    fun importFlutterSession(
+        accessToken: String,
+        refreshToken: String?,
+        userId: String,
+        email: String?,
+        expiresAt: Long
+    ) {
+        require(accessToken.isNotBlank() && userId.isNotBlank()) { "Invalid Flutter auth session" }
+        val imported = AuthSession(accessToken, refreshToken, userId, email, expiresAt)
+        store.save(imported)
+        _session.value = imported
+    }
+
+    fun clearImportedSession() {
+        store.clear()
+        _session.value = null
+    }
+
     suspend fun restoreSession(): Result<AuthSession?> = withContext(Dispatchers.IO) {
         runCatching {
             var saved = store.read()
