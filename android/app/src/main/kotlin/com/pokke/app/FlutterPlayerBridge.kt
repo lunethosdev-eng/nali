@@ -46,6 +46,15 @@ class FlutterPlayerBridge(private val activity: Activity, engine: FlutterEngine)
                     if (map == null) result.error("bad_song", "Song payload missing", null)
                     else { PlayerController.playSong(songFromMap(map)); result.success(true) }
                 }
+                "crossfadeToSong" -> {
+                    val map = call.argument<Map<String, Any?>>("song")
+                    if (map == null) result.error("bad_song", "Song payload missing", null)
+                    else {
+                        val fadeMs = call.argument<Number>("fadeMs")?.toLong() ?: 4_000L
+                        PlayerController.crossfadeToSong(songFromMap(map), fadeMs.coerceIn(1_000L, 12_000L))
+                        result.success(true)
+                    }
+                }
                 "toggle" -> { PlayerController.togglePlayPause(); result.success(true) }
                 "pause" -> { PlayerController.pause(); result.success(true) }
                 "resume" -> { PlayerController.resume(); result.success(true) }
@@ -87,6 +96,15 @@ class FlutterPlayerBridge(private val activity: Activity, engine: FlutterEngine)
                 "clearQueue" -> { PlayerController.clearQueue(); result.success(true) }
                 "setVolume" -> {
                     PlayerController.setVolume(call.argument<Number>("volume")?.toFloat() ?: 1f)
+                    result.success(true)
+                }
+                "configureCrossfade" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    val seconds = (call.argument<Number>("seconds")?.toInt() ?: 4).coerceIn(2, 12)
+                    activity.getSharedPreferences("nali_player", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("crossfade_enabled", enabled)
+                        .putInt("crossfade_seconds", seconds).apply()
+                    if (!enabled) com.pokke.music.player.PlaybackService.cancelCrossfade()
                     result.success(true)
                 }
                 "openNativePlayer" -> openNativePlayer(result)
