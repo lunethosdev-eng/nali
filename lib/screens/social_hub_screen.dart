@@ -24,10 +24,10 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   late final TabController _tabs = TabController(length: 4, vsync: this);
   final _search = TextEditingController();
   bool _busy = false;
-  List<Map<String, dynamic>> _friends = [];
-  List<Map<String, dynamic>> _requests = [];
-  List<Map<String, dynamic>> _stories = [];
-  List<Map<String, dynamic>> _chats = [];
+  List> _friends = [];
+  List> _requests = [];
+  List> _stories = [];
+  List> _chats = [];
   Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
   String? _error;
   RealtimeChannel? _socialChannel;
@@ -70,8 +70,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     try {
       final uid = _uid!;
       final links = await _db.from('friendships').select().or('requester_id.eq.$uid,addressee_id.eq.$uid').order('updated_at', ascending: false);
-      final accepted = <Map<String, dynamic>>[];
-      final incoming = <Map<String, dynamic>>[];
+      final accepted = >[];
+      final incoming = >[];
       final ids = <String>{};
       for (final raw in links) {
         final row = Map<String, dynamic>.from(raw);
@@ -88,7 +88,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
       }
       final memberships = await _db.from('conversation_members').select('conversation_id,last_read_at,joined_at').eq('user_id', uid).order('joined_at', ascending: false);
       final conversationIds = memberships.map((m) => m['conversation_id'].toString()).toList();
-      final chatRows = <Map<String, dynamic>>[];
+      final chatRows = >[];
       if (conversationIds.isNotEmpty) {
         final convs = await _db.from('conversations').select('id,title,is_group,created_at').inFilter('id', conversationIds);
         for (final conv in convs) {
@@ -148,22 +148,34 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   Future<void> _openChat(Map<String, dynamic> friend) async {
     final otherId = friend['profile']['id'].toString();
     try {
+      var session = _db.auth.currentSession;
+      if (session == null) throw StateError('Tu sesión expiró. Vuelve a iniciar sesión.');
+      final expiresAt = session.expiresAt;
+      if (expiresAt != null && expiresAt <= DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) {
+        final refreshed = await _db.auth.refreshSession();
+        session = refreshed.session;
+      }
+      final verifiedUser = await _db.auth.getUser();
+      final uid = verifiedUser.user?.id;
+      if (uid == null || uid != session?.user.id) {
+        throw StateError('No se pudo validar tu sesión. Vuelve a iniciar sesión.');
+      }
       String? conversationId;
-      final mine = await _db.from('conversation_members').select('conversation_id').eq('user_id', _uid!);
+      final mine = await _db.from('conversation_members').select('conversation_id').eq('user_id', uid);
       for (final membership in mine) {
         final id = membership['conversation_id'].toString();
         final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', id);
         final ids = members.map((m) => m['user_id'].toString()).toSet();
-        if (ids.length == 2 && ids.contains(otherId) && ids.contains(_uid)) {
+        if (ids.length == 2 && ids.contains(otherId) && ids.contains(uid)) {
           conversationId = id;
           break;
         }
       }
       if (conversationId == null) {
-        final created = await _db.from('conversations').insert({'created_by': _uid, 'is_group': false}).select('id').single();
+        final created = await _db.from('conversations').insert({'created_by': uid, 'is_group': false}).select('id').single();
         conversationId = created['id'].toString();
         await _db.from('conversation_members').insert([
-          {'conversation_id': conversationId, 'user_id': _uid},
+          {'conversation_id': conversationId, 'user_id': uid},
           {'conversation_id': conversationId, 'user_id': otherId},
         ]);
       }
@@ -179,7 +191,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     appBar: AppBar(
       backgroundColor: const Color(0xff0b0b0e),
       foregroundColor: Colors.white,
-      title: const Text('Nali Social'),
+      title: const Text('Comunidad'),
       actions: [
         IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivateFriendsMapScreen())), icon: const Icon(Icons.map_outlined)),
         IconButton(onPressed: _busy ? null : _loadAll, icon: const Icon(Icons.refresh_rounded)),
@@ -192,8 +204,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
         tabs: const [
           Tab(icon: Icon(Icons.people_alt_outlined), text: 'Amigos'),
           Tab(icon: Icon(Icons.chat_bubble_outline), text: 'Chats'),
-          Tab(icon: Icon(Icons.circle_outlined), text: 'Historias'),
-          Tab(icon: Icon(Icons.insights_outlined), text: 'Actividad'),
+          Tab(icon: Icon(Icons.radio_button_unchecked), text: 'Historias'),
+          Tab(icon: Icon(Icons.query_stats_outlined), text: 'Actividad'),
         ],
       ),
     ),
@@ -223,7 +235,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   ]);
 
   Widget _chatsTab() => ListView(padding: const EdgeInsets.all(16), children: [
-    Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: _friends.isEmpty ? null : _createGroupChat, icon: const Icon(Icons.group_add_outlined), label: const Text('Nuevo grupo'))),
     if (_chats.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Tus conversaciones aparecerán aquí.', style: TextStyle(color: Colors.white54))),
     for (final c in _chats) ListTile(
       leading: CircleAvatar(backgroundColor: Colors.white12, child: Icon(c['is_group'] == true ? Icons.groups : Icons.person, color: Colors.white70)),
@@ -233,46 +244,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(conversationId: c['id'].toString(), title: (c['title'] ?? 'Chat').toString()))).then((_) => _loadAll()),
     ),
   ]);
-
-  Future<void> _createGroupChat() async {
-    if (_uid == null || _friends.isEmpty) return;
-    final name = TextEditingController();
-    final selected = <String>{};
-    final result = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
-      backgroundColor: const Color(0xff1b1b22),
-      title: const Text('Crear grupo', style: TextStyle(color: Colors.white)),
-      content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: name, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Nombre del grupo', labelStyle: TextStyle(color: Colors.white54))),
-        const SizedBox(height: 8),
-        SizedBox(height: 280, child: ListView(shrinkWrap: true, children: _friends.map((f) {
-          final profile = Map<String, dynamic>.from(f['profile']);
-          final id = profile['id'].toString();
-          return CheckboxListTile(
-            value: selected.contains(id),
-            activeColor: const Color(0xffe8a0c0),
-            title: Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)),
-            onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } }),
-          );
-        }).toList())),
-      ])),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
-        FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(dialogContext, {'title': name.text.trim(), 'members': selected.toList()}), child: const Text('Crear')),
-      ],
-    )));
-    name.dispose();
-    if (result == null) return;
-    try {
-      final title = (result['title'] as String).isEmpty ? 'Nuevo grupo' : result['title'] as String;
-      final created = await _db.from('conversations').insert({'created_by': _uid, 'is_group': true, 'title': title}).select('id').single();
-      final id = created['id'].toString();
-      final memberIds = <String>{_uid!, ...((result['members'] as List).cast<String>())};
-      await _db.from('conversation_members').insert(memberIds.map((userId) => {'conversation_id': id, 'user_id': userId}).toList());
-      if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(conversationId: id, title: title)));
-      await _loadAll();
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo crear el grupo: $e'))); }
-  }
 
   Widget _storiesTab() => ListView(padding: const EdgeInsets.all(16), children: [
     Row(children: [
@@ -332,7 +303,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
   Future<void> _createTextStory() async {
     final controller = TextEditingController();
     String audience = 'friends';
-    final value = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final value = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: const Text('Nueva historia', style: TextStyle(color: Colors.white)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -368,7 +339,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     if (file == null || !mounted) return;
     String audience = 'friends';
     final caption = TextEditingController();
-    final choice = await showDialog<Map<String, dynamic>>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+    final choice = await showDialog>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
       backgroundColor: const Color(0xff1b1b22),
       title: Text(video ? 'Historia de video' : 'Historia de foto', style: const TextStyle(color: Colors.white)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -448,7 +419,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   final _picker = ImagePicker();
   final _recorder = AudioRecorder();
   final _voicePlayer = AudioPlayer();
-  List<Map<String, dynamic>> _messages = [];
+  List> _messages = [];
   bool _sending = false;
   bool _recording = false;
   String? _error;
@@ -478,7 +449,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   Future<void> _load() async {
     try {
       final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
-      final mapped = <Map<String, dynamic>>[];
+      final mapped = >[];
       for (final raw in rows) {
         final row = Map<String, dynamic>.from(raw);
         final type = row['message_type']?.toString();
