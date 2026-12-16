@@ -11,6 +11,7 @@ import android.net.Uri
 import java.io.File
 import java.util.UUID
 import androidx.media3.common.MediaItem
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -53,6 +54,8 @@ object PlayerController {
     val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+    private val _isRemotePlayback = MutableStateFlow(false)
+    val isRemotePlayback: StateFlow<Boolean> = _isRemotePlayback.asStateFlow()
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
     private val _durationMs = MutableStateFlow(0L)
@@ -77,6 +80,10 @@ object PlayerController {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             _repeatMode.value = repeatMode
+        }
+
+        override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+            _isRemotePlayback.value = deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -176,6 +183,7 @@ object PlayerController {
             putString("pokke.song.cover", song.coverUrl)
             putString("pokke.song.animated_cover", song.animatedCoverUrl)
             putString("pokke.song.audio", song.audioUrl)
+            putString("pokke.song.audio_mime", song.audioMimeType)
             putInt("pokke.song.duration", song.durationSeconds)
             putString("pokke.song.lyrics_text", song.lyricsText)
             putString("pokke.song.lyrics_url", song.lyricsUrl)
@@ -187,14 +195,33 @@ object PlayerController {
             .setTitle(song.title)
             .setArtist(song.artist)
             .setAlbumTitle(song.album)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setDurationMs(song.durationSeconds.coerceAtLeast(0).toLong() * 1000L)
             .setArtworkUri((song.coverUrl ?: song.displayCoverUrl)?.takeIf { it.isNotBlank() }?.let(Uri::parse))
             .setExtras(extras)
             .build()
+        val audioUri = song.audioUrl?.let { raw -> if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("file://") || raw.startsWith("content://")) Uri.parse(raw) else Uri.fromFile(File(raw)) }
+        val mimeType = song.audioMimeType ?: inferAudioMimeType(audioUri)
         return MediaItem.Builder()
             .setMediaId("pokke:${UUID.randomUUID()}")
-            .setUri(song.audioUrl?.let { raw -> if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("file://") || raw.startsWith("content://")) Uri.parse(raw) else Uri.fromFile(File(raw)) } ?: Uri.EMPTY)
+            .setUri(audioUri ?: Uri.EMPTY)
+            .setMimeType(mimeType)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun inferAudioMimeType(uri: Uri?): String? {
+        val path = uri?.lastPathSegment?.substringBefore('?')?.lowercase() ?: return null
+        return when {
+            path.endsWith(".m4a") || path.endsWith(".mp4") -> "audio/mp4"
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".aac") -> "audio/aac"
+            path.endsWith(".ogg") || path.endsWith(".oga") -> "audio/ogg"
+            path.endsWith(".opus") || path.endsWith(".webm") -> "audio/webm"
+            path.endsWith(".flac") -> "audio/flac"
+            path.endsWith(".wav") -> "audio/wav"
+            else -> null
+        }
     }
 
     private fun songFromMediaItem(mediaItem: MediaItem): Song {
@@ -210,6 +237,7 @@ object PlayerController {
             coverUrl = extras?.getString("pokke.song.cover") ?: metadata.artworkUri?.toString(),
             animatedCoverUrl = extras?.getString("pokke.song.animated_cover"),
             audioUrl = audio,
+            audioMimeType = extras?.getString("pokke.song.audio_mime") ?: mediaItem.localConfiguration?.mimeType,
             durationSeconds = extras?.getInt("pokke.song.duration") ?: 0,
             lyricsText = extras?.getString("pokke.song.lyrics_text"),
             lyricsUrl = extras?.getString("pokke.song.lyrics_url"),
@@ -245,9 +273,11 @@ object PlayerController {
 
         // Ignore a pre-existing URL for YouTube catalogue items: it may be a
         // 30-second third-party preview or a stale signed stream.
+        val resolved = YouTubeStreamResolver.resolveDetailed(ytId)
         return song.copy(
             youtubeId = ytId,
-            audioUrl = YouTubeStreamResolver.resolve(ytId),
+            audioUrl = resolved.url,
+            audioMimeType = resolved.mimeType,
             coverUrl = song.coverUrl ?: "https://i.ytimg.com/vi/$ytId/hqdefault.jpg"
         )
     }
@@ -509,6 +539,7 @@ object PlayerController {
     private fun syncPlaybackState() {
         val player = controller ?: return
         _isPlaying.value = player.isPlaying
+        _isRemotePlayback.value = player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
         _positionMs.value = player.currentPosition.coerceAtLeast(0L)
         val actualDuration = player.duration
         _durationMs.value = if (actualDuration > 0L) actualDuration
