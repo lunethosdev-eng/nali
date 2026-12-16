@@ -1,6 +1,8 @@
 package com.pokke.music.player
 
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.cast.CastPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -11,6 +13,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 /** Owns playback independently from the Activity and exposes a system MediaSession. */
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     companion object {
         @Volatile var audioSessionId: Int = 0
@@ -34,7 +37,12 @@ class PlaybackService : MediaSessionService() {
                 PlaybackService.audioSessionId = audioSessionId
             }
         })
-        mediaSession = MediaSession.Builder(this, player).build()
+        // CastPlayer delegates to the same local ExoPlayer until a Cast session is
+        // selected, then transfers the current item, queue, position and play state.
+        val routedPlayer = CastPlayer.Builder(this)
+            .setLocalPlayer(player)
+            .build()
+        mediaSession = MediaSession.Builder(this, routedPlayer).build()
         audioSessionId = player.audioSessionId
     }
 
