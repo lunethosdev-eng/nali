@@ -254,6 +254,27 @@ object PlayerController {
 
     fun playSong(song: Song) = playQueue(listOf(song), 0)
 
+    /** Insert and blend an incoming track into the active native queue. */
+    fun crossfadeToSong(song: Song, fadeMs: Long) {
+        val player = controller ?: run { playSong(song); return }
+        val requestId = ++playRequestId
+        scope.launch {
+            try {
+                val resolved = resolveSongForPlayback(song)
+                if (requestId != playRequestId || resolved.audioUrl.isNullOrBlank()) return@launch
+                val insertionIndex = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
+                player.addMediaItem(insertionIndex, toMediaItem(resolved))
+                syncQueue()
+                if (!PlaybackService.crossfadeToQueueIndex(insertionIndex, fadeMs)) {
+                    player.seekTo(insertionIndex, 0L)
+                    player.play()
+                }
+            } catch (error: Throwable) {
+                _playbackError.value = error.localizedMessage ?: "No se pudo preparar el crossfade"
+            }
+        }
+    }
+
     /** Reproduce y, si la cola queda en 1, intenta rellenar con resultados relacionados (mismo artista). */
     fun playSongWithAutoplay(song: Song, related: List<Song> = emptyList()) {
         val extras = related.filter { it.id != song.id }.take(25)
@@ -283,6 +304,7 @@ object PlayerController {
     }
 
     fun playQueue(songs: List<Song>, startIndex: Int = 0) {
+        PlaybackService.cancelCrossfade()
         if (songs.isEmpty()) return
         val safeStart = startIndex.coerceIn(0, songs.lastIndex)
         val ordered = songs.drop(safeStart) + songs.take(safeStart)
@@ -360,6 +382,7 @@ object PlayerController {
         }
     }
     fun addToQueue(song: Song, playNext: Boolean = false) {
+        PlaybackService.cancelCrossfade()
         scope.launch {
             val rawAudio = song.audioUrl.orEmpty()
             val localAudio = rawAudio.startsWith("file://") ||
@@ -393,6 +416,7 @@ object PlayerController {
     }
 
     fun playQueueItem(index: Int) {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         if (index in 0 until player.mediaItemCount) {
             player.seekToDefaultPosition(index)
@@ -402,6 +426,7 @@ object PlayerController {
     }
 
     fun removeQueueItem(index: Int) {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         if (index !in 0 until player.mediaItemCount) return
         player.removeMediaItem(index)
@@ -410,6 +435,7 @@ object PlayerController {
     }
 
     fun moveQueueItem(from: Int, to: Int) {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         if (from !in 0 until player.mediaItemCount || to !in 0 until player.mediaItemCount) return
         player.moveMediaItem(from, to)
@@ -418,6 +444,7 @@ object PlayerController {
     }
 
     fun clearQueue() {
+        PlaybackService.cancelCrossfade()
         playQueueJob?.cancel()
         playQueueJob = null
         playRequestId++
@@ -433,11 +460,13 @@ object PlayerController {
     }
 
     fun playNext() {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
     }
 
     fun playPrevious() {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         if (player.currentPosition > 3_000L) player.seekTo(0L)
         else if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
@@ -449,11 +478,12 @@ object PlayerController {
         if (player.isPlaying) player.pause() else player.play()
     }
 
-    fun pause() { controller?.pause() }
+    fun pause() { PlaybackService.cancelCrossfade(); controller?.pause() }
 
     fun resume() { controller?.play() }
 
     fun seekTo(positionMs: Long) {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         val target = positionMs.coerceIn(0L, player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
         player.seekTo(target)
@@ -477,6 +507,7 @@ object PlayerController {
     }
 
     fun setRepeatMode(mode: Int) {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         val safe = mode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
         player.repeatMode = safe
@@ -484,6 +515,7 @@ object PlayerController {
     }
 
     fun toggleShuffle() {
+        PlaybackService.cancelCrossfade()
         val player = controller ?: return
         player.shuffleModeEnabled = !player.shuffleModeEnabled
         _shuffleEnabled.value = player.shuffleModeEnabled
@@ -545,6 +577,19 @@ object PlayerController {
         _durationMs.value = if (actualDuration > 0L) actualDuration
             else _currentSong.value?.durationMs?.coerceAtLeast(0L) ?: 0L
         _currentIndex.value = player.currentMediaItemIndex.coerceAtLeast(0)
+        // Trigger the native dual-deck blend shortly before the current item ends.
+        // The service rejects remote Cast playback and repeat-one itself.
+        val duration = player.duration
+        val currentIndex = player.currentMediaItemIndex
+        val fadeMs = (appContext?.getSharedPreferences("nali_player", Context.MODE_PRIVATE)
+            ?.getInt("crossfade_seconds", 4)?.toLong() ?: 4L) * 1000L
+        if (player.isPlaying && player.repeatMode != Player.REPEAT_MODE_ONE &&
+            player.deviceInfo.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE &&
+            duration > 0L && player.hasNextMediaItem() &&
+            duration - player.currentPosition in 1L..fadeMs) {
+            val remainingMs = (duration - player.currentPosition).coerceAtLeast(1_000L)
+            PlaybackService.crossfadeToQueueIndex(currentIndex + 1, minOf(fadeMs, remainingMs))
+        }
     }
 
 
