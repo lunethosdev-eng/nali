@@ -226,6 +226,7 @@ fun PluginStoreScreen(onBack: () -> Unit) {
                         color = Color.White.copy(.7f),
                         fontSize = 12.sp
                     )
+                    PluginPackagePreview(inspected.manifest)
                     if (requested.isEmpty()) Text("No solicita permisos adicionales.", color = Color.White.copy(.7f))
                     else {
                         Text("Solicita acceso a:", color = Color.White, fontWeight = FontWeight.SemiBold)
