@@ -1,4 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/services.dart';
+import 'dart:async';
 
 class SupabaseService {
   // Nali Supabase (auth + profiles + social + announcements)
@@ -17,6 +19,8 @@ class SupabaseService {
   static late final SupabaseClient kokoro;
   static late final SupabaseClient ukiyo;
   static late final SupabaseClient pokke;
+  static const MethodChannel _nativeAuth = MethodChannel('nali/auth_bridge');
+  static StreamSubscription<AuthState>? _authSubscription;
 
   static const String reservedEmail = 'lunethos.dev@gmail.com';
   static const String ownerPin = '4049959'; // 4 0 4 9 9 5 9
@@ -29,6 +33,32 @@ class SupabaseService {
     kokoro = Supabase.instance.client;
     ukiyo = SupabaseClient(ukiyoUrl, ukiyoAnonKey);
     pokke = SupabaseClient(pokkeUrl, pokkeAnonKey);
+    await _syncNativeSession(kokoro.auth.currentSession);
+    await _authSubscription?.cancel();
+    _authSubscription = kokoro.auth.onAuthStateChange.listen((event) {
+      unawaited(_syncNativeSession(event.session));
+    });
+  }
+
+  static Future<void> _syncNativeSession(Session? session) async {
+    try {
+      if (session == null) {
+        await _nativeAuth.invokeMethod<void>('clearSession');
+        return;
+      }
+      await _nativeAuth.invokeMethod<void>('syncSession', {
+        'accessToken': session.accessToken,
+        'refreshToken': session.refreshToken,
+        'userId': session.user.id,
+        'email': session.user.email,
+        'expiresAt': session.expiresAt ?? 0,
+      });
+    } on MissingPluginException {
+      // Native player bridge is unavailable on web/desktop builds.
+    } catch (error) {
+      // Auth remains valid in Flutter; a later auth event retries the bridge.
+      // Do not block app startup or sign-in on native player synchronization.
+    }
   }
 
   static User? get currentUser => kokoro.auth.currentUser;
