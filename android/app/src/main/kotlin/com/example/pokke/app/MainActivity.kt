@@ -23,6 +23,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import com.pokke.music.data.preferences.UserPreferences
+import com.pokke.music.data.repository.AuthRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,33 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         FlutterPlayerBridge(this, flutterEngine)
+        val nativeAuthRepository = AuthRepository(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/auth_bridge")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "syncSession" -> {
+                            val accessToken = call.argument<String>("accessToken") ?: error("Missing access token")
+                            val userId = call.argument<String>("userId") ?: error("Missing user id")
+                            nativeAuthRepository.importFlutterSession(
+                                accessToken = accessToken,
+                                refreshToken = call.argument<String>("refreshToken"),
+                                userId = userId,
+                                email = call.argument<String>("email"),
+                                expiresAt = call.argument<Number>("expiresAt")?.toLong() ?: 0L
+                            )
+                            result.success(true)
+                        }
+                        "clearSession" -> {
+                            nativeAuthRepository.clearImportedSession()
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Throwable) {
+                    result.error("auth_bridge_error", error.localizedMessage ?: "Could not sync auth session", null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/storage")
             .setMethodCallHandler { call, result ->
                 if (call.method != "publishMusicFile") { result.notImplemented(); return@setMethodCallHandler }
