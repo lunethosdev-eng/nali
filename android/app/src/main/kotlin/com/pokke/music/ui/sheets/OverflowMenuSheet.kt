@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
@@ -45,7 +46,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +66,7 @@ fun OverflowMenuSheet(
     onSleepTimer: () -> Unit,
     onRemoveFromQueue: () -> Unit,
     onSongInfo: () -> Unit,
+    onCast: () -> Unit,
     glass: Boolean = true
 ) {
     val context = LocalContext.current
@@ -86,21 +87,8 @@ fun OverflowMenuSheet(
     )
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (useLiquidMenu) 220 else 130), label = "menuAlpha")
     val radius by animateDpAsState(if (visible && useLiquidMenu) 22.dp else 18.dp, tween(330), label = "menuRadius")
-    val shape = RoundedCornerShape(radius)
-    val density = LocalDensity.current
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val belowSpace = if (anchorRect != null) {
-        screenHeight - with(density) { anchorRect.bottom.toDp() } - 12.dp
-    } else screenHeight - 24.dp
-    val aboveSpace = if (anchorRect != null) {
-        with(density) { anchorRect.top.toDp() } - 12.dp
-    } else 0.dp
-    // Prefer the requested falling/drop motion. Only move above the trigger when
-    // there is genuinely less room below; in either case the menu is clipped to
-    // the available space and its rows scroll rather than covering the screen.
-    val menuMaxHeight = if (belowSpace >= 170.dp || belowSpace >= aboveSpace) {
-        belowSpace.coerceAtLeast(120.dp)
-    } else aboveSpace.coerceAtLeast(120.dp)
+    val shape = RoundedCornerShape(18.dp)
+
     val positionProvider = remember(anchorRect) { AnchorAwareMenuPositionProvider(anchorRect) }
     Popup(
         popupPositionProvider = positionProvider,
@@ -108,8 +96,8 @@ fun OverflowMenuSheet(
         properties = PopupProperties(focusable = true)
     ) {
         BoxWithConstraints(
-            Modifier.width(292.dp)
-                .heightIn(max = menuMaxHeight)
+            Modifier.width(280.dp)
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp.dp - 32.dp).coerceAtLeast(220.dp))
                 .graphicsLayer {
                     this.alpha = alpha
                     this.scaleX = scaleX
@@ -123,8 +111,8 @@ fun OverflowMenuSheet(
                 .clip(shape)
                 .then(
                     if (useLiquidMenu) Modifier
-                        .background(Brush.verticalGradient(listOf(Color(0xB8272B35), Color(0xD91C202A), Color(0xC9272632))))
-                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.48f), Color.White.copy(.07f), Color.White.copy(.30f))), shape)
+                        .background(Brush.linearGradient(listOf(Color(0xE84A4A58), Color(0xD9272732), Color(0xE83A3545))))
+                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.42f), Color.White.copy(.09f), Color.White.copy(.26f))), shape)
                     else Modifier
                         .background(Color(0xF51D1D23))
                         .border(.6.dp, Color.White.copy(.12f), shape)
@@ -142,6 +130,7 @@ fun OverflowMenuSheet(
                 MenuItem(Icons.Default.Delete, "Quitar de la cola", useLiquidMenu, onRemoveFromQueue)
                 HorizontalDivider(color = Color.White.copy(if (useLiquidMenu) .18f else .10f), modifier = Modifier.padding(vertical = 6.dp, horizontal = 12.dp))
                 MenuItem(Icons.Default.Timer, "Temporizador de apagado", useLiquidMenu, onSleepTimer)
+                MenuItem(Icons.Default.Cast, "Transmitir a Chromecast", useLiquidMenu, onCast)
                 MenuItem(Icons.Default.Info, "Información de la canción", useLiquidMenu, onSongInfo)
             }
         }
