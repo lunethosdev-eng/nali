@@ -17,6 +17,7 @@ import 'package:nali/services/spotify_service.dart';
 import 'package:nali/screens/settings_providers_section.dart';
 import 'package:nali/screens/spotify_web_import_screen.dart';
 import 'package:nali/screens/listen_together_screen.dart';
+import 'package:nali/screens/social_hub_screen.dart';
 import 'package:nali/screens/wrapped_screen.dart';
 import 'package:nali/services/wrapped_schedule_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -1242,8 +1243,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
               if (widget.category == 'social') ...[
                 _section(t('Funciones sociales', 'Social features')),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.people_alt_rounded, color: Color(0xffe8a0c0)), title: Text(t('Amigos, chats e historias', 'Friends, chats and stories'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Solicitudes, conversaciones e historias con las políticas de privacidad de tu cuenta.', 'Requests, conversations and stories protected by your account privacy policies.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SocialHubScreen())))),
+                const SizedBox(height: 10),
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.headphones_rounded, color: Color(0xfffc3c44)), title: Text(t('Escuchar juntos', 'Listen together'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Salas de escucha compartida.', 'Shared listening rooms.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListenTogetherScreen())))),
-                _incompleteNote(t('Chat, mapa de amigos e historias están integrados en la navegación Android nativa de Nali. Activa Chats experimentales para acceder; el chat refresca la conversación abierta cada 3.5 s. La integración Flutter separada aún no está disponible.', 'Chat, friends map and stories are integrated in Nali’s native Android navigation. Enable Experimental Chats to access them; the open chat refreshes every 3.5 s. A separate Flutter integration is not available yet.')),
+                _incompleteNote(t('El mapa de amigos con ubicación en vivo requiere consentimiento explícito y no se activa automáticamente. Esta pantalla social ya utiliza amistades, conversaciones, mensajes e historias existentes.', 'The friends map with live location requires explicit consent and is never enabled automatically. This social screen uses the existing friendships, conversations, messages and stories tables.')),
               ],
               if (widget.category == 'notifications') ...[
               _section(t('Notificaciones', 'Notifications')),
