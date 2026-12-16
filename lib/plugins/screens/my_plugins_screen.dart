@@ -96,7 +96,9 @@ class _MyPluginsScreenState extends State<MyPluginsScreen> {
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (_, i) {
           final p = _installed[i];
-          return LiquidGlass(
+          return FutureBuilder<bool>(
+            future: PluginRuntimeService.instance.hasRollback(p.id),
+            builder: (context, rollbackSnapshot) => LiquidGlass(
             borderRadius: BorderRadius.circular(14),
             child: ListTile(
               leading: CircleAvatar(
@@ -114,6 +116,10 @@ class _MyPluginsScreenState extends State<MyPluginsScreen> {
                 onSelected: (value) async {
                   if (value == 'detail') {
                     Navigator.push(context, MaterialPageRoute(builder: (_) => PluginDetailScreen(pluginId: p.id, initial: p)));
+                  } else if (value == 'rollback') {
+                    final result = await PluginRuntimeService.instance.rollbackPlugin(p.id);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+                    _load();
                   } else if (value == 'uninstall') {
                     await PluginRuntimeService.instance.uninstall(p.id);
                     _load();
@@ -121,11 +127,12 @@ class _MyPluginsScreenState extends State<MyPluginsScreen> {
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'detail', child: Text('Ver ficha', style: TextStyle(color: Colors.white))),
+                  if (rollbackSnapshot.data == true) const PopupMenuItem(value: 'rollback', child: Text('Revertir a versión anterior', style: TextStyle(color: Colors.white))),
                   const PopupMenuItem(value: 'uninstall', child: Text('Desinstalar', style: TextStyle(color: Colors.redAccent))),
                 ],
               ),
             ),
-          );
+          ));
         },
       ),
     );
