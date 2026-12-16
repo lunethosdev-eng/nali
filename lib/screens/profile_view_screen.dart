@@ -23,6 +23,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   bool _loading = true;
   List<Map<String, dynamic>> _publicPlaylists = [];
   List<Map<String, dynamic>> _createdPlugins = [];
+  bool _isFollowing = false;
+  bool _isFriend = false;
+  bool _socialBusy = false;
 
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
@@ -43,6 +46,11 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
         _profile = userId == null ? null : await SupabaseService.kokoro.from('profiles').select().eq('id', userId).maybeSingle();
       }
       if (_profile != null && _profile!['is_public'] == false && userId != SupabaseService.currentUser?.id) _profile = null;
+      if (_profile != null && userId != null && userId != SupabaseService.currentUser?.id && SupabaseService.currentUser != null) {
+        final me = SupabaseService.currentUser!.id;
+        try { _isFollowing = (await SupabaseService.kokoro.from('user_follows').select('follower_id').eq('follower_id', me).eq('followed_id', userId).maybeSingle()) != null; } catch (_) { _isFollowing = false; }
+        try { _isFriend = (await SupabaseService.kokoro.from('friendships').select('id').eq('status', 'accepted').or('and(requester_id.eq.$me,addressee_id.eq.$userId),and(requester_id.eq.$userId,addressee_id.eq.$me)').maybeSingle()) != null; } catch (_) { _isFriend = false; }
+      }
       final canShowPublicContent = _profile != null && (_profile!['is_public'] != false || userId == SupabaseService.currentUser?.id);
       if (userId != null && canShowPublicContent) {
         try {
@@ -60,6 +68,35 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
       _profile = null;
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _toggleFollow() async {
+    final me = SupabaseService.currentUser?.id;
+    final target = widget.userId;
+    if (me == null || target == null || _socialBusy) return;
+    setState(() => _socialBusy = true);
+    try {
+      if (_isFollowing) {
+        await SupabaseService.kokoro.from('user_follows').delete().eq('follower_id', me).eq('followed_id', target);
+        if (mounted) setState(() => _isFollowing = false);
+      } else {
+        await SupabaseService.kokoro.from('user_follows').insert({'follower_id': me, 'followed_id': target});
+        if (mounted) setState(() => _isFollowing = true);
+      }
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo actualizar el seguimiento: $e'))); }
+    finally { if (mounted) setState(() => _socialBusy = false); }
+  }
+
+  Future<void> _addFriend() async {
+    final me = SupabaseService.currentUser?.id;
+    final target = widget.userId;
+    if (me == null || target == null || _socialBusy || _isFriend) return;
+    setState(() => _socialBusy = true);
+    try {
+      await SupabaseService.kokoro.from('friendships').insert({'requester_id': me, 'addressee_id': target, 'status': 'pending'});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Solicitud de amistad enviada.')));
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar la solicitud: $e'))); }
+    finally { if (mounted) setState(() => _socialBusy = false); }
   }
 
   Future<void> _openEditor() async {
@@ -198,6 +235,13 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                               const SizedBox(height: 4),
                               Text('@$username',
                                   style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 14)),
+                            ],
+                            if (!isOwner && SupabaseService.currentUser != null) ...[
+                              const SizedBox(height: 14),
+                              Wrap(spacing: 10, children: [
+                                OutlinedButton.icon(onPressed: _socialBusy ? null : _toggleFollow, icon: Icon(_isFollowing ? Icons.check : Icons.person_add_alt_1), label: Text(_isFollowing ? t('Siguiendo', 'Following') : t('Seguir', 'Follow'))),
+                                if (SettingsService.instance.flag('beta_social')) OutlinedButton.icon(onPressed: _socialBusy || _isFriend ? null : _addFriend, icon: const Icon(Icons.group_add_outlined), label: Text(_isFriend ? t('Amigos', 'Friends') : t('Agregar', 'Add friend'))),
+                              ]),
                             ],
                             const SizedBox(height: 18),
                             customBlocks,
