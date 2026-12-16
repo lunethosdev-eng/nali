@@ -66,9 +66,13 @@ object ToriPluginInstaller {
         val requested = inspected.manifest.permissions.toSet()
         require(grantedPermissions.containsAll(requested)) { "Debes aprobar todos los permisos solicitados." }
         val root = File(context.filesDir, "tori-plugins")
+        require(!root.exists() || root.isDirectory) { "El directorio de plugins no es válido." }
+        check(root.exists() || root.mkdirs()) { "No se pudo crear el directorio de plugins." }
         val staging = File(root, ".install-${inspected.manifest.id}-${System.nanoTime()}")
         val destination = File(root, inspected.manifest.id)
+        val backup = File(root, ".backup-${inspected.manifest.id}-${System.nanoTime()}")
         require(!staging.exists() && staging.mkdirs()) { "No se pudo preparar la instalación." }
+        var previousMoved = false
         try {
             inspected.files.forEach { (relative, content) ->
                 val output = File(staging, relative)
@@ -79,10 +83,18 @@ object ToriPluginInstaller {
                 output.writeBytes(content)
             }
             File(staging, "granted-permissions.txt").writeText(requested.sorted().joinToString("\n"))
-            if (destination.exists()) destination.deleteRecursively()
+            // Swap atomically where possible, retaining the old version until the new one is in place.
+            if (destination.exists()) {
+                check(destination.renameTo(backup)) { "No se pudo guardar la versión anterior." }
+                previousMoved = true
+            }
             check(staging.renameTo(destination)) { "No se pudo finalizar la instalación." }
+            if (previousMoved) backup.deleteRecursively()
         } catch (error: Throwable) {
             staging.deleteRecursively()
+            if (previousMoved && backup.exists() && !destination.exists()) {
+                check(backup.renameTo(destination)) { "Falló la instalación y no se pudo restaurar la versión anterior." }
+            }
             throw error
         }
         return InstalledToriPlugin(
@@ -124,9 +136,20 @@ object ToriPluginInstaller {
         require(unknown.isEmpty()) { "Permisos desconocidos: ${unknown.joinToString()}" }
         if (manifest.ui?.theme != null) {
             require("ui.theme" in manifest.permissions) { "Un tema debe declarar ui.theme." }
+            val theme = manifest.ui.theme
+            listOfNotNull(theme.accentColor, theme.backgroundColor).forEach { color ->
+                require(color.matches(Regex("#[A-Fa-f0-9]{6}([A-Fa-f0-9]{2})?"))) { "Color de tema no válido." }
+            }
+            theme.cornerRadiusDp?.let { require(it in 4f..36f) { "El radio del tema debe estar entre 4 y 36 dp." } }
         }
         if (manifest.ui?.homeCards?.isNotEmpty() == true) {
             require("ui.home_widgets" in manifest.permissions) { "Las tarjetas de inicio deben declarar ui.home_widgets." }
+            require(manifest.ui.homeCards.size <= 8) { "Un plugin no puede aportar más de ocho tarjetas." }
+            require(manifest.ui.homeCards.all { card ->
+                card.title.isNotBlank() && card.title.length <= 60 && card.subtitle.length <= 120 &&
+                    card.icon in setOf("extension", "music", "library", "search", "heart", "sparkles") &&
+                    card.action in setOf("home", "library", "search", "profile", "settings", "player")
+            }) { "El plugin contiene tarjetas o acciones no permitidas." }
         }
         manifest.musicSource?.let {
             require("catalog.music_source" in manifest.permissions && "network.http" in manifest.permissions) {
