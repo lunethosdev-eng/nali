@@ -22,6 +22,9 @@ dependencies:
   photo_manager: ^3.6.3
   file_picker: ^8.3.7
   video_player: ^2.8.2
+  geolocator: ^13.0.2
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
   cached_network_image: ^3.3.1
   image: ^4.3.0
   flutter_local_notifications: ^18.0.1
