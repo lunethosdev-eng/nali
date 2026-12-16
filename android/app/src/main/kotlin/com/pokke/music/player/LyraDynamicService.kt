@@ -106,7 +106,6 @@ class LyraDynamicService : Service(), LyraIslandListener {
 
     /** Last window box actually pushed to WindowManager, so we do not relayout every tick. */
     private var lastBoundsLeft = Int.MIN_VALUE
-    private var lastBlurRadiusPx = -1
     private var boundsApplied = false
     private val controller = LyraIslandController()
 
@@ -426,7 +425,6 @@ class LyraDynamicService : Service(), LyraIslandListener {
         view.requestLayout()
         view.invalidate()
         boundsApplied = false
-        lastBlurRadiusPx = -1
         applyWindowLayout(controller.state, controller.state)
         render()
     }
@@ -523,17 +521,9 @@ class LyraDynamicService : Service(), LyraIslandListener {
         val wantTouchable = controller.isInteractive()
         val isTouchable = (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
         val flagsChanged = wantTouchable != isTouchable
-        // Android 12+ can blur the actual content behind an application overlay.
-        // This is the real backdrop blur; the view's restrained tint shader only
-        // supplies the lower chromatic glass tint and never substitutes for blur.
-        val wantsBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassEnabled &&
-            (state == LyraState.EXPANDED || state == LyraState.SPLIT)
-        val blurRadiusPx = if (wantsBackdropBlur) geo.dp(30f).toInt().coerceAtLeast(1) else 0
-        val blurChanged = blurRadiusPx != lastBlurRadiusPx
 
-        // render() runs on every playback tick; relayout only when geometry, touchability,
-        // or the actual system backdrop-blur state changes.
-        if (!flagsChanged && !blurChanged && left == lastBoundsLeft && width == lp.width &&
+        // render() runs on every playback tick; a relayout is only worth it when the box moves.
+        if (!flagsChanged && left == lastBoundsLeft && width == lp.width &&
             height == lp.height && boundsApplied
         ) {
             return
@@ -546,10 +536,6 @@ class LyraDynamicService : Service(), LyraIslandListener {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
             lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { lp.setBlurBehindRadius(blurRadiusPx) }
-            lastBlurRadiusPx = blurRadiusPx
         }
 
         view.originX = left.toFloat()
