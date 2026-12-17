@@ -361,6 +361,25 @@ class _SocialHubScreenState extends State<SocialHubScreen> with SingleTickerProv
     ]),
   );
 
+  Future<void> _uploadMedia(XFile file, String path) async {
+    final bytes = await file.readAsBytes();
+    final extension = path.split('.').last.toLowerCase();
+    final contentType = switch (extension) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      'mp4' => 'video/mp4',
+      'mov' => 'video/quicktime',
+      'm4v' => 'video/x-m4v',
+      _ => 'image/jpeg',
+    };
+    await _db.storage.from('social-media').uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType),
+    );
+  }
+
   Future<void> _createStory() async {
     if (_uid == null) return;
     final caption = TextEditingController();
