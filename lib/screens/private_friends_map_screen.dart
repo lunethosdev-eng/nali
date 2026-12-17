@@ -91,7 +91,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
         _topArtist = own['top_artist']?.toString();
         _shareTopSong = own['share_top_song'] == true;
         _topSong = own['top_song']?.toString();
-        _shareListeningHours = false;
+        _shareListeningHours = own['share_listening_hours'] == true;
       }
       await _loadLocations();
       if (_sharing) await _resumeForegroundSharing();
@@ -102,7 +102,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
 
   Future<void> _loadLocations() async {
     try {
-      final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours').eq('sharing_enabled', true);
+      final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours,listening_hours').eq('sharing_enabled', true);
       if (!mounted) return;
       setState(() => _locations = rows.map((e) => Map<String, dynamic>.from(e)).toList());
     } catch (_) {}
@@ -198,11 +198,16 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     try {
       if (_shareBattery) _batteryPercent = await _battery.batteryLevel;
       if (_shareTopArtist || _shareTopSong) {
-        final recent = await _db.from('song_plays').select('title,artist').eq('user_id', uid).order('created_at', ascending: false).limit(500);
-        if (_shareTopArtist) { final counts = <String, int>{}; for (final item in recent) { final a = (item['artist'] ?? '').toString(); if (a.isNotEmpty) counts[a] = (counts[a] ?? 0) + 1; } if (counts.isNotEmpty) _topArtist = counts.entries.reduce((a,b) => a.value >= b.value ? a : b).key; }
-        if (_shareTopSong) { final counts = <String, int>{}; for (final item in recent) { final a = (item['title'] ?? '').toString(); if (a.isNotEmpty) counts[a] = (counts[a] ?? 0) + 1; } if (counts.isNotEmpty) _topSong = counts.entries.reduce((a,b) => a.value >= b.value ? a : b).key; }
+        final summary = Map<String, dynamic>.from(await _db.rpc('get_my_listening_summary') as Map);
+        if (_shareTopArtist) _topArtist = summary['top_artist']?.toString();
+        if (_shareTopSong) _topSong = summary['top_song']?.toString();
       }
-      await _db.from('friend_locations').update({'share_mode': _shareMode, 'allowed_friend_ids': _allowedFriendIds.toList(), 'share_battery': _shareBattery, 'battery_percent': _shareBattery ? _batteryPercent : null, 'share_top_artist': _shareTopArtist, 'top_artist': _shareTopArtist ? _topArtist : null, 'share_top_song': _shareTopSong, 'top_song': _shareTopSong ? _topSong : null, 'share_listening_hours': _shareListeningHours, 'share_music': _shareTopArtist || _shareTopSong || _shareListeningHours, 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', uid);
+      var listeningHours = 0.0;
+      if (_shareListeningHours) {
+        final total = await _db.rpc('get_my_listening_hours');
+        listeningHours = (total as num?)?.toDouble() ?? 0;
+      }
+      await _db.from('friend_locations').update({'listening_hours': _shareListeningHours ? listeningHours : 0, 'share_mode': _shareMode, 'allowed_friend_ids': _allowedFriendIds.toList(), 'share_battery': _shareBattery, 'battery_percent': _shareBattery ? _batteryPercent : null, 'share_top_artist': _shareTopArtist, 'top_artist': _shareTopArtist ? _topArtist : null, 'share_top_song': _shareTopSong, 'top_song': _shareTopSong ? _topSong : null, 'share_listening_hours': _shareListeningHours, 'share_music': _shareTopArtist || _shareTopSong || _shareListeningHours, 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('user_id', uid);
       if (mounted) _message('Privacidad actualizada.');
       await _loadLocations();
       if (_sharing) await _resumeForegroundSharing();
@@ -219,7 +224,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
       if (row['share_battery'] == true && row['battery_percent'] != null) _mapInfo(Icons.battery_5_bar_outlined, 'Batería', '${row['battery_percent']}%'),
       if (row['share_top_artist'] == true && (row['top_artist'] ?? '').toString().isNotEmpty) _mapInfo(Icons.person_outline, 'Artista más escuchado', row['top_artist'].toString()),
       if (row['share_top_song'] == true && (row['top_song'] ?? '').toString().isNotEmpty) _mapInfo(Icons.music_note_outlined, 'Canción más reproducida', row['top_song'].toString()),
-      if (row['share_listening_hours'] == true) const Text('Horas escuchadas: aún no hay un total sincronizado verificable.', style: TextStyle(color: Colors.white54)),
+      if (row['share_listening_hours'] == true) _mapInfo(Icons.headphones_outlined, 'Horas escuchadas', '${((row['listening_hours'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} h'),
       if (row['share_battery'] != true && row['share_top_artist'] != true && row['share_top_song'] != true && row['share_listening_hours'] != true) const Text('Este usuario solo comparte su ubicación.', style: TextStyle(color: Colors.white54)),
     ]))));
   }
@@ -263,7 +268,8 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
           SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Porcentaje de batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => setState(() => _shareBattery = v)),
           SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Artista más escuchado', style: TextStyle(color: Colors.white70)), value: _shareTopArtist, onChanged: (v) => setState(() => _shareTopArtist = v)),
           SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Canción más reproducida', style: TextStyle(color: Colors.white70)), value: _shareTopSong, onChanged: (v) => setState(() => _shareTopSong = v)),
-          const Text('El total de horas escuchadas aparecerá cuando el registro de tiempo real de reproducción esté sincronizado; no se estimará a partir de canciones iniciadas.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Horas de escucha verificadas', style: TextStyle(color: Colors.white70)), value: _shareListeningHours, onChanged: (v) => setState(() => _shareListeningHours = v)),
+          const Text('Solo se registran segundos de reproducción observados mientras este ajuste está activado.', style: TextStyle(color: Colors.white38, fontSize: 11)),
           Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _savePrivacy, child: const Text('Guardar privacidad'))),
         ])),
       ]),
