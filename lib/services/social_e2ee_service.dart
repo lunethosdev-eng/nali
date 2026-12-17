@@ -136,7 +136,7 @@ class SocialE2eeService {
     }
     if (rows.isEmpty) throw StateError('No hay dispositivos registrados para distribuir la clave. Abre Nali en el dispositivo de cada integrante y vuelve a sincronizar el grupo.');
     await _db.from('conversation_key_envelopes').upsert(rows, onConflict: 'conversation_id,epoch,recipient_user_id,recipient_device_id');
-    await _db.from('conversations').update({'e2ee_enabled': true, 'e2ee_key_version': epoch, 'e2ee_rotation_pending': false}).eq('id', conversationId);
+    await _db.rpc('nali_publish_e2ee_epoch', params: {'p_conversation_id': conversationId, 'p_epoch': epoch});
   }
 
   Future<void> initializeConversation(String conversationId) async {
