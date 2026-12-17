@@ -7,6 +7,7 @@ import 'package:nali/services/dj_service.dart';
 import 'package:nali/pages/browse_page.dart';
 import 'package:nali/pages/home_page.dart';
 import 'package:nali/pages/library_page.dart';
+import 'package:nali/screens/social_hub_screen.dart';
 import 'package:nali/pages/search_page.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/mini_player.dart';
@@ -44,8 +45,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     final pages = <Widget>[HomePage()];
     if (_showBrowse) pages.add(BrowsePage());
     pages.add(LibraryPage());
-    if (DjService.instance.placement == 'nav') pages.add(DjPlayerPage());
+    pages.add(const SocialHubScreen());
     pages.add(SearchPage());
+    if (DjService.instance.placement == 'nav') pages.add(DjPlayerPage());
     return pages;
   }
 
@@ -53,8 +55,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     final labels = <String>['Home'];
     if (_showBrowse) labels.add('Browse');
     labels.add('Library');
-    if (DjService.instance.placement == 'nav') labels.add('Radio');
+    labels.add('Chats');
     labels.add('Search');
+    if (DjService.instance.placement == 'nav') labels.add('Radio');
     return labels;
   }
 
@@ -62,8 +65,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     final icons = <IconData>[Icons.home_rounded];
     if (_showBrowse) icons.add(Icons.grid_view_rounded);
     icons.add(Icons.library_music_rounded);
-    if (DjService.instance.placement == 'nav') icons.add(Icons.radio_rounded);
+    icons.add(Icons.chat_bubble_rounded);
     icons.add(Icons.search_rounded);
+    if (DjService.instance.placement == 'nav') icons.add(Icons.radio_rounded);
     return icons;
   }
 
@@ -73,15 +77,15 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
 
   /// Home + Library indices when Browse is hidden: 0, 1
   List<int> get _collapsedMain {
-    if (_showBrowse) return const [0, 2];
-    return const [0, 1];
+    if (_showBrowse) return const [0, 2, 3];
+    return const [0, 1, 2];
   }
 
   int get _searchIdx {
     var i = 1; // after Home
     if (_showBrowse) i++;
     i++; // Library
-    if (DjService.instance.placement == 'nav') i++; // Radio
+    i++; // Social Hub
     return i; // Search
   }
 
@@ -90,6 +94,8 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     var i = 1;
     if (_showBrowse) i++;
     i++; // Library
+    i++; // Social Hub
+    i++; // Search
     return i;
   }
 
@@ -301,7 +307,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                 child: Text('YOUR SPACE', style: TextStyle(color: Colors.white38,
                   fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.5)),
               ),
-              for (final i in const [0, 4, 3, 1, 2]) _desktopNavItem(i),
+              for (final i in List<int>.generate(_dynamicLabels.length, (index) => index)) _desktopNavItem(i),
               const Spacer(),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
