@@ -48,6 +48,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _showListening = true;
+  bool _socialAiMessageAccess = false;
   bool _appleCanvas = false;
   bool _spotifyCanvas = false;
   bool _externalCanvas = true;
@@ -95,6 +96,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadLyraSettings();
+    _loadSocialAiPrivacy();
     SupabaseService.getProfile().then((profile) {
       if (mounted && profile != null) setState(() {
         _showListening = profile['show_listening'] != false;
@@ -115,6 +117,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SpotifyService.instance.load().then((_) {
       if (mounted) setState(() {});
     });
+  }
+
+  String get _socialAiPrivacyKey =>
+      'nali_social_ai_read_messages_${SupabaseService.kokoro.auth.currentUser?.id ?? 'guest'}';
+
+  Future<void> _loadSocialAiPrivacy() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _socialAiMessageAccess = prefs.getBool(_socialAiPrivacyKey) ?? false);
+  }
+
+  Future<void> _setSocialAiPrivacy(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_socialAiPrivacyKey, enabled);
+    if (mounted) setState(() => _socialAiMessageAccess = enabled);
   }
 
   Future<void> _loadLyraSettings() async {
@@ -1142,6 +1158,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _incompleteNote(t('La recuperación de contraseña y el cierre de sesión ya están conectados. Cambio entre varias cuentas y eliminación de cuenta siguen pendientes de un flujo seguro de backend.', 'Password recovery and sign-out are connected. Multi-account switching and account deletion still require a secure backend flow.')),
               ],
               if (widget.category == 'privacy') ...[
+                _section(t('Privacidad de Lyra AI', 'Lyra AI privacy')),
+                LiquidGlass(borderRadius: BorderRadius.circular(14), child: SwitchListTile(
+                  activeColor: const Color(0xfffc3c44),
+                  title: Text(t('Permitir resúmenes de conversaciones', 'Allow conversation summaries'), style: const TextStyle(color: Colors.white)),
+                  subtitle: Text(t('Desactivado por defecto. Lyra solo recibirá el chat que elijas resumir manualmente.', 'Off by default. Lyra only receives the chat you manually choose to summarize.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                  value: _socialAiMessageAccess,
+                  onChanged: _setSocialAiPrivacy,
+                )),
                 _section(t('Privacidad del perfil', 'Profile privacy')),
 
                 SwitchListTile(
