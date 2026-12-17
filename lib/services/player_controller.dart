@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:nali/services/dj_service.dart';
@@ -37,6 +38,9 @@ class PlayerController extends ChangeNotifier {
   bool get _usesNativePlayer => NativePlayerBridge.instance.supported;
 
   void _applyNativeState(Map<String, dynamic> state) {
+    final previousPosition = position;
+    final previousPlaying = isPlaying;
+    final previousSongKey = currentSong == null ? null : _songKey(currentSong!);
     currentSong = state['current'] == null
         ? null
         : Map<String, dynamic>.from(state['current'] as Map);
@@ -48,6 +52,8 @@ class PlayerController extends ChangeNotifier {
     duration = Duration(milliseconds: (state['durationMs'] as num?)?.toInt() ?? 0);
     shuffleMode = state['shuffle'] == true;
     repeatMode = (state['repeatMode'] as num?)?.toInt() ?? 0;
+    _trackListeningDelta(previousPosition, previousPlaying, previousSongKey);
+    if (previousPlaying && !isPlaying) unawaited(_flushListeningTime());
     notifyListeners();
   }
 
@@ -83,7 +89,11 @@ class PlayerController extends ChangeNotifier {
     });
     p.onPositionChanged.listen((pos) {
       if (_usingB == isB) {
+        final previousPosition = position;
+        final previousPlaying = isPlaying;
+        final previousSongKey = currentSong == null ? null : _songKey(currentSong!);
         position = pos;
+        _trackListeningDelta(previousPosition, previousPlaying, previousSongKey);
         // near end, ensure next is ready
         if (duration.inMilliseconds > 0 &&
             pos.inMilliseconds > duration.inMilliseconds - 4000) {
@@ -113,6 +123,91 @@ class PlayerController extends ChangeNotifier {
   int _playRequestToken = 0;
   Future<void> _audioMutation = Future<void>.value();
   int _preloadedIndex = -1;
+  Duration _lastTrackedPosition = Duration.zero;
+  DateTime? _lastTrackedAt;
+  String? _trackedSongKey;
+  String? _trackedSongId;
+  String? _trackedTitle;
+  String? _trackedArtist;
+  int _unflushedListeningSeconds = 0;
+  int _unflushedListeningMilliseconds = 0;
+  DateTime? _listeningSegmentStartedAt;
+  bool _listeningFlushInFlight = false;
+  final List<Map<String, dynamic>> _pendingListeningEvents = []; 
+
+  void _trackListeningDelta(Duration previousPosition, bool wasPlaying, String? previousSongKey) {
+    final now = DateTime.now();
+    final song = currentSong;
+    final key = song == null ? null : _songKey(song);
+    if (key != _trackedSongKey) {
+      _unflushedListeningSeconds += _unflushedListeningMilliseconds ~/ 1000;
+      _unflushedListeningMilliseconds %= 1000;
+      unawaited(_flushListeningTime());
+      _trackedSongKey = key;
+      _trackedSongId = song == null ? null : (song['id'] ?? key).toString();
+      _trackedTitle = song == null ? null : (song['title'] ?? '').toString();
+      _trackedArtist = song == null ? null : (song['artist'] ?? '').toString();
+      _lastTrackedPosition = position;
+      _lastTrackedAt = now;
+      _listeningSegmentStartedAt = now;
+      return;
+    }
+    final lastAt = _lastTrackedAt;
+    final lastPos = _lastTrackedPosition;
+    if (isPlaying && lastAt != null && wasPlaying && lastPos != Duration.zero) {
+      final wall = now.difference(lastAt).inMilliseconds;
+      final played = position.inMilliseconds - lastPos.inMilliseconds;
+      // Ignore seeks, buffering jumps and stale events; count only observed playback.
+      if (wall > 0 && wall <= 5000 && played > 0 && played <= 5000) {
+        _unflushedListeningMilliseconds += min(wall, played);
+        if (_unflushedListeningMilliseconds >= 1000) {
+          _unflushedListeningSeconds += _unflushedListeningMilliseconds ~/ 1000;
+          _unflushedListeningMilliseconds %= 1000;
+        }
+      }
+    }
+    _lastTrackedPosition = position;
+    _lastTrackedAt = now;
+    if (_unflushedListeningSeconds >= 30) unawaited(_flushListeningTime());
+  }
+
+  Future<void> _flushListeningTime() async {
+    if (_listeningFlushInFlight) return;
+    if (_unflushedListeningSeconds > 0 && _trackedSongKey != null) {
+      _pendingListeningEvents.add({
+        'user_id': SupabaseService.kokoro.auth.currentUser?.id,
+        'song_id': _trackedSongId,
+        'title': _trackedTitle ?? '',
+        'artist': _trackedArtist ?? '',
+        'seconds_listened': _unflushedListeningSeconds,
+        'started_at': (_listeningSegmentStartedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      });
+      _unflushedListeningSeconds = 0;
+      _listeningSegmentStartedAt = DateTime.now();
+    }
+    if (_pendingListeningEvents.isEmpty) return;
+    final uid = SupabaseService.kokoro.auth.currentUser?.id;
+    if (uid == null) return;
+    _listeningFlushInFlight = true;
+    try {
+      final privacy = await SupabaseService.kokoro.from('friend_locations').select('share_listening_hours,share_top_artist,share_top_song').eq('user_id', uid).maybeSingle();
+      if (privacy?['share_listening_hours'] != true && privacy?['share_top_artist'] != true && privacy?['share_top_song'] != true) {
+        _pendingListeningEvents.clear();
+        return;
+      }
+      while (_pendingListeningEvents.isNotEmpty) {
+        final event = Map<String, dynamic>.from(_pendingListeningEvents.first);
+        event['user_id'] = uid;
+        await SupabaseService.kokoro.from('listening_time_events').insert(event);
+        _pendingListeningEvents.removeAt(0);
+      }
+    } catch (e) {
+      debugPrint('listening time sync: $e');
+    } finally {
+      _listeningFlushInFlight = false;
+      if (_unflushedListeningSeconds >= 30) unawaited(_flushListeningTime());
+    }
+  }
 
   Map<String, dynamic>? currentSong;
   Map<String, dynamic>? get current => currentSong;
@@ -676,7 +771,9 @@ class PlayerController extends ChangeNotifier {
       }
     } catch (_) {}
     try {
+      final uid = SupabaseService.kokoro.auth.currentUser?.id;
       await SupabaseService.kokoro.from('song_plays').insert({
+        if (uid != null) 'user_id': uid,
         'song_id': (song['id'] ?? '').toString(),
         'title': (song['title'] ?? '').toString(),
         'artist': (song['artist'] ?? '').toString(),
@@ -707,6 +804,7 @@ class PlayerController extends ChangeNotifier {
       _playRequestToken++;
       await _active.pause();
       isPlaying = false;
+      unawaited(_flushListeningTime());
     } else {
       await _active.resume();
       isPlaying = true;
@@ -719,6 +817,7 @@ class PlayerController extends ChangeNotifier {
     _playRequestToken++;
     await _active.pause();
     isPlaying = false;
+    unawaited(_flushListeningTime());
     notifyListeners();
     // Fire-and-forget DJ voice clip
     // ignore: unawaited_futures
