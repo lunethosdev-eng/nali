@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -10,10 +12,14 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
+import 'package:image/image.dart' as img;
 
 import '../services/social_gif_service.dart';
 import '../services/ai_service.dart';
 import '../services/social_e2ee_service.dart';
+import '../services/social_download_service.dart';
+import '../services/social_gif_community_service.dart';
+import '../widgets/social/social_story_editor.dart';
 import 'private_friends_map_screen.dart';
 
 /// Flutter entry point for Nali's existing friends, messaging and stories tables.
@@ -128,8 +134,16 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
               avatarUrl = profile?['avatar_url']?.toString();
             }
           }
-          final nickname = localPrefs.getString('nali_chat_nickname_${uid}_${conv['id']}');
-          if (nickname != null && nickname.trim().isNotEmpty && conv['is_group'] != true) title = nickname.trim();
+          if (conv['is_group'] != true) {
+            final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', conv['id']).neq('user_id', uid).limit(1);
+            if (members.isNotEmpty) {
+              final alias = await _db.from('nali_chat_nicknames').select('nickname').eq('owner_id', uid).eq('peer_id', members.first['user_id']).maybeSingle();
+              final nickname = alias?['nickname']?.toString();
+              if (nickname != null && nickname.trim().isNotEmpty) title = nickname.trim();
+            }
+          }
+          final nicknameFallback = localPrefs.getString('nali_chat_nickname_${uid}_${conv['id']}');
+          if (title.isNotEmpty == false && nicknameFallback != null && nicknameFallback.trim().isNotEmpty) title = nicknameFallback.trim();
           chatRows.add({...Map<String, dynamic>.from(conv), 'title': title.isEmpty ? (conv['is_group'] == true ? 'Grupo' : 'Chat') : title,
             'avatar_url': avatarUrl, 'last_message': last.isEmpty ? null : last.first});
         }
@@ -139,8 +153,34 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
           return right.compareTo(left);
         });
       }
-      final stories = await _db.from('stories').select('id,user_id,media_url,media_type,caption,background,expires_at,created_at,audience').gt('expires_at', DateTime.now().toUtc().toIso8601String()).order('created_at', ascending: false).limit(80);
-      final storyUserIds = stories.map((row) => row['user_id'].toString()).toSet().toList();
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final stories = await _db.from('stories').select('id,user_id,media_url,media_type,caption,background,expires_at,created_at,audience').gt('expires_at', nowIso).order('created_at', ascending: false).limit(80);
+      final thoughts = await _db.from('social_thoughts').select('id,user_id,text,song_title,song_artist,song_cover_url,song_provider,song_track_id,lyrics_lrc,song_position_ms,editor_data,expires_at,created_at').gt('expires_at', nowIso).order('created_at', ascending: false).limit(80);
+      final thoughtRows = thoughts.map((raw) {
+        final row = Map<String, dynamic>.from(raw);
+        final editor = row['editor_data'] is Map ? Map<String, dynamic>.from(row['editor_data'] as Map) : <String, dynamic>{};
+        editor['song'] = row['song_title'];
+        editor['artist'] = row['song_artist'];
+        editor['cover'] = row['song_cover_url'];
+        editor['provider'] = row['song_provider'];
+        editor['track_id'] = row['song_track_id'];
+        editor['lyrics_lrc'] = row['lyrics_lrc'];
+        editor['song_position_ms'] = row['song_position_ms'];
+        return <String, dynamic>{
+          'id': row['id'], 'user_id': row['user_id'], 'media_url': '', 'media_type': 'text',
+          'content_kind': 'thought', 'caption': row['text'], 'background': jsonEncode(editor),
+          'expires_at': row['expires_at'], 'created_at': row['created_at'], 'audience': 'friends',
+        };
+      }).toList();
+      final socialItems = <Map<String, dynamic>>[
+        ...stories.map((row) => Map<String, dynamic>.from(row)..['content_kind'] = 'story'),
+        ...thoughtRows,
+      ]..sort((a, b) {
+        final left = DateTime.tryParse(a['created_at']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final right = DateTime.tryParse(b['created_at']?.toString() ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return right.compareTo(left);
+      });
+      final storyUserIds = socialItems.map((row) => row['user_id'].toString()).toSet().toList();
       final storyProfiles = <String, Map<String, dynamic>>{};
       if (storyUserIds.isNotEmpty) {
         final profiles = await _db.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', storyUserIds);
@@ -153,20 +193,22 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
         activity = await Future.wait([
           _db.from('messages').select('id').eq('sender_id', uid).isFilter('deleted_at', null),
           _db.from('stories').select('id').eq('user_id', uid),
+          _db.from('social_thoughts').select('id').eq('user_id', uid),
           _db.from('story_reactions').select('id').eq('user_id', uid),
+          _db.from('social_thought_reactions').select('id').eq('user_id', uid),
           _db.from('friendships').select('id').eq('status', 'accepted').or('requester_id.eq.$uid,addressee_id.eq.$uid'),
         ]);
       } catch (_) {
-        activity = [<dynamic>[], <dynamic>[], <dynamic>[], <dynamic>[]];
+        activity = [<dynamic>[], <dynamic>[], <dynamic>[], <dynamic>[], <dynamic>[], <dynamic>[]];
       }
       if (!mounted) return;
       setState(() {
         _friends = accepted.map((e) => {...e, 'profile': e['profile']}).toList();
         _requests = incoming.map((e) => {...e, 'profile': e['profile']}).toList();
-        _stories = stories.map((e) => Map<String, dynamic>.from(e)).toList();
+        _stories = socialItems;
         _storyProfiles = storyProfiles;
         _chats = chatRows;
-        _activityStats = {'messages': activity[0].length, 'stories': activity[1].length, 'reactions': activity[2].length, 'friends': activity[3].length};
+        _activityStats = {'messages': activity[0].length, 'stories': activity[1].length + activity[2].length, 'reactions': activity[3].length + activity[4].length, 'friends': activity[5].length};
       });
     } catch (e) {
       if (mounted) setState(() => _error = 'No se pudieron cargar las funciones sociales: $e');
@@ -332,7 +374,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                         label: label,
                         imageUrl: profile['avatar_url']?.toString(),
                         onTap: () => _showStory(story),
-                        isThought: story['media_type'] == 'text',
+                        isThought: story['content_kind'] == 'thought',
                         expiresAt: story['expires_at']?.toString(),
                       );
                     }),
@@ -720,54 +762,38 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 
   Future<void> _createStory() async {
     if (_uid == null) return;
-    final caption = TextEditingController();
-    XFile? media;
-    String mediaType = 'text';
-    String audience = 'friends';
-    final choice = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context, isScrollControlled: true, backgroundColor: const Color(0xff17171d),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (sheetContext) => StatefulBuilder(builder: (context, refresh) => SafeArea(child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 16, 18, MediaQuery.of(context).viewInsets.bottom + 18),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Crear historia', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 14),
-          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white.withOpacity(.05), borderRadius: BorderRadius.circular(18)), child: Column(children: [
-            if (media != null) Row(children: [const Icon(Icons.attach_file, color: Colors.white70), const SizedBox(width: 8), Expanded(child: Text(media!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))), IconButton(onPressed: () => refresh(() { media = null; mediaType = 'text'; }), icon: const Icon(Icons.close, color: Colors.white54))]),
-            TextField(controller: caption, maxLength: 500, minLines: 3, maxLines: 6, style: const TextStyle(color: Colors.white), onChanged: (_) => refresh(() {}), decoration: const InputDecoration(border: InputBorder.none, hintText: 'Comparte una foto, un video o un pensamiento…', hintStyle: TextStyle(color: Colors.white38))),
-            Row(children: [
-              TextButton.icon(onPressed: () async { final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90); if (f != null) refresh(() { media = f; mediaType = 'image'; }); }, icon: const Icon(Icons.image_outlined), label: const Text('Foto')),
-              TextButton.icon(onPressed: () async { final f = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60)); if (f != null) refresh(() { media = f; mediaType = 'video'; }); }, icon: const Icon(Icons.videocam_outlined), label: const Text('Video')),
-            ]),
-          ])),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(value: audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede verla', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Todos'))], onChanged: (v) => refresh(() => audience = v ?? 'friends')),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: FilledButton(onPressed: caption.text.trim().isEmpty && media == null ? null : () => Navigator.pop(sheetContext, {'caption': caption.text.trim(), 'audience': audience, 'media': media, 'type': mediaType}), child: const Text('Publicar · 24 horas'))),
-        ]),
-      ))),
-    );
-    caption.dispose();
-    if (choice == null || _uid == null) return;
+    final draft = await showSocialStoryEditor(context);
+    if (draft == null || _uid == null) return;
     String path = '';
-    final file = choice['media'] as XFile?;
     try {
-      if (file != null) {
-        final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : (choice['type'] == 'video' ? 'mp4' : 'jpg');
+      if (draft.media != null) {
+        final file = draft.media!;
+        final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : (draft.mediaType == 'video' ? 'mp4' : 'jpg');
         path = 'story/$_uid/${DateTime.now().microsecondsSinceEpoch}.$ext';
         await _uploadMedia(file, path);
-        // Preserve a private on-device copy after the 24-hour remote expiry.
-        final docs = await getApplicationDocumentsDirectory();
-        final archive = Directory('${docs.path}/Nali/Stories');
-        await archive.create(recursive: true);
-        await File(file.path).copy('${archive.path}/${DateTime.now().microsecondsSinceEpoch}.$ext');
       }
-      final text = (choice['caption'] ?? '').toString();
-      await _db.from('stories').insert({'user_id': _uid, 'media_url': path, 'media_type': choice['type'], 'caption': text, 'background': text, 'audience': choice['audience'], 'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String()});
+      if (draft.kind == 'thought') {
+        final meta = Map<String, dynamic>.from(jsonDecode(draft.background) as Map);
+        await _db.from('social_thoughts').insert({
+          'user_id': _uid, 'text': draft.caption,
+          'song_title': meta['song'], 'song_artist': meta['artist'],
+          'song_cover_url': meta['cover'], 'song_provider': meta['provider'], 'song_track_id': meta['track_id'],
+          'lyrics_lrc': meta['lyrics_lrc'], 'song_position_ms': meta['song_position_ms'] ?? 0,
+          'editor_data': meta,
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+        });
+      } else {
+        await _db.from('stories').insert({
+          'user_id': _uid, 'media_url': path, 'media_type': draft.mediaType,
+          'caption': draft.caption, 'background': draft.background,
+          'audience': draft.audience,
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+        });
+      }
       await _loadAll();
     } catch (e) {
       if (path.isNotEmpty) { try { await _db.storage.from('social-media').remove([path]); } catch (_) {} }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo publicar la historia: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo publicar: $e')));
     }
   }
 
@@ -790,20 +816,36 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     showDialog(context: context, builder: (dialogContext) => Dialog(
       backgroundColor: const Color(0xff17171d),
       child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text((story['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white, fontSize: 18)),
-        const SizedBox(height: 12),
-        if (story['media_type'] == 'text')
-          Text((story['background'] ?? '').toString(), style: const TextStyle(color: Colors.white70))
-        else if (mediaUrl != null && story['media_type'] == 'image')
-          ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(mediaUrl!, fit: BoxFit.contain, height: 420, errorBuilder: (_, __, ___) => const Text('No se pudo cargar la foto', style: TextStyle(color: Colors.white70))))
-        else if (mediaUrl != null)
-          _SocialVideoPreview(url: mediaUrl!),
+        if (story['content_kind'] == 'thought')
+          _SocialThoughtViewer(story: story)
+        else ...[
+          Text((story['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white, fontSize: 18)),
+          const SizedBox(height: 12),
+          if (story['media_type'] == 'text')
+            Text((story['caption'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 17))
+          else if (mediaUrl != null && story['media_type'] == 'image')
+            ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 420, child: Stack(fit: StackFit.expand, children: [
+              Image.network(mediaUrl!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Text('No se pudo cargar la foto', style: TextStyle(color: Colors.white70)))),
+              _SocialStoryDecorations(background: story['background']?.toString() ?? ''),
+              Positioned(left: 10, right: 10, top: 10, child: _SocialStorySongPill(background: story['background']?.toString() ?? '')),
+            ])))
+          else if (mediaUrl != null)
+            SizedBox(height: 420, child: Stack(fit: StackFit.expand, children: [
+              _SocialVideoPreview(url: mediaUrl!),
+              _SocialStoryDecorations(background: story['background']?.toString() ?? ''),
+              Positioned(left: 10, right: 10, top: 10, child: _SocialStorySongPill(background: story['background']?.toString() ?? '')),
+            ])),
+        ],
         const SizedBox(height: 14),
         Wrap(spacing: 8, children: ['❤️', '😂', '🔥', '👏'].map((emoji) => ActionChip(
           label: Text(emoji),
           onPressed: () async {
             try {
-              await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+              if (story['content_kind'] == 'thought') {
+                await _db.from('social_thought_reactions').insert({'thought_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+              } else {
+                await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+              }
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reacción enviada.')));
             } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo reaccionar: $e'))); }
             if (dialogContext.mounted) Navigator.pop(dialogContext);
@@ -834,6 +876,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   final Stopwatch _recordStopwatch = Stopwatch();
   Timer? _recordTicker;
   Duration _recordElapsed = Duration.zero;
+  StreamSubscription<Amplitude>? _amplitudeSubscription;
+  final List<double> _waveSamples = [];
+  bool _oneTimeMode = false;
   List<Map<String, dynamic>> _messages = [];
   bool _sending = false;
   bool _recording = false;
@@ -854,7 +899,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: (payload) {
         final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
         if (row['conversation_id'] == widget.conversationId && mounted) _load();
-      }).subscribe();
+      })
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'nali_chat_nicknames', callback: (_) { if (mounted) _loadNickname(); })
+      .subscribe();
   }
 
   @override
@@ -863,6 +910,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _text.dispose();
     _messageScroll.dispose();
     _recordTicker?.cancel();
+    _amplitudeSubscription?.cancel();
     _recorder.dispose();
     _voicePlayer.dispose();
     for (final file in _decryptedTempFiles) { unawaited(file.delete().then<void>((_) {}).catchError((_) {})); }
@@ -873,11 +921,20 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       'nali_chat_nickname_${_db.auth.currentUser?.id ?? 'guest'}_${widget.conversationId}';
 
   Future<void> _loadNickname() async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid != null) {
+      try {
+        final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
+        final peer = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
+        if (peer.isNotEmpty) {
+          final row = await _db.from('nali_chat_nicknames').select('nickname').eq('owner_id', uid).eq('peer_id', peer).maybeSingle();
+          if (row != null && mounted) { setState(() => _displayTitle = row['nickname'].toString()); return; }
+        }
+      } catch (_) { /* Keep local fallback until the phase-02 migration is applied. */ }
+    }
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_nicknameKey);
-    if (mounted && saved != null && saved.trim().isNotEmpty) {
-      setState(() => _displayTitle = saved.trim());
-    }
+    if (mounted && saved != null && saved.trim().isNotEmpty) setState(() => _displayTitle = saved.trim());
   }
 
   Future<void> _changeNickname() async {
@@ -902,6 +959,21 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     );
     controller.dispose();
     if (value == null || value.trim().isEmpty) return;
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
+    final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
+    final peer = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
+    if (peer.isEmpty) return;
+    try {
+      await _db.from('nali_chat_nicknames').upsert({
+        'owner_id': uid, 'peer_id': peer, 'nickname': value.trim(), 'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'owner_id,peer_id');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo sincronizar el apodo. Aplica la migración Social Phase 02. $e')));
+      return;
+    }
+    // The notice is deliberately generic: the alias itself remains private to its author.
+    try { await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': 'Actualizó el apodo que se muestra en su dispositivo.', 'message_type': 'system'}); } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_nicknameKey, value.trim());
     if (mounted) setState(() => _displayTitle = value.trim());
@@ -912,7 +984,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       await SocialE2eeService.instance.initializeConversation(widget.conversationId);
       final conversation = await _db.from('conversations').select('is_group').eq('id', widget.conversationId).single();
       _isGroup = conversation['is_group'] == true;
-      final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
+      final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature,one_time,opened_at,media_object_path').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
       final mapped = <Map<String, dynamic>>[];
       for (final raw in rows) {
         var row = Map<String, dynamic>.from(raw);
@@ -921,13 +993,19 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           catch (_) { row['body'] = '🔒 No se pudo descifrar en este dispositivo'; row['is_encrypted'] = true; }
         }
         final type = row['message_type']?.toString();
-        final path = (row['media_url'] ?? row['attachment_url'] ?? '').toString();
-        if (row['encryption_version'] != null && path.isNotEmpty && !path.startsWith('http') && (type == 'image' || type == 'video' || type == 'voice' || type == 'file')) {
+        if (row['one_time'] == true && row['sender_id'] != _db.auth.currentUser?.id) {
+          if (row['opened_at'] != null) continue;
+          row['one_time_locked'] = true;
+          mapped.add(row);
+          continue;
+        }
+        final path = (row['media_url'] ?? row['attachment_url'] ?? row['media_object_path'] ?? '').toString();
+        if (row['encryption_version'] != null && path.isNotEmpty && !path.startsWith('http') && (type == 'image' || type == 'video' || type == 'voice' || type == 'file' || type == 'gif')) {
           try {
             final encryptedBytes = await _db.storage.from('social-media').download(path);
             final clearBytes = await SocialE2eeService.instance.decryptFile(widget.conversationId, ((row['file_epoch'] ?? row['encryption_key_version']) as num).toInt(), encryptedBytes);
             final temp = await getTemporaryDirectory();
-            final extension = (row['file_ext'] ?? (type == 'video' ? 'mp4' : type == 'voice' ? 'm4a' : type == 'file' ? 'bin' : 'jpg')).toString();
+            final extension = (row['file_ext'] ?? (type == 'video' ? 'mp4' : type == 'voice' ? 'm4a' : type == 'file' ? 'bin' : type == 'gif' ? 'gif' : 'jpg')).toString();
             final localPath = '${temp.path}/nali_e2ee_${row['id']}.$extension';
             final localFile = File(localPath);
             await localFile.writeAsBytes(clearBytes, flush: true);
@@ -935,7 +1013,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
             row['local_media_path'] = localPath;
             if (type == 'voice') row['resolved_media_url'] = localPath;
           } catch (_) { row['media_error'] = true; }
-        } else if (path.isNotEmpty && !path.startsWith('http') && (type == 'image' || type == 'video' || type == 'voice' || type == 'file')) {
+        } else if (path.isNotEmpty && !path.startsWith('http') && (type == 'image' || type == 'video' || type == 'voice' || type == 'file' || type == 'gif')) {
           try {
             final signed = await _db.storage.from('social-media').createSignedUrl(path, 3600);
             row['signed_media_url'] = signed;
@@ -1198,7 +1276,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     setState(() => _sending = true);
     try {
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': body, 'message_type': 'text'});
-      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Mensaje cifrado', 'message_type': 'text', ...encrypted});
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Mensaje cifrado', 'message_type': 'text', 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      setState(() => _oneTimeMode = false);
       _text.clear();
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar: $e'))); }
@@ -1219,7 +1298,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final encryptedBytes = await SocialE2eeService.instance.encryptFile(widget.conversationId, await file.readAsBytes());
       await _db.storage.from('social-media').uploadBinary(path, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream'));
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': video ? 'Video' : 'Foto', 'message_type': video ? 'video' : 'image', 'media_url': path, 'file_epoch': epoch, 'file_ext': ext});
-      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Archivo cifrado', 'message_type': 'encrypted', ...encrypted});
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Archivo cifrado', 'message_type': 'encrypted', 'media_object_path': path, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el archivo: $e'))); }
     finally { if (mounted) setState(() => _sending = false); }
@@ -1230,8 +1310,23 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     if (uid == null || _sending) return;
     setState(() => _sending = true);
     try {
-      final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': gif.title.isEmpty ? 'GIF' : gif.title, 'message_type': 'gif', 'media_url': gif.gifUrl});
-      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 GIF cifrado', 'message_type': 'gif', ...encrypted});
+      Map<String, dynamic> payload;
+      String? communityObjectPath;
+      if (gif.id.startsWith('community:')) {
+        final gifId = gif.id.substring('community:'.length);
+        final row = await _db.from('social_gifs').select('storage_path').eq('id', gifId).eq('status', 'approved').single();
+        final bytes = await _db.storage.from('social-media').download(row['storage_path'].toString());
+        final objectPath = 'chat/${widget.conversationId}/$uid/gif_${DateTime.now().microsecondsSinceEpoch}.nali';
+        communityObjectPath = objectPath;
+        final epoch = await SocialE2eeService.instance.currentEpoch(widget.conversationId);
+        final encryptedBytes = await SocialE2eeService.instance.encryptFile(widget.conversationId, bytes);
+        await _db.storage.from('social-media').uploadBinary(objectPath, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream'));
+        payload = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': gif.title, 'message_type': 'gif', 'media_url': objectPath, 'file_epoch': epoch, 'file_ext': 'gif'});
+      } else {
+        payload = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': gif.title.isEmpty ? 'GIF' : gif.title, 'message_type': 'gif', 'media_url': gif.gifUrl});
+      }
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 GIF cifrado', 'message_type': 'encrypted', 'media_object_path': communityObjectPath, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...payload});
+      setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el GIF: $e'))); }
     finally { if (mounted) setState(() => _sending = false); }
@@ -1242,6 +1337,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     List<SocialGif> results = [];
     bool loading = false;
     bool showingFavorites = false;
+    bool showingCommunity = false;
+    List<CommunityGif> communityResults = [];
+    final communityUrls = <String, String>{};
+    Set<String> communityFavoriteIds = {};
     String? error;
 
     await showModalBottomSheet<void>(
@@ -1253,6 +1352,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           Future<void> search() async {
             if (query.text.trim().isEmpty) return;
             showingFavorites = false;
+            showingCommunity = false;
             refresh(() { loading = true; error = null; });
             try {
               final found = await SocialGifService.instance.search(query.text);
@@ -1262,6 +1362,37 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
             } finally {
               refresh(() => loading = false);
             }
+          }
+
+          Future<void> loadCommunity({bool favoritesOnly = false}) async {
+            refresh(() { loading = true; showingCommunity = true; showingFavorites = favoritesOnly; error = null; });
+            try {
+              final rows = await SocialGifCommunityService.instance.popular(limit: 60);
+              final favorites = await SocialGifCommunityService.instance.favoriteIds();
+              final selected = favoritesOnly ? rows.where((gif) => favorites.contains(gif.id)).toList() : rows;
+              communityFavoriteIds = favorites.toSet();
+              communityResults = selected;
+              communityUrls.clear();
+              for (final gif in selected.take(24)) {
+                try { communityUrls[gif.id] = await SocialGifCommunityService.instance.signedPreviewUrl(gif); } catch (_) {}
+              }
+            } catch (e) { refresh(() => error = 'No se pudo cargar la comunidad: $e'); }
+            finally { refresh(() => loading = false); }
+          }
+
+          Future<void> uploadCommunityGif() async {
+            final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif'], withData: true);
+            if (result == null || result.files.single.bytes == null) return;
+            final file = result.files.single;
+            try {
+              final decoded = img.decodeImage(file.bytes!);
+              if (decoded == null) throw Exception('No se pudo leer el GIF.');
+              final previewWidth = decoded.width > 480 ? 480 : decoded.width;
+              final preview = img.copyResize(decoded, width: previewWidth);
+              final previewBytes = Uint8List.fromList(img.encodeJpg(preview, quality: 72));
+              await SocialGifCommunityService.instance.submit(title: file.name.replaceAll(RegExp(r'\.gif$', caseSensitive: false), ''), bytes: file.bytes!, width: decoded.width, height: decoded.height, previewBytes: previewBytes);
+              refresh(() => error = 'GIF enviado a revisión. Aparecerá cuando sea aprobado.');
+            } catch (e) { refresh(() => error = e.toString().replaceFirst('Exception: ', '')); }
           }
 
           return SafeArea(
@@ -1291,8 +1422,19 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                           icon: const Icon(Icons.arrow_forward, color: Colors.white),
                         ),
                         IconButton(
+                          tooltip: 'GIFs de la comunidad',
+                          onPressed: loading ? null : () => loadCommunity(),
+                          icon: Icon(Icons.people_alt_outlined, color: showingCommunity ? const Color(0xffc9c5ff) : Colors.white70),
+                        ),
+                        IconButton(
+                          tooltip: 'Publicar GIF',
+                          onPressed: uploadCommunityGif,
+                          icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white70),
+                        ),
+                        IconButton(
                           tooltip: 'GIF favoritos',
                           onPressed: () async {
+                            if (showingCommunity) { await loadCommunity(favoritesOnly: true); return; }
                             refresh(() { loading = true; showingFavorites = true; error = null; });
                             try {
                               final saved = await SocialGifService.instance.favorites();
@@ -1314,10 +1456,51 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                         child: Text(error!, style: const TextStyle(color: Colors.orangeAccent)),
                       ),
                     Expanded(
-                      child: results.isEmpty
-                          ? Center(
-                              child: Text(showingFavorites ? 'Todavía no guardaste GIFs favoritos.' : 'Busca una reacción o expresión.', style: const TextStyle(color: Colors.white54)),
+                      child: showingCommunity
+                        ? communityResults.isEmpty
+                          ? Center(child: Text(showingFavorites ? 'No tienes GIFs comunitarios favoritos.' : 'La comunidad todavía no tiene GIFs aprobados.', style: const TextStyle(color: Colors.white54)))
+                          : GridView.builder(
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: 1.25),
+                              itemCount: communityResults.length,
+                              itemBuilder: (_, i) {
+                                final gif = communityResults[i];
+                                final url = communityUrls[gif.id];
+                                return Stack(children: [
+                                  Positioned.fill(
+                                    child: InkWell(
+                                      onTap: url == null ? null : () async {
+                                        await SocialGifCommunityService.instance.recordUse(gif.id);
+                                        if (sheetContext.mounted) Navigator.pop(sheetContext);
+                                        _sendGif(SocialGif(id: 'community:${gif.id}', title: gif.title, previewUrl: url, gifUrl: url, width: gif.width, height: gif.height));
+                                      },
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: url == null
+                                          ? const ColoredBox(color: Colors.white10)
+                                          : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white10, child: Icon(Icons.broken_image, color: Colors.white54))),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(left: 6, bottom: 5, child: Text('♥ ${gif.usageCount}', style: const TextStyle(color: Colors.white, fontSize: 10, shadows: [Shadow(color: Colors.black, blurRadius: 4)]))),
+                                  Positioned(
+                                    right: 4,
+                                    top: 4,
+                                    child: IconButton.filledTonal(
+                                      onPressed: () async {
+                                        final next = !communityFavoriteIds.contains(gif.id);
+                                        await SocialGifCommunityService.instance.toggleFavorite(gif.id, next);
+                                        communityFavoriteIds = {...communityFavoriteIds};
+                                        if (next) { communityFavoriteIds.add(gif.id); } else { communityFavoriteIds.remove(gif.id); }
+                                        if (showingFavorites) await loadCommunity(favoritesOnly: true); else refresh(() {});
+                                      },
+                                      icon: Icon(communityFavoriteIds.contains(gif.id) ? Icons.favorite : Icons.favorite_border, size: 17),
+                                    ),
+                                  ),
+                                ]);
+                              },
                             )
+                        : results.isEmpty
+                          ? Center(child: Text(showingFavorites ? 'Todavía no guardaste GIFs favoritos.' : 'Busca una reacción o expresión.', style: const TextStyle(color: Colors.white54)))
                           : GridView.builder(
                               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: 2,
@@ -1428,8 +1611,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         });
         await _db.from('messages').insert({
           'conversation_id': widget.conversationId, 'sender_id': uid,
-          'body': '🔒 Archivo cifrado', 'message_type': 'encrypted', ...payload,
+          'body': '🔒 Archivo cifrado', 'message_type': 'encrypted', 'media_object_path': path, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...payload,
         });
+        setState(() => _oneTimeMode = false);
         await _load();
       } catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1452,6 +1636,13 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         final directory = await getTemporaryDirectory();
         _recordPath = '${directory.path}/nali_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
         await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 96000, sampleRate: 44100), path: _recordPath!);
+        await _amplitudeSubscription?.cancel();
+        _waveSamples.clear();
+        _amplitudeSubscription = _recorder.onAmplitudeChanged(const Duration(milliseconds: 90)).listen((amplitude) {
+          if (!mounted || !_recording) return;
+          final normalized = ((amplitude.current + 60) / 60).clamp(0.06, 1.0).toDouble();
+          setState(() { _waveSamples.add(normalized); if (_waveSamples.length > 48) _waveSamples.removeAt(0); });
+        });
         _recordStopwatch
           ..reset()
           ..start();
@@ -1469,6 +1660,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       return;
     }
     _recordTicker?.cancel();
+    await _amplitudeSubscription?.cancel();
     _recordStopwatch.stop();
     setState(() { _recording = false; _sending = true; });
     try {
@@ -1483,10 +1675,73 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final encryptedBytes = await SocialE2eeService.instance.encryptFile(widget.conversationId, await file.readAsBytes());
       await _db.storage.from('social-media').uploadBinary(objectPath, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream', upsert: false));
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': 'Nota de voz', 'message_type': 'voice', 'media_url': objectPath, 'file_epoch': epoch, 'file_ext': 'm4a'});
-      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Nota de voz cifrada', 'message_type': 'encrypted', ...encrypted});
+      await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Nota de voz cifrada', 'message_type': 'encrypted', 'media_object_path': objectPath, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar la nota de voz: $e'))); }
     finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  Future<void> _openOneTimeMessage(Map<String, dynamic> message) async {
+    final id = message['id'];
+    if (id == null) return;
+    String? ephemeralLocalPath;
+    try {
+      await _db.rpc('nali_claim_one_time_message', params: {'p_message_id': id});
+      final copy = Map<String, dynamic>.from(message);
+      copy['one_time_preview'] = true;
+      final path = (copy['media_url'] ?? copy['attachment_url'] ?? copy['media_object_path'] ?? '').toString();
+      if (path.isNotEmpty && !path.startsWith('http')) {
+        final encryptedBytes = await _db.storage.from('social-media').download(path);
+        final epoch = (copy['file_epoch'] ?? copy['encryption_key_version'] ?? 0) as num;
+        final clear = await SocialE2eeService.instance.decryptFile(widget.conversationId, epoch.toInt(), encryptedBytes);
+        final temp = await getTemporaryDirectory();
+        final ext = (copy['file_ext'] ?? 'bin').toString();
+        final local = File('${temp.path}/nali_once_${copy['id']}.$ext');
+        await local.writeAsBytes(clear, flush: true);
+        ephemeralLocalPath = local.path;
+        copy['local_media_path'] = local.path;
+        if (copy['message_type'] == 'voice') copy['resolved_media_url'] = local.path;
+      }
+      if (!mounted) return;
+      await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xff15161c),
+        child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Row(children: [Icon(Icons.visibility_outlined, color: Colors.white70), SizedBox(width: 8), Text('Visualización única', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))]),
+          const SizedBox(height: 14),
+          _messageContent(copy),
+          const SizedBox(height: 12),
+          const Text('Este contenido se eliminará al cerrar.', style: TextStyle(color: Colors.white54, fontSize: 11)),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))),
+        ])),
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Este mensaje ya no está disponible: $e')));
+    } finally {
+      if (ephemeralLocalPath != null) { try { await File(ephemeralLocalPath!).delete(); } catch (_) {} }
+      try { await _db.rpc('nali_finish_one_time_message', params: {'p_message_id': id}); } catch (_) {}
+      await _load();
+    }
+  }
+
+  Future<void> _downloadAndOpenMessage(Map<String, dynamic> message) async {
+    try {
+      final localPath = message['local_media_path']?.toString();
+      File file;
+      if (localPath != null && await File(localPath).exists()) {
+        final docs = await getApplicationDocumentsDirectory();
+        final folder = Directory('${docs.path}/Nali/Received');
+        await folder.create(recursive: true);
+        final name = (message['file_name'] ?? 'nali_file_${message['id']}').toString().replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        file = await File(localPath).copy('${folder.path}/$name');
+      } else {
+        final path = (message['media_url'] ?? message['attachment_url'] ?? message['media_object_path'] ?? '').toString();
+        file = await SocialDownloadService.instance.downloadStorageObject(path, fileName: message['file_name']?.toString());
+      }
+      await SocialDownloadService.instance.openDownloadedFile(file);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo descargar el archivo: $e')));
+    }
   }
 
   Future<void> _openVideoViewer(String url) async {
@@ -1555,6 +1810,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     final type = message['message_type']?.toString() ?? 'text';
     final media = (message['signed_media_url'] ?? message['media_url'] ?? '').toString();
 
+    if (type == 'system') return Text((message['body'] ?? '').toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 11, fontStyle: FontStyle.italic));
+
     if (type == 'gif' && media.isNotEmpty) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -1562,7 +1819,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: Image.network(
+            child: message['local_media_path'] != null
+              ? Image.file(File(message['local_media_path'].toString()), width: 220, height: 180, fit: BoxFit.cover)
+              : Image.network(
               media,
               width: 220,
               height: 180,
@@ -1576,6 +1835,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           ),
           const SizedBox(height: 4),
           Text((message['body'] ?? 'GIF').toString(), style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          if (message['local_media_path'] != null && message['one_time_preview'] != true) Align(alignment: Alignment.centerRight, child: IconButton(tooltip: 'Descargar GIF', onPressed: () => _downloadAndOpenMessage(message), icon: const Icon(Icons.download_rounded, color: Colors.white70, size: 19))),
         ],
       );
     }
@@ -1657,8 +1917,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       return Row(mainAxisSize: MainAxisSize.min, children: [
         const Icon(Icons.insert_drive_file_outlined, color: Colors.white70),
         const SizedBox(width: 9),
-        Flexible(child: Text((message['file_name'] ?? message['body'] ?? 'Archivo').toString(),
-          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white))),
+        Flexible(child: Text((message['file_name'] ?? message['body'] ?? 'Archivo').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white))),
+        if (message['one_time_preview'] != true) IconButton(tooltip: 'Descargar y abrir', onPressed: () => _downloadAndOpenMessage(message), icon: const Icon(Icons.download_rounded, color: Colors.white70)),
       ]);
     }
 
@@ -1722,8 +1982,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    if (m['encryption_version'] == null) const Text('Mensaje antiguo · sin cifrado E2EE', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
-                    _messageContent(m),
+                    if (m['encryption_version'] == null && m['message_type'] != 'system') const Text('Mensaje antiguo · sin cifrado E2EE', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
+                    if (m['one_time_locked'] == true)
+                      InkWell(onTap: () => _openOneTimeMessage(m), child: const Padding(padding: EdgeInsets.all(10), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.visibility_outlined, color: Colors.white), SizedBox(width: 8), Text('Ver una vez', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))])))
+                    else
+                      _messageContent(m),
                   ]),
                 ),
               );
@@ -1740,12 +2003,17 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                   child: Row(children: [
                     const Icon(Icons.graphic_eq_rounded, color: Colors.redAccent),
                     const SizedBox(width: 8),
-                    Expanded(child: Text('Grabando audio · ${_recordElapsed.inMinutes.toString().padLeft(2, '0')}:${(_recordElapsed.inSeconds % 60).toString().padLeft(2, '0')} / 01:50',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12))),
-                    const Text('●', style: TextStyle(color: Colors.redAccent)),
+                    Expanded(child: SizedBox(height: 34, child: CustomPaint(painter: _VoiceWavePainter(List<double>.from(_waveSamples))))),
+                    const SizedBox(width: 8),
+                    Text('${_recordElapsed.inMinutes.toString().padLeft(2, '0')}:${(_recordElapsed.inSeconds % 60).toString().padLeft(2, '0')} / 01:50', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                   ]),
                 ),
               Row(children: [
+              IconButton(
+                onPressed: _sending || _recording ? null : () => setState(() => _oneTimeMode = !_oneTimeMode),
+                tooltip: _oneTimeMode ? 'Desactivar ver una vez' : 'Activar ver una vez',
+                icon: Icon(Icons.timer_outlined, color: _oneTimeMode ? const Color(0xffff9eaa) : Colors.white54),
+              ),
               IconButton(
                 onPressed: _sending || _recording ? null : _showAttachmentMenu,
                 tooltip: 'Adjuntar',
@@ -1778,6 +2046,140 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       ]),
     );
   }
+}
+
+class _SocialStoryDecorations extends StatelessWidget {
+  final String background;
+  const _SocialStoryDecorations({required this.background});
+  @override
+  Widget build(BuildContext context) {
+    Map<String, dynamic> meta = {};
+    try { final decoded = jsonDecode(background); if (decoded is Map) meta = Map<String, dynamic>.from(decoded); } catch (_) { return const SizedBox.shrink(); }
+    final raw = meta['stickers'];
+    final sticker = raw is List ? raw.whereType<String>().firstWhere((s) => s.isNotEmpty, orElse: () => '') : '';
+    final strokes = raw is List ? raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).where((m) => m['points'] is List).toList() : <Map<String, dynamic>>[];
+    return IgnorePointer(child: Stack(children: [
+      Positioned.fill(child: CustomPaint(painter: _PublishedStoryDrawingPainter(strokes))),
+      if (sticker.isNotEmpty) Positioned(right: 18, top: 78, child: Text(sticker, style: const TextStyle(fontSize: 42))),
+    ]));
+  }
+}
+
+class _PublishedStoryDrawingPainter extends CustomPainter {
+  final List<Map<String, dynamic>> strokes;
+  _PublishedStoryDrawingPainter(this.strokes);
+  @override
+  void paint(Canvas canvas, Size size) {
+    const source = 390.0;
+    final sx = size.width / source; final sy = size.height / source;
+    for (final stroke in strokes) {
+      final raw = stroke['points']; if (raw is! List) continue;
+      final points = raw.whereType<List>().where((p) => p.length >= 2).map((p) => Offset((p[0] as num).toDouble() * sx, (p[1] as num).toDouble() * sy)).toList();
+      if (points.isEmpty) continue;
+      final paint = Paint()..color = Color((stroke['color'] as num?)?.toInt() ?? 0xffb9a7ff)..strokeWidth = ((stroke['width'] as num?)?.toDouble() ?? 4) * ((sx + sy) / 2)..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+      for (var i = 1; i < points.length; i++) canvas.drawLine(points[i - 1], points[i], paint);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _PublishedStoryDrawingPainter oldDelegate) => true;
+}
+
+class _SocialStorySongPill extends StatelessWidget {
+  final String background;
+  const _SocialStorySongPill({required this.background});
+  @override
+  Widget build(BuildContext context) {
+    try {
+      final meta = Map<String, dynamic>.from(jsonDecode(background) as Map);
+      final title = (meta['song'] ?? '').toString();
+      if (title.isEmpty) return const SizedBox.shrink();
+      final lrc = (meta['lyrics_lrc'] ?? '').toString();
+      final lyric = lrc.split(RegExp(r'\r?\n')).where((line) => RegExp(r'^\[\d+:\d+').hasMatch(line)).map((line) => line.replaceFirst(RegExp(r'^\[[^]]+\]'), '').trim()).firstWhere((line) => line.isNotEmpty, orElse: () => '');
+      return Align(alignment: Alignment.topCenter, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9), decoration: BoxDecoration(color: Colors.black.withOpacity(.68), borderRadius: BorderRadius.circular(16)), child: Column(mainAxisSize: MainAxisSize.min, children: [Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.music_note, color: Colors.white, size: 18), const SizedBox(width: 7), Flexible(child: Text('$title · ${(meta['artist'] ?? '').toString()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)))]), if (lyric.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(lyric, maxLines: 2, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 11)))])));
+    } catch (_) { return const SizedBox.shrink(); }
+  }
+}
+
+class _SocialThoughtViewer extends StatefulWidget {
+  final Map<String, dynamic> story;
+  const _SocialThoughtViewer({required this.story});
+  @override
+  State<_SocialThoughtViewer> createState() => _SocialThoughtViewerState();
+}
+
+class _SocialThoughtViewerState extends State<_SocialThoughtViewer> {
+  Timer? _ticker;
+  DateTime _opened = DateTime.now();
+  Map<String, dynamic> _meta = {};
+  List<(Duration, String)> _lines = [];
+  int _active = -1;
+  @override
+  void initState() {
+    super.initState();
+    try {
+      final raw = jsonDecode((widget.story['background'] ?? '{}').toString());
+      if (raw is Map) _meta = Map<String, dynamic>.from(raw);
+    } catch (_) {}
+    final lrc = (_meta['lyrics_lrc'] ?? '').toString();
+    final pattern = RegExp(r'^\[(\d+):(\d+)(?:\.(\d+))?\](.*)$');
+    for (final line in lrc.split(RegExp(r'\r?\n'))) {
+      final match = pattern.firstMatch(line.trim());
+      if (match == null) continue;
+      final fraction = (match.group(3) ?? '0').padRight(3, '0').substring(0, 3);
+      final time = Duration(minutes: int.parse(match.group(1)!), seconds: int.parse(match.group(2)!), milliseconds: int.parse(fraction));
+      final text = match.group(4)?.trim() ?? '';
+      if (text.isNotEmpty) _lines.add((time, text));
+    }
+    _ticker = Timer.periodic(const Duration(milliseconds: 120), (_) => _updateLyric());
+    _updateLyric();
+  }
+  void _updateLyric() {
+    final base = (_meta['song_position_ms'] as num?)?.toInt() ?? 0;
+    final elapsed = DateTime.now().difference(_opened).inMilliseconds;
+    final position = Duration(milliseconds: base + elapsed);
+    var next = -1;
+    for (var i = 0; i < _lines.length; i++) { if (_lines[i].$1 <= position) next = i; else break; }
+    if (mounted && next != _active) setState(() => _active = next);
+  }
+  @override
+  void dispose() { _ticker?.cancel(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    final title = (_meta['song'] ?? '').toString();
+    final artist = (_meta['artist'] ?? '').toString();
+    return Container(width: 320, padding: const EdgeInsets.all(12), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xff29243d), Color(0xff171923)]), borderRadius: BorderRadius.circular(22)), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if ((_meta['cover'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(_meta['cover'].toString(), width: 108, height: 108, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.graphic_eq_rounded, color: Color(0xffc7b6ff), size: 34)))) else const Icon(Icons.graphic_eq_rounded, color: Color(0xffc7b6ff), size: 34),
+      Text((widget.story['caption'] ?? '').toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
+      if (title.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('$title · $artist', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+      if (_lines.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        AnimatedSwitcher(duration: const Duration(milliseconds: 280), transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, .25), end: Offset.zero).animate(animation), child: child)), child: Text(_active >= 0 ? _lines[_active].$2 : '♪', key: ValueKey(_active), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700, height: 1.25))),
+        const SizedBox(height: 10),
+        Text(_active >= 0 && _active + 1 < _lines.length ? _lines[_active + 1].$2 : ' ', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white38, fontSize: 14)),
+      ] else const Padding(padding: EdgeInsets.only(top: 18), child: Text('Pensamiento musical', style: TextStyle(color: Colors.white54))),
+    ]));
+  }
+}
+
+class _VoiceWavePainter extends CustomPainter {
+  final List<double> samples;
+  _VoiceWavePainter(this.samples);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xffff7f91)..strokeWidth = 3..strokeCap = StrokeCap.round;
+    if (samples.isEmpty) {
+      canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), paint..color = Colors.white24);
+      return;
+    }
+    final step = size.width / samples.length;
+    for (var i = 0; i < samples.length; i++) {
+      final h = (samples[i] * size.height * .9).clamp(3.0, size.height);
+      final x = (i + .5) * step;
+      canvas.drawLine(Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), paint);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _VoiceWavePainter oldDelegate) => true;
 }
 
 class _SocialVideoPreview extends StatefulWidget {
