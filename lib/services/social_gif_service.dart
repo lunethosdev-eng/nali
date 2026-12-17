@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SocialGif {
@@ -30,31 +27,32 @@ class SocialGifService {
   static final instance = SocialGifService._();
   final _client = Supabase.instance.client;
 
-
-  String get _favoritesKey => 'nali_social_gif_favorites_${_client.auth.currentUser?.id ?? 'guest'}';
-
   Future<List<SocialGif>> favorites() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getStringList(_favoritesKey) ?? const <String>[];
-    final result = <SocialGif>[];
-    for (final item in raw) {
-      try {
-        final decoded = jsonDecode(item);
-        if (decoded is Map) result.add(SocialGif.fromJson(Map<String, dynamic>.from(decoded)));
-      } catch (_) {}
-    }
-    return result;
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return const [];
+    final rows = await _client.from('nali_gif_favorites').select('gif_id,title,preview_url,gif_url,width,height')
+      .eq('user_id', uid).not('gif_id', 'like', 'community:%').order('created_at', ascending: false);
+    return rows.map((row) => SocialGif.fromJson({
+      'id': row['gif_id'], 'title': row['title'], 'preview_url': row['preview_url'],
+      'gif_url': row['gif_url'], 'width': row['width'], 'height': row['height'],
+    })).toList();
   }
 
-  Future<bool> isFavorite(String gifId) async =>
-      (await favorites()).any((gif) => gif.id == gifId);
+  Future<bool> isFavorite(String gifId) async => (await favorites()).any((gif) => gif.id == gifId);
 
   Future<void> toggleFavorite(SocialGif gif) async {
-    final prefs = await SharedPreferences.getInstance();
-    final current = await favorites();
-    final updated = current.where((item) => item.id != gif.id).toList();
-    if (updated.length == current.length) updated.insert(0, gif);
-    await prefs.setStringList(_favoritesKey, updated.map((item) => jsonEncode(item.toJson())).toList());
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw StateError('Inicia sesión para guardar GIFs.');
+    final exists = await _client.from('nali_gif_favorites').select('gif_id').eq('user_id', uid).eq('gif_id', gif.id).maybeSingle();
+    if (exists == null) {
+      await _client.from('nali_gif_favorites').upsert({
+        'user_id': uid, 'gif_id': gif.id, 'title': gif.title,
+        'preview_url': gif.previewUrl, 'gif_url': gif.gifUrl,
+        'width': gif.width, 'height': gif.height,
+      }, onConflict: 'user_id,gif_id');
+    } else {
+      await _client.from('nali_gif_favorites').delete().eq('user_id', uid).eq('gif_id', gif.id);
+    }
   }
 
   Future<List<SocialGif>> search(String query, {int limit = 18}) async {
