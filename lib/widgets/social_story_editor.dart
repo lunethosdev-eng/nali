@@ -1,0 +1,182 @@
+import 'dart:convert';
+
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:nali/services/lyrics_service.dart';
+import 'package:nali/services/player_controller.dart';
+
+class SocialStoryDraft {
+  final XFile? media;
+  final String mediaType;
+  final String caption;
+  final String audience;
+  final String kind;
+  final String background;
+  const SocialStoryDraft({required this.media, required this.mediaType, required this.caption, required this.audience, required this.kind, required this.background});
+}
+
+class _Stroke {
+  final List<Offset> points;
+  final Color color;
+  final double width;
+  const _Stroke(this.points, this.color, this.width);
+  Map<String, dynamic> toJson() => {'points': points.map((p) => [p.dx, p.dy]).toList(), 'color': color.value, 'width': width};
+}
+
+Future<SocialStoryDraft?> showSocialStoryEditor(BuildContext context) => showModalBottomSheet<SocialStoryDraft>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: const Color(0xff111217),
+  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+  builder: (_) => const _SocialStoryEditor(),
+);
+
+class _SocialStoryEditor extends StatefulWidget {
+  const _SocialStoryEditor();
+  @override
+  State<_SocialStoryEditor> createState() => _SocialStoryEditorState();
+}
+
+class _SocialStoryEditorState extends State<_SocialStoryEditor> {
+  final _picker = ImagePicker();
+  final _caption = TextEditingController();
+  XFile? _media;
+  String _mediaType = 'text';
+  String _audience = 'friends';
+  String _kind = 'story';
+  String _sticker = '';
+  Color _brush = const Color(0xffb9a7ff);
+  double _brushWidth = 4;
+  final List<_Stroke> _strokes = [];
+  List<Offset> _activePoints = [];
+  String? _songTitle;
+  String? _songArtist;
+  String? _songCover;
+  String? _songProvider;
+  String? _songTrackId;
+  String? _lyrics;
+  bool _loadingLyrics = false;
+  int _lyricIndex = 0;
+  final List<String> _stickers = ['✨','💜','🌙','🦋','⭐','🎧','🫧','💿','🌸','🖤'];
+
+  @override
+  void dispose() { _caption.dispose(); super.dispose(); }
+
+  Future<void> _pickMedia(bool video) async {
+    final file = video
+      ? await _picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60))
+      : await _picker.pickImage(source: ImageSource.gallery, imageQuality: 88);
+    if (file != null && mounted) setState(() { _media = file; _mediaType = video ? 'video' : 'image'; _kind = 'story'; });
+  }
+
+  Future<void> _attachNowPlaying() async {
+    final player = PlayerController.instance;
+    final options = <Map<String, dynamic>>[];
+    if (player.currentSong != null) options.add(Map<String, dynamic>.from(player.currentSong!));
+    for (final song in player.queue) {
+      final key = '${song['title']}|${song['artist']}';
+      if (!options.any((item) => '${item['title']}|${item['artist']}' == key)) options.add(Map<String, dynamic>.from(song));
+    }
+    if (options.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay canciones disponibles en la cola.')));
+      return;
+    }
+    final selected = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context, backgroundColor: const Color(0xff20222b), showDragHandle: true,
+      builder: (ctx) => SafeArea(child: SizedBox(height: 360, child: Column(children: [
+        const Padding(padding: EdgeInsets.all(12), child: Text('Añadir canción', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18))),
+        Expanded(child: ListView.builder(itemCount: options.length, itemBuilder: (_, i) {
+          final item = options[i];
+          return ListTile(leading: const Icon(Icons.music_note, color: Colors.white70), title: Text((item['title'] ?? 'Canción').toString(), style: const TextStyle(color: Colors.white)), subtitle: Text((item['artist'] ?? '').toString(), style: const TextStyle(color: Colors.white54)), onTap: () => Navigator.pop(ctx, item));
+        })),
+      ]))),
+    );
+    if (selected == null) return;
+    setState(() { _songTitle = (selected['title'] ?? 'Canción').toString(); _songArtist = (selected['artist'] ?? '').toString(); _songCover = (selected['cover_url'] ?? selected['artwork_url'] ?? selected['thumbnail'] ?? '').toString(); _songProvider = (selected['provider'] ?? selected['source'] ?? '').toString(); _songTrackId = (selected['id'] ?? selected['track_id'] ?? selected['videoId'] ?? '').toString(); _loadingLyrics = true; });
+    try {
+      final raw = await LyricsService.fetch(title: _songTitle!, artist: _songArtist!, album: selected['album']?.toString(), durationSeconds: int.tryParse(selected['duration']?.toString() ?? ''));
+      if (mounted) setState(() { _lyrics = raw; _loadingLyrics = false; });
+    } catch (_) { if (mounted) setState(() => _loadingLyrics = false); }
+  }
+
+  void _finish() {
+    final metadata = <String, dynamic>{
+      'nali_social_v': 2,
+      'kind': _kind,
+      'stickers': [_sticker, ..._strokes.map((s) => s.toJson())].where((e) => e != '').toList(),
+      'song': _songTitle,
+      'artist': _songArtist,
+      'cover': _songCover,
+      'provider': _songProvider,
+      'track_id': _songTrackId,
+      'lyrics_lrc': _lyrics,
+      'lyrics_preview_index': _lyricIndex,
+      'song_position_ms': (() { final current = PlayerController.instance.currentSong; return current != null && current['title'] == _songTitle && current['artist'] == _songArtist ? PlayerController.instance.position.inMilliseconds : 0; })(),
+      'background_color': 0xff171923,
+    };
+    Navigator.pop(context, SocialStoryDraft(media: _media, mediaType: _kind == 'thought' ? 'text' : _mediaType, caption: _caption.text.trim(), audience: _audience, kind: _kind, background: jsonEncode(metadata)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lyricLines = _lyrics == null ? <String>[] : _lyrics!.split(RegExp(r'\r?\n')).where((l) => RegExp(r'^\[\d+:\d+').hasMatch(l)).map((l) => l.replaceFirst(RegExp(r'^\[[^]]+\]'), '').trim()).where((l) => l.isNotEmpty).toList();
+    final songLine = lyricLines.isEmpty ? null : lyricLines.first;
+    return SizedBox(height: MediaQuery.of(context).size.height * .92, child: Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 8), child: Row(children: [
+        const Expanded(child: Text('Crear en Nali', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700))),
+        IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white70)),
+      ])),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: SegmentedButton<String>(
+        segments: const [SegmentedButtonSegment(value: 'story', label: Text('Historia'), icon: Icon(Icons.auto_awesome_outlined)), SegmentedButtonSegment(value: 'thought', label: Text('Pensamiento'), icon: Icon(Icons.chat_bubble_outline))],
+        selected: {_kind}, onSelectionChanged: (v) => setState(() { _kind = v.first; if (_kind == 'thought') { _media = null; _mediaType = 'thought'; } else if (_mediaType == 'thought') _mediaType = 'text'; }),
+      )),
+      Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(height: 390, decoration: BoxDecoration(color: const Color(0xff20222b), borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white10)), clipBehavior: Clip.antiAlias, child: Stack(children: [
+          Positioned.fill(child: _media == null ? const ColoredBox(color: Color(0xff20222b)) : _mediaType == 'image' ? Image.file(File(_media!.path), fit: BoxFit.cover, errorBuilder: (_,__,___) => const Center(child: Icon(Icons.image, color: Colors.white54, size: 48))) : const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 48))),
+          Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onPanStart: (d) => setState(() => _activePoints = [d.localPosition]), onPanUpdate: (d) => setState(() => _activePoints.add(d.localPosition)), onPanEnd: (_) => setState(() { if (_activePoints.isNotEmpty) _strokes.add(_Stroke(List.of(_activePoints), _brush, _brushWidth)); _activePoints = []; }), child: CustomPaint(painter: _StoryDrawingPainter(_strokes, _activePoints, _brush, _brushWidth)))),
+          if (_caption.text.isNotEmpty) Positioned(left: 20, right: 20, bottom: 62, child: Text(_caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black87, blurRadius: 12)]))),
+          if (_sticker.isNotEmpty) Positioned(top: 28, right: 24, child: Text(_sticker, style: const TextStyle(fontSize: 42))),
+          if (_songTitle != null) Positioned(left: 14, right: 14, top: 14, child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.black.withOpacity(.58), borderRadius: BorderRadius.circular(18)), child: Row(children: [const Icon(Icons.album_rounded, color: Colors.white), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_songTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_songArtist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))])), const Icon(Icons.graphic_eq, color: Colors.white)]))),
+          if (songLine != null) Positioned(left: 16, right: 16, bottom: 16, child: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.black.withOpacity(.66), borderRadius: BorderRadius.circular(14)), child: Text(songLine, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)))),
+          if (_media == null && _kind == 'thought') const Positioned.fill(child: IgnorePointer(child: Center(child: Icon(Icons.chat_bubble_rounded, color: Colors.white10, size: 130)))),
+        ])),
+        const SizedBox(height: 12),
+        TextField(controller: _caption, maxLength: 500, minLines: 2, maxLines: 4, onChanged: (_) => setState(() {}), style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: _kind == 'thought' ? '¿Qué estás pensando?' : 'Añade un texto…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white.withOpacity(.06), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          if (_kind == 'story') ActionChip(avatar: const Icon(Icons.image_outlined), label: const Text('Foto'), onPressed: () => _pickMedia(false)),
+          if (_kind == 'story') ActionChip(avatar: const Icon(Icons.video_library_outlined), label: const Text('Vídeo'), onPressed: () => _pickMedia(true)),
+          ActionChip(avatar: const Icon(Icons.music_note), label: Text(_songTitle == null ? 'Añadir música' : 'Cambiar música'), onPressed: _attachNowPlaying),
+          ActionChip(avatar: const Icon(Icons.brush_outlined), label: const Text('Color del trazo'), onPressed: () => setState(() => _brush = _brush == const Color(0xffb9a7ff) ? Colors.white : const Color(0xffff8eb5))),
+          ActionChip(avatar: const Icon(Icons.undo), label: const Text('Deshacer trazo'), onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast())),
+        ]),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: _stickers.map((s) => InkWell(onTap: () => setState(() => _sticker = s), child: Padding(padding: const EdgeInsets.all(5), child: Text(s, style: const TextStyle(fontSize: 25))))).toList()),
+        if (_loadingLyrics) const LinearProgressIndicator(minHeight: 2),
+        if (_songTitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_lyrics == null ? 'Canción añadida · No se encontraron letras sincronizadas.' : 'Letras encontradas · Se guardará una vista previa para el pensamiento.', style: const TextStyle(color: Colors.white60, fontSize: 12))),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(value: _audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Audiencia', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Público'))], onChanged: (v) => setState(() => _audience = v ?? 'friends')),
+      ]))),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: SizedBox(width: double.infinity, child: FilledButton(onPressed: _caption.text.trim().isEmpty && _media == null ? null : _finish, child: Text(_kind == 'thought' ? 'Publicar pensamiento · 24 h' : 'Publicar historia · 24 h')))),
+    ]));
+  }
+}
+
+class _StoryDrawingPainter extends CustomPainter {
+  final List<_Stroke> strokes;
+  final List<Offset> active;
+  final Color color;
+  final double width;
+  _StoryDrawingPainter(this.strokes, this.active, this.color, this.width);
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final stroke in [...strokes, if (active.isNotEmpty) _Stroke(active, color, width)]) {
+      final paint = Paint()..color = stroke.color..strokeWidth = stroke.width..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+      if (stroke.points.length == 1) canvas.drawCircle(stroke.points.first, stroke.width / 2, paint..style = PaintingStyle.fill);
+      for (var i = 1; i < stroke.points.length; i++) canvas.drawLine(stroke.points[i - 1], stroke.points[i], paint);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _StoryDrawingPainter old) => true;
+}
