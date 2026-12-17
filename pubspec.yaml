@@ -50,6 +50,7 @@ dependencies:
   flutter_web_auth_2: ^6.0.0-alpha.11
   app_links: ^6.3.2
   crypto: ^3.0.3
+  cryptography: ^2.9.0
   archive: ^3.6.1
 
 dev_dependencies:
