@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SocialGif {
@@ -10,6 +13,11 @@ class SocialGif {
 
   const SocialGif({required this.id, required this.title, required this.previewUrl, required this.gifUrl, required this.width, required this.height});
 
+  Map<String, dynamic> toJson() => {
+    'id': id, 'title': title, 'preview_url': previewUrl, 'gif_url': gifUrl,
+    'width': width, 'height': height,
+  };
+
   factory SocialGif.fromJson(Map<String, dynamic> json) => SocialGif(
     id: json['id'].toString(), title: (json['title'] ?? 'GIF').toString(),
     previewUrl: json['preview_url'].toString(), gifUrl: json['gif_url'].toString(),
@@ -21,6 +29,33 @@ class SocialGifService {
   SocialGifService._();
   static final instance = SocialGifService._();
   final _client = Supabase.instance.client;
+
+
+  String get _favoritesKey => 'nali_social_gif_favorites_${_client.auth.currentUser?.id ?? 'guest'}';
+
+  Future<List<SocialGif>> favorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_favoritesKey) ?? const <String>[];
+    final result = <SocialGif>[];
+    for (final item in raw) {
+      try {
+        final decoded = jsonDecode(item);
+        if (decoded is Map) result.add(SocialGif.fromJson(Map<String, dynamic>.from(decoded)));
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  Future<bool> isFavorite(String gifId) async =>
+      (await favorites()).any((gif) => gif.id == gifId);
+
+  Future<void> toggleFavorite(SocialGif gif) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = await favorites();
+    final updated = current.where((item) => item.id != gif.id).toList();
+    if (updated.length == current.length) updated.insert(0, gif);
+    await prefs.setStringList(_favoritesKey, updated.map((item) => jsonEncode(item.toJson())).toList());
+  }
 
   Future<List<SocialGif>> search(String query, {int limit = 18}) async {
     final clean = query.trim();
