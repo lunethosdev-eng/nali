@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/private_call_service.dart';
 
 /// Instagram-inspired 1:1 call surface. Push this screen after startOutgoing
@@ -68,6 +69,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
           if (widget.video && _renderersReady && _call.localStream != null)
             Positioned(right: 18, top: 54, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
           Positioned(top: 12, left: 16, right: 16, child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
+          Positioned(top: 44, left: 16, child: _NetworkBadge(stats: _call.networkStats)),
           Positioned(bottom: 36, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             _Control(icon: _call.isMuted ? Icons.mic_off : Icons.mic, label: 'Micrófono', onTap: _call.toggleMicrophone),
             if (widget.video) ...[
@@ -94,5 +96,181 @@ class _Control extends StatelessWidget {
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
     Material(color: color, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 58, height: 58, child: Icon(icon, color: Colors.white, size: 25)))),
     const SizedBox(height: 8), Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+  ]);
+}
+
+
+class _NetworkBadge extends StatelessWidget {
+  const _NetworkBadge({required this.stats});
+  final CallNetworkStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final relay = stats.usingTurn;
+    final color = stats.quality == 'poor'
+        ? const Color(0xffffb15c)
+        : stats.quality == 'fair'
+            ? const Color(0xffe8d17d)
+            : const Color(0xff8dd8aa);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xcc111319),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: .10)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(relay ? Icons.route_rounded : Icons.bolt_rounded, size: 14, color: relay ? const Color(0xffd4b3ff) : color),
+        const SizedBox(width: 6),
+        Text(relay ? 'TURN' : 'P2P', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 8),
+        Text(stats.qualityLabel, style: TextStyle(color: color, fontSize: 11)),
+        if (relay && stats.totalBytes > 0) ...[
+          const SizedBox(width: 7),
+          Text(stats.transferredLabel, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+        ],
+        if (stats.roundTripMs != null) ...[
+          const SizedBox(width: 7),
+          Text('${stats.roundTripMs} ms', style: const TextStyle(color: Colors.white60, fontSize: 10)),
+        ],
+      ]),
+    );
+  }
+}
+
+
+/// Entry point opened by a high-priority FCM notification when Nali was in
+/// background or terminated. The caller identity is reloaded from Supabase;
+/// notification text is never trusted as authorization.
+class IncomingPrivateCallScreen extends StatefulWidget {
+  const IncomingPrivateCallScreen({super.key, required this.callId});
+  final String callId;
+
+  @override
+  State<IncomingPrivateCallScreen> createState() => _IncomingPrivateCallScreenState();
+}
+
+class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
+  final _db = Supabase.instance.client;
+  bool _loading = true;
+  bool _working = false;
+  String? _error;
+  String _name = 'Llamada entrante';
+  String? _avatar;
+  bool _video = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCall();
+  }
+
+  Future<void> _loadCall() async {
+    try {
+      final uid = _db.auth.currentUser?.id;
+      if (uid == null) throw StateError('Inicia sesión para responder.');
+      final call = await _db.from('private_calls')
+          .select('id,caller_id,callee_id,media_type,status')
+          .eq('id', widget.callId)
+          .eq('callee_id', uid)
+          .eq('status', 'ringing')
+          .maybeSingle();
+      if (call == null) throw StateError('Esta llamada ya terminó o no está dirigida a tu cuenta.');
+      _video = call['media_type'] == 'video';
+      final profile = await _db.from('profiles')
+          .select('username,display_name,avatar_url')
+          .eq('id', call['caller_id'].toString())
+          .maybeSingle();
+      _name = (profile?['display_name'] ?? profile?['username'] ?? 'Usuario').toString();
+      _avatar = profile?['avatar_url']?.toString();
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _answer() async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      await PrivateCallService.instance.answerIncoming(callId: widget.callId);
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => PrivateCallScreen(peerName: _name, peerAvatar: _avatar, video: _video),
+      ));
+    } catch (e) {
+      if (mounted) setState(() { _working = false; _error = 'No se pudo responder: $e'; });
+    }
+  }
+
+  Future<void> _decline() async {
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      await _db.from('private_calls').update({
+        'status': 'rejected',
+        'ended_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', widget.callId)
+        .eq('callee_id', _db.auth.currentUser!.id)
+        .eq('status', 'ringing');
+    } catch (_) {}
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xff090a0e),
+      body: SafeArea(child: Center(child: _loading
+          ? const CircularProgressIndicator(color: Colors.white)
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Spacer(),
+                CircleAvatar(
+                  radius: 66,
+                  backgroundColor: const Color(0xff252630),
+                  backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
+                  child: _avatar == null || _avatar!.isEmpty
+                      ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
+                ),
+                const SizedBox(height: 24),
+                Text(_name, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 9),
+                Text(_error ?? (_video ? 'Videollamada entrante' : 'Llamada de voz entrante'),
+                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 15)),
+                const Spacer(),
+                if (_error == null) Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  _IncomingAction(icon: Icons.call_end_rounded, label: 'Rechazar', color: const Color(0xffe94357), onTap: _decline),
+                  _IncomingAction(icon: _video ? Icons.videocam_rounded : Icons.call_rounded, label: 'Aceptar', color: const Color(0xff26b86a), onTap: _answer),
+                ]) else FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
+                const SizedBox(height: 54),
+              ]),
+            ))),
+    );
+  }
+}
+
+class _IncomingAction extends StatelessWidget {
+  const _IncomingAction({required this.icon, required this.label, required this.color, required this.onTap});
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Material(
+      color: color,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(width: 70, height: 70, child: Icon(icon, color: Colors.white, size: 30)),
+      ),
+    ),
+    const SizedBox(height: 10),
+    Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
   ]);
 }
