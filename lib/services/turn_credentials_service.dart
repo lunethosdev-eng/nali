@@ -1,0 +1,62 @@
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Fetches short-lived TURN credentials through the authenticated Supabase
+/// Edge Function. The Turnix API token must never be stored in the app.
+class TurnCredentialsService {
+  TurnCredentialsService._();
+  static final TurnCredentialsService instance = TurnCredentialsService._();
+
+  DateTime? _expiresAt;
+  List<RTCIceServer>? _cached;
+
+  Future<List<RTCIceServer>> getIceServers({
+    String? room,
+    String? peerUserId,
+    bool forceRefresh = false,
+  }) async {
+    final now = DateTime.now().toUtc();
+    if (!forceRefresh && _cached != null && _expiresAt != null &&
+        _expiresAt!.isAfter(now.add(const Duration(minutes: 2)))) {
+      return List<RTCIceServer>.unmodifiable(_cached!);
+    }
+
+    final response = await Supabase.instance.client.functions.invoke(
+      'nali-turn-credentials',
+      body: {
+        if (room != null) 'room': room,
+        if (peerUserId != null) 'receiver_client': peerUserId,
+      },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw StateError('No se pudieron obtener credenciales TURN (${response.status}).');
+    }
+    final body = response.data;
+    if (body is! Map || body['iceServers'] is! List) {
+      throw StateError('Respuesta TURN inválida.');
+    }
+
+    final servers = <RTCIceServer>[];
+    for (final raw in body['iceServers'] as List) {
+      if (raw is! Map) continue;
+      final urls = raw['urls'];
+      if (urls == null) continue;
+      servers.add(RTCIceServer(
+        urls: urls,
+        username: raw['username']?.toString(),
+        credential: raw['credential']?.toString(),
+      ));
+    }
+    if (servers.isEmpty) throw StateError('El proveedor no devolvió servidores ICE.');
+
+    final expiry = DateTime.tryParse(body['expiresAt']?.toString() ?? '');
+    _cached = servers;
+    _expiresAt = expiry ?? now.add(const Duration(minutes: 55));
+    return List<RTCIceServer>.unmodifiable(servers);
+  }
+
+  void clear() {
+    _cached = null;
+    _expiresAt = null;
+  }
+}
