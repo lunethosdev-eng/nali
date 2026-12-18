@@ -223,10 +223,42 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       final result = await _db.from('profiles').select('id,username,display_name,avatar_url').ilike('username', username).neq('id', _uid!).limit(1);
       if (result.isEmpty) throw Exception('No se encontró ese usuario.');
       final target = result.first;
+      final existing = await _db.from('friendships')
+          .select('id,requester_id,addressee_id,status')
+          .or('and(requester_id.eq.$_uid,addressee_id.eq.${target['id']}),and(requester_id.eq.${target['id']},addressee_id.eq.$_uid)')
+          .limit(1);
+      if (existing.isNotEmpty) {
+        final relation = Map<String, dynamic>.from(existing.first);
+        final status = relation['status']?.toString();
+        if (status == 'accepted') {
+          throw Exception('Ya son amigos.');
+        }
+        if (status == 'pending' && relation['requester_id'] == target['id']) {
+          throw Exception('Esta persona ya te envió una solicitud. Revisa Solicitudes.');
+        }
+        if (status == 'pending') {
+          throw Exception('Ya existe una solicitud pendiente para esta persona.');
+        }
+        if (status == 'blocked') {
+          throw Exception('No se puede enviar la solicitud porque la relación está bloqueada.');
+        }
+        throw Exception('Ya existe una relación con este usuario.');
+      }
       await _db.from('friendships').insert({'requester_id': _uid, 'addressee_id': target['id'], 'status': 'pending'});
       _search.clear();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Solicitud enviada a @${target['username']}.')));
       await _loadAll();
+    } on PostgrestException catch (e) {
+      final duplicate = e.code == '23505' ||
+          e.message.toLowerCase().contains('duplicate key') ||
+          e.message.toLowerCase().contains('unique constraint');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(duplicate
+              ? 'Ya existe una solicitud o amistad con este usuario. Actualiza la lista de Solicitudes.'
+              : 'No se pudo enviar: ${e.message}'),
+        ));
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar: $e')));
     } finally { if (mounted) setState(() => _busy = false); }
