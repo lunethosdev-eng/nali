@@ -17,6 +17,8 @@ import 'package:image/image.dart' as img;
 import '../services/social_gif_service.dart';
 import '../services/ai_service.dart';
 import '../services/social_e2ee_service.dart';
+import '../services/private_call_service.dart';
+import 'private_call_screen.dart';
 import '../services/social_download_service.dart';
 import '../services/social_gif_community_service.dart';
 import '../widgets/social_story_editor.dart';
@@ -45,6 +47,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
   String? _error;
   RealtimeChannel? _socialChannel;
+  RealtimeChannel? _incomingCallsChannel;
   String? get _uid => _db.auth.currentUser?.id;
   late Future<Map<String, dynamic>?> _currentProfileFuture;
 
@@ -57,6 +60,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     _loadAiPrivacyPreference();
     _loadAll();
     _subscribeSocial();
+    _subscribeIncomingPrivateCalls();
   }
 
   String get _aiPrivacyKey => 'nali_social_ai_read_messages_${_uid ?? 'guest'}';
@@ -70,6 +74,54 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_aiPrivacyKey, enabled);
     if (mounted) setState(() => _aiCanReadMessages = enabled);
+  }
+
+  void _subscribeIncomingPrivateCalls() {
+    final uid = _uid;
+    if (uid == null) return;
+    _incomingCallsChannel = _db.channel('nali-global-incoming-calls-$uid')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public', table: 'private_calls',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'callee_id', value: uid),
+        callback: (payload) {
+          final row = payload.newRecord;
+          if (row['status'] == 'ringing' && mounted) unawaited(_handleIncomingPrivateCall(row));
+        },
+      ).subscribe();
+  }
+
+  Future<void> _handleIncomingPrivateCall(Map<String, dynamic> call) async {
+    if (!mounted || PrivateCallService.instance.callId != null) return;
+    final callerId = call['caller_id']?.toString();
+    if (callerId == null) return;
+    Map<String, dynamic>? profile;
+    try { profile = await _db.from('profiles').select('username,display_name,avatar_url').eq('id', callerId).maybeSingle(); } catch (_) {}
+    if (!mounted) return;
+    final name = (profile?['display_name'] ?? profile?['username'] ?? 'Usuario').toString();
+    final accepted = await showDialog<bool>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xff20222a),
+      title: Text(call['media_type'] == 'video' ? 'Videollamada entrante' : 'Llamada entrante', style: const TextStyle(color: Colors.white)),
+      content: Text('$name está llamando.', style: const TextStyle(color: Colors.white70)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Rechazar', style: TextStyle(color: Colors.redAccent))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aceptar')),
+      ],
+    ));
+    if (!mounted) return;
+    if (accepted == true) {
+      try {
+        await PrivateCallService.instance.answerIncoming(callId: call['id'].toString());
+        if (!mounted) return;
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateCallScreen(
+          peerName: name, peerAvatar: profile?['avatar_url']?.toString(), video: call['media_type'] == 'video',
+        )));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo responder: $e')));
+      }
+    } else {
+      try { await _db.from('private_calls').update({'status': 'rejected', 'ended_at': DateTime.now().toUtc().toIso8601String()}).eq('id', call['id'].toString()); } catch (_) {}
+    }
   }
 
   void _subscribeSocial() {
@@ -86,6 +138,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   @override
   void dispose() {
     if (_socialChannel != null) _db.removeChannel(_socialChannel!);
+    if (_incomingCallsChannel != null) _db.removeChannel(_incomingCallsChannel!);
     _search.dispose();
     _inboxSearch.dispose();
     super.dispose();
@@ -916,6 +969,26 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _voicePlayer.dispose();
     for (final file in _decryptedTempFiles) { unawaited(file.delete().then<void>((_) {}).catchError((_) {})); }
     super.dispose();
+  }
+
+  Future<void> _startPrivateCall({required bool video}) async {
+    if (_isGroup) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Las llamadas grupales todavía no están disponibles.')));
+      return;
+    }
+    try {
+      final uid = _db.auth.currentUser?.id;
+      if (uid == null) throw StateError('Inicia sesión para llamar.');
+      final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
+      final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
+      if (peerId.isEmpty) throw StateError('No se encontró al otro participante.');
+      final profile = await _db.from('profiles').select('avatar_url').eq('id', peerId).maybeSingle();
+      await PrivateCallService.instance.startOutgoing(peerUserId: peerId, withVideo: video);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateCallScreen(peerName: _displayTitle, peerAvatar: profile?['avatar_url']?.toString(), video: video)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo iniciar la llamada: $e')));
+    }
   }
 
   String get _nicknameKey =>
@@ -1942,6 +2015,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           Expanded(child: Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
         ]),
         actions: [
+          if (!_isGroup) IconButton(tooltip: 'Llamada de voz', onPressed: () => _startPrivateCall(video: false), icon: const Icon(Icons.call_outlined)),
+          if (!_isGroup) IconButton(tooltip: 'Videollamada', onPressed: () => _startPrivateCall(video: true), icon: const Icon(Icons.videocam_outlined)),
           if (_isGroup) IconButton(onPressed: _manageGroupMembers, tooltip: 'Integrantes', icon: const Icon(Icons.group_outlined)),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_horiz_rounded),
