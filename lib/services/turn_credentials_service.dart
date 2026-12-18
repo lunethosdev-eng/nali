@@ -9,6 +9,7 @@ class TurnCredentialsService {
 
   DateTime? _expiresAt;
   List<RTCIceServer>? _cached;
+  String? _cacheScope;
 
   Future<List<RTCIceServer>> getIceServers({
     String? room,
@@ -16,6 +17,8 @@ class TurnCredentialsService {
     bool forceRefresh = false,
   }) async {
     final now = DateTime.now().toUtc();
+    final scope = '${room ?? 'default'}:${peerUserId ?? 'any'}';
+    if (_cacheScope != scope) { _cached = null; _expiresAt = null; _cacheScope = scope; }
     if (!forceRefresh && _cached != null && _expiresAt != null &&
         _expiresAt!.isAfter(now.add(const Duration(minutes: 2)))) {
       return List<RTCIceServer>.unmodifiable(_cached!);
@@ -58,5 +61,6 @@ class TurnCredentialsService {
   void clear() {
     _cached = null;
     _expiresAt = null;
+    _cacheScope = null;
   }
 }
