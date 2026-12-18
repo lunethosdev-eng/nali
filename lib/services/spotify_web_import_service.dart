@@ -385,6 +385,9 @@ class SpotifyWebImportService extends ChangeNotifier {
               'artist': s['artist']?.toString() ?? '',
               'cover_url': s['cover_url'],
               'stream_url': s['audio_url'] ?? s['stream_url'],
+              'duration': (s['duration_seconds'] ?? s['duration']) is num
+                  ? ((s['duration_seconds'] ?? s['duration']) as num).round()
+                  : int.tryParse((s['duration_seconds'] ?? s['duration'] ?? '').toString()),
               'position': pos,
             };
             final sid = s['id']?.toString();
