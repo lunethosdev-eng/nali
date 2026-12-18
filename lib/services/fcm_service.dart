@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:nali/services/local_push_service.dart';
 import 'package:nali/services/notification_service.dart';
 import 'package:nali/services/supabase_service.dart';
+import 'package:nali/screens/private_call_screen.dart';
 
 /// Handler de mensajes en background / terminated (top-level, obligatorio).
 @pragma('vm:entry-point')
@@ -36,8 +39,38 @@ class FcmService {
   final _messaging = FirebaseMessaging.instance;
   String? token;
   bool ready = false;
+  GlobalKey<NavigatorState>? _navigatorKey;
+  final Set<String> _openingCalls = <String>{};
   StreamSubscription<RemoteMessage>? _fgSub;
   StreamSubscription<String>? _tokenSub;
+  StreamSubscription<AuthState>? _authSub;
+
+  void attachNavigatorKey(GlobalKey<NavigatorState> key) {
+    _navigatorKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_consumePendingCall()));
+  }
+
+  Future<void> _consumePendingCall() async {
+    final prefs = await SharedPreferences.getInstance();
+    final callId = prefs.getString('nali_pending_call_id');
+    if (callId == null || callId.isEmpty) return;
+    await prefs.remove('nali_pending_call_id');
+    _openIncomingCall(callId);
+  }
+
+  void _openIncomingCall(String callId) {
+    if (callId.isEmpty || !_openingCalls.add(callId)) return;
+    final navigator = _navigatorKey?.currentState;
+    if (navigator == null) {
+      SharedPreferences.getInstance().then((prefs) => prefs.setString('nali_pending_call_id', callId));
+      _openingCalls.remove(callId);
+      return;
+    }
+    navigator.push(MaterialPageRoute(
+      settings: const RouteSettings(name: '/incoming-call'),
+      builder: (_) => IncomingPrivateCallScreen(callId: callId),
+    )).whenComplete(() => _openingCalls.remove(callId));
+  }
 
   Future<void> init() async {
     if (kIsWeb) return;
@@ -73,8 +106,13 @@ class FcmService {
     token = await _messaging.getToken();
     if (token != null) {
       await _persistToken(token!);
-      debugPrint('FCM token: ${token!.substring(0, 12)}…');
+      debugPrint('FCM token registered.');
     }
+    _authSub?.cancel();
+    _authSub = SupabaseService.kokoro.auth.onAuthStateChange.listen((_) {
+      final currentToken = token;
+      if (currentToken != null) unawaited(_persistToken(currentToken));
+    });
 
     _tokenSub?.cancel();
     _tokenSub = _messaging.onTokenRefresh.listen((t) async {
@@ -109,17 +147,24 @@ class FcmService {
     try {
       final user = SupabaseService.currentUser;
       if (user != null) {
-        await SupabaseService.kokoro.from('profiles').update({
+        await SupabaseService.kokoro.from('user_push_tokens').upsert({
+          'user_id': user.id,
           'fcm_token': t,
-          'fcm_updated_at': DateTime.now().toIso8601String(),
-        }).eq('id', user.id);
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'platform': defaultTargetPlatform.name,
+        }, onConflict: 'user_id');
       }
     } catch (e) {
-      debugPrint('FCM save token to profiles: $e');
+      debugPrint('FCM save token to user_push_tokens: $e');
     }
   }
 
   void _onForeground(RemoteMessage message) {
+    if (message.data['type']?.toString() == 'private_call') {
+      // Foreground call invitations are handled by the live Supabase channel
+      // in SocialHub. The OS push is only used when the app is backgrounded.
+      return;
+    }
     final title = message.notification?.title ??
         message.data['title']?.toString() ??
         'Nali';
@@ -138,6 +183,11 @@ class FcmService {
 
   void _onOpened(RemoteMessage message) {
     debugPrint('FCM opened: ${message.data}');
+    if (message.data['type']?.toString() == 'private_call') {
+      final callId = message.data['call_id']?.toString() ?? '';
+      if (callId.isNotEmpty) _openIncomingCall(callId);
+      return;
+    }
     // Deep link opcional: data['route'] = '/wrapped'
     final route = message.data['route']?.toString();
     if (route != null && route.isNotEmpty) {
@@ -192,5 +242,6 @@ class FcmService {
   void dispose() {
     _fgSub?.cancel();
     _tokenSub?.cancel();
+    _authSub?.cancel();
   }
 }
