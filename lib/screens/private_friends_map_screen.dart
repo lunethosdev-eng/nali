@@ -104,7 +104,23 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     try {
       final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours,listening_hours').eq('sharing_enabled', true);
       if (!mounted) return;
-      setState(() => _locations = rows.map((e) => Map<String, dynamic>.from(e)).toList());
+      // Enforce the owner's selected-friends setting in the client as a
+      // second privacy barrier; the database RLS policy must enforce it too.
+      final acceptedFriendIds = _friends
+          .where((profile) => profile['id'] != _uid)
+          .map((profile) => profile['id'].toString())
+          .toSet();
+      final visible = rows.map((e) => Map<String, dynamic>.from(e)).where((row) {
+        final ownerId = row['user_id']?.toString();
+        if (ownerId == null) return false;
+        if (ownerId == _uid) return true;
+        if (!acceptedFriendIds.contains(ownerId)) return false;
+        final mode = (row['share_mode'] ?? 'selected').toString();
+        final allowed = ((row['allowed_friend_ids'] as List?) ?? const [])
+            .map((value) => value.toString()).toSet();
+        return mode == 'all_friends' || allowed.contains(_uid);
+      }).toList();
+      setState(() => _locations = visible);
     } catch (_) {}
   }
 
