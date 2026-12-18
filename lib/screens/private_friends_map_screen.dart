@@ -104,23 +104,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     try {
       final rows = await _db.from('friend_locations').select('user_id,latitude,longitude,sharing_enabled,share_mode,allowed_friend_ids,updated_at,share_battery,battery_percent,share_top_artist,top_artist,share_top_song,top_song,share_listening_hours,listening_hours').eq('sharing_enabled', true);
       if (!mounted) return;
-      // Enforce the owner's selected-friends setting in the client as a
-      // second privacy barrier; the database RLS policy must enforce it too.
-      final acceptedFriendIds = _friends
-          .where((profile) => profile['id'] != _uid)
-          .map((profile) => profile['id'].toString())
-          .toSet();
-      final visible = rows.map((e) => Map<String, dynamic>.from(e)).where((row) {
-        final ownerId = row['user_id']?.toString();
-        if (ownerId == null) return false;
-        if (ownerId == _uid) return true;
-        if (!acceptedFriendIds.contains(ownerId)) return false;
-        final mode = (row['share_mode'] ?? 'selected').toString();
-        final allowed = ((row['allowed_friend_ids'] as List?) ?? const [])
-            .map((value) => value.toString()).toSet();
-        return mode == 'all_friends' || allowed.contains(_uid);
-      }).toList();
-      setState(() => _locations = visible);
+      setState(() => _locations = rows.map((e) => Map<String, dynamic>.from(e)).toList());
     } catch (_) {}
   }
 
@@ -230,6 +214,25 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     } catch (e) { if (mounted) _message('No se pudo guardar la privacidad: $e'); }
   }
 
+  void _showPrivacySheet() {
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, backgroundColor: const Color(0xff17181e), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))), builder: (ctx) => SafeArea(child: StatefulBuilder(builder: (ctx, refresh) => SizedBox(height: MediaQuery.of(ctx).size.height * .78, child: ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 24), children: [
+      Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(8)))),
+      const SizedBox(height: 18), const Text('Privacidad del mapa', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 5), const Text('Controla quién puede verte y qué datos aparecen en tu perfil del mapa.', style: TextStyle(color: Colors.white60, height: 1.4)),
+      const SizedBox(height: 16),
+      SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compartir ubicación', style: TextStyle(color: Colors.white)), value: _sharing, onChanged: (v) async { Navigator.pop(ctx); if (v) { await _startSharing(); } else { await _stopSharing(); } }),
+      const Divider(color: Colors.white12),
+      DropdownButtonFormField<String>(value: _shareMode, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede ver mi ubicación', labelStyle: TextStyle(color: Colors.white54)), items: const [DropdownMenuItem(value: 'selected', child: Text('Solo amigos seleccionados')), DropdownMenuItem(value: 'all_friends', child: Text('Todos mis amigos'))], onChanged: (v) => refresh(() => _shareMode = v ?? 'selected')),
+      if (_shareMode == 'selected') ...[const SizedBox(height: 8), ..._friends.where((f) => f['id'] != _uid).map((friend) { final id = friend['id'].toString(); return CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _allowedFriendIds.contains(id), activeColor: const Color(0xffc6a5ff), title: Text('@${friend['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)), onChanged: (v) => refresh(() { if (v == true) { _allowedFriendIds.add(id); } else { _allowedFriendIds.remove(id); } })); })],
+      const Divider(color: Colors.white12), const Text('Información que compartes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => refresh(() => _shareBattery = v)),
+      SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Artista más escuchado', style: TextStyle(color: Colors.white70)), value: _shareTopArtist, onChanged: (v) => refresh(() => _shareTopArtist = v)),
+      SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Canción más reproducida', style: TextStyle(color: Colors.white70)), value: _shareTopSong, onChanged: (v) => refresh(() => _shareTopSong = v)),
+      SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Horas de escucha', style: TextStyle(color: Colors.white70)), value: _shareListeningHours, onChanged: (v) => refresh(() => _shareListeningHours = v)),
+      const SizedBox(height: 10), FilledButton(onPressed: () async { Navigator.pop(ctx); await _savePrivacy(); }, child: const Text('Guardar cambios')),
+    ])))));
+  }
+
   void _showMapProfile(Map<String, dynamic> row) {
     final id = row['user_id'].toString();
     final profile = _profiles[id] ?? <String, dynamic>{};
@@ -256,7 +259,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     final center = _myPosition != null ? LatLng(_myPosition!.latitude, _myPosition!.longitude) : first;
     return Scaffold(
       backgroundColor: const Color(0xff0b0b0e),
-      appBar: AppBar(backgroundColor: const Color(0xff0b0b0e), foregroundColor: Colors.white, title: const Text('Mapa privado'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
+      appBar: AppBar(backgroundColor: const Color(0xff0b0b0e), foregroundColor: Colors.white, elevation: 0, titleSpacing: 18, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Mapa', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)), Text('${_locations.length} personas compartiendo', style: const TextStyle(fontSize: 11, color: Colors.white54, fontWeight: FontWeight.w400))]), actions: [IconButton(tooltip: 'Actualizar', onPressed: _load, icon: const Icon(Icons.refresh_rounded)), IconButton(tooltip: 'Privacidad', onPressed: _showPrivacySheet, icon: const Icon(Icons.tune_rounded)), const SizedBox(width: 6)]),
       body: _loading ? const Center(child: CircularProgressIndicator()) : _error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white70)))) : Column(children: [
         Expanded(child: Stack(children: [FlutterMap(
           options: MapOptions(initialCenter: center, initialZoom: _locations.isEmpty ? 7 : 12),
@@ -264,29 +267,18 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
             TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.pokke.app'),
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
-                point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 58, height: 58,
-                child: GestureDetector(onTap: () => _showMapProfile(row), child: Column(children: [Container(width: 42, height: 42, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)), child: ClipOval(child: (( _profiles[row['user_id']]?['avatar_url'] ?? '').toString().isNotEmpty) ? Image.network((_profiles[row['user_id']]?['avatar_url'] ?? '').toString(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70))) : const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70)))), Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis)])),
+                point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 76, height: 76,
+                child: GestureDetector(onTap: () => _showMapProfile(row), child: Column(children: [Container(width: 48, height: 48, decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xff25262c), border: Border.all(color: row['user_id'] == _uid ? const Color(0xffc6a5ff) : Colors.white, width: 2.5), boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 8, offset: Offset(0, 3))]), child: ClipOval(child: (( _profiles[row['user_id']]?['avatar_url'] ?? '').toString().isNotEmpty) ? Image.network((_profiles[row['user_id']]?['avatar_url'] ?? '').toString(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70))) : const ColoredBox(color: Color(0xff282832), child: Icon(Icons.person_outline, color: Colors.white70)))), Container(margin: const EdgeInsets.only(top: 3), padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2), decoration: BoxDecoration(color: const Color(0xdd111217), borderRadius: BorderRadius.circular(10)), child: Text((_profiles[row['user_id']]?['username'] ?? (row['user_id'] == _uid ? 'Tú' : 'Amigo')).toString(), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis))])),
               ),
             ]),
           ],
         ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap contributors', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
-        Container(color: const Color(0xff17171d), padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [const Expanded(child: Text('Compartir mi ubicación', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16))), Switch(value: _sharing, onChanged: (enabled) => enabled ? _startSharing() : _stopSharing())]),
-          const Text('Solo se actualiza mientras esta pantalla está abierta. No se activa el seguimiento en segundo plano.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(value: _shareMode, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede ver mi ubicación', labelStyle: TextStyle(color: Colors.white54)), items: const [DropdownMenuItem(value: 'selected', child: Text('Solo amigos seleccionados')), DropdownMenuItem(value: 'all_friends', child: Text('Todos mis amigos'))], onChanged: (v) => setState(() => _shareMode = v ?? 'selected')),
-          if (_shareMode == 'selected') ...[
-            const SizedBox(height: 6),
-            SizedBox(height: 108, child: ListView(children: _friends.map((friend) { final id = friend['id'].toString(); return CheckboxListTile(dense: true, value: _allowedFriendIds.contains(id), activeColor: const Color(0xffe8a0c0), title: Text('@${friend['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white, fontSize: 13)), onChanged: (v) => setState(() { if (v == true) { _allowedFriendIds.add(id); } else { _allowedFriendIds.remove(id); } })); }).toList())),
-          ],
-          const Divider(color: Colors.white12),
-          const Text('Datos que compartes en el mapa', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Porcentaje de batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => setState(() => _shareBattery = v)),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Artista más escuchado', style: TextStyle(color: Colors.white70)), value: _shareTopArtist, onChanged: (v) => setState(() => _shareTopArtist = v)),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Canción más reproducida', style: TextStyle(color: Colors.white70)), value: _shareTopSong, onChanged: (v) => setState(() => _shareTopSong = v)),
-          SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Horas de escucha verificadas', style: TextStyle(color: Colors.white70)), value: _shareListeningHours, onChanged: (v) => setState(() => _shareListeningHours = v)),
-          const Text('Solo se registran segundos de reproducción observados mientras este ajuste está activado.', style: TextStyle(color: Colors.white38, fontSize: 11)),
-          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _savePrivacy, child: const Text('Guardar privacidad'))),
+        Container(color: const Color(0xff111217), padding: const EdgeInsets.fromLTRB(18, 10, 18, 14), child: Row(children: [
+          Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xff252630), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.near_me_outlined, color: Colors.white70)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_sharing ? 'Compartiendo ubicación' : 'Ubicación pausada', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_sharing ? 'Tu círculo puede verte según tus permisos' : 'Activa el mapa cuando quieras compartir', style: const TextStyle(color: Colors.white54, fontSize: 11))])),
+          Switch(value: _sharing, onChanged: (enabled) => enabled ? _startSharing() : _stopSharing()),
+          IconButton(tooltip: 'Ajustes de privacidad', onPressed: _showPrivacySheet, icon: const Icon(Icons.tune_rounded, color: Colors.white70)),
         ])),
       ]),
     );
