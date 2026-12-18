@@ -129,7 +129,7 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
         IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white70)),
       ])),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: SegmentedButton<String>(
-        segments: const [SegmentedButtonSegment(value: 'story', label: Text('Historia'), icon: Icon(Icons.auto_awesome_outlined)), SegmentedButtonSegment(value: 'thought', label: Text('Pensamiento'), icon: Icon(Icons.chat_bubble_outline))],
+        segments: const [ButtonSegment<String>(value: 'story', label: Text('Historia'), icon: Icon(Icons.auto_awesome_outlined)), ButtonSegment<String>(value: 'thought', label: Text('Pensamiento'), icon: Icon(Icons.chat_bubble_outline))],
         selected: {_kind}, onSelectionChanged: (v) => setState(() { _kind = v.first; if (_kind == 'thought') { _media = null; _mediaType = 'thought'; } else if (_mediaType == 'thought') _mediaType = 'text'; }),
       )),
       Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
