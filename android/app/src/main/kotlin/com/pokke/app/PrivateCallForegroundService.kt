@@ -36,7 +36,7 @@ class PrivateCallForegroundService : Service() {
         val video = intent?.getBooleanExtra(EXTRA_VIDEO, false) == true
         createChannel()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val contentIntent = launchIntent?.let {
             PendingIntent.getActivity(
