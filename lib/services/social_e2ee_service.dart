@@ -237,6 +237,74 @@ class SocialE2eeService {
     return {...row, ...decoded, 'is_encrypted': true};
   }
 
+
+  /// Signs WebRTC signaling with this device's Ed25519 identity key.
+  /// The signed context binds call, sender, recipient and message kind.
+  Future<Map<String, dynamic>> signCallSignal({
+    required String callId,
+    required String recipientId,
+    required String kind,
+    required Map<String, dynamic> payload,
+  }) async {
+    final local = await _registerDevice();
+    final uid = _uid!;
+    final deviceId = local['device_id'].toString();
+    final canonicalPayload = Map<String, dynamic>.fromEntries(
+      payload.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+    final signedText = jsonEncode({
+      'callId': callId, 'senderId': uid, 'recipientId': recipientId,
+      'deviceId': deviceId, 'kind': kind, 'payload': canonicalPayload,
+    });
+    final signature = await Ed25519().sign(
+      utf8.encode(signedText), keyPair: local['signing_pair'] as SimpleKeyPair,
+    );
+    return {
+      ...canonicalPayload,
+      'sender_device_id': deviceId,
+      'signal_signature': base64Encode(signature.bytes),
+    };
+  }
+
+  /// Verifies a peer's signed signaling envelope and pins its first-seen
+  /// device signing key locally (TOFU). A changed key is rejected.
+  Future<bool> verifyCallSignal({
+    required String callId,
+    required String senderId,
+    required String recipientId,
+    required String kind,
+    required Map<String, dynamic> payload,
+  }) async {
+    final deviceId = payload['sender_device_id']?.toString();
+    final signatureText = payload['signal_signature']?.toString();
+    if (deviceId == null || signatureText == null) return false;
+    final device = await _db.from('user_devices')
+      .select('signing_public_key,revoked_at')
+      .eq('user_id', senderId).eq('device_id', deviceId).maybeSingle();
+    final encodedKey = device?['signing_public_key']?.toString();
+    if (encodedKey == null || encodedKey.isEmpty || device?['revoked_at'] != null) return false;
+    final trustKey = 'nali_call_trusted_signing_${_uid}_${senderId}_$deviceId';
+    final previouslyTrusted = await _secure.read(key: trustKey);
+    if (previouslyTrusted != null && previouslyTrusted != encodedKey) return false;
+
+    final cleanPayload = Map<String, dynamic>.from(payload)
+      ..remove('sender_device_id')..remove('signal_signature');
+    final canonicalPayload = Map<String, dynamic>.fromEntries(
+      cleanPayload.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+    final signedText = jsonEncode({
+      'callId': callId, 'senderId': senderId, 'recipientId': recipientId,
+      'deviceId': deviceId, 'kind': kind, 'payload': canonicalPayload,
+    });
+    final publicKey = SimplePublicKey(base64Decode(encodedKey), type: KeyPairType.ed25519);
+    final valid = await Ed25519().verify(
+      utf8.encode(signedText),
+      signature: Signature(base64Decode(signatureText), publicKey: publicKey),
+    );
+    if (valid && previouslyTrusted == null) await _secure.write(key: trustKey, value: encodedKey);
+    return valid;
+  }
+
   Future<int> currentEpoch(String conversationId) async {
     final row = await _db.from('conversations').select('e2ee_key_version,e2ee_enabled,e2ee_rotation_pending').eq('id', conversationId).single();
     if (row['e2ee_rotation_pending'] == true) throw StateError('El administrador debe sincronizar las claves del grupo.');
