@@ -19,7 +19,7 @@ import '../services/ai_service.dart';
 import '../services/social_e2ee_service.dart';
 import '../services/social_download_service.dart';
 import '../services/social_gif_community_service.dart';
-import '../widgets/social/social_story_editor.dart';
+import '../widgets/social_story_editor.dart';
 import 'private_friends_map_screen.dart';
 
 /// Flutter entry point for Nali's existing friends, messaging and stories tables.
