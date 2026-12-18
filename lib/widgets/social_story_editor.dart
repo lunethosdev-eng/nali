@@ -48,6 +48,8 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
   String _kind = 'story';
   String _sticker = '';
   Color _brush = const Color(0xffb9a7ff);
+  Color _thoughtBackground = const Color(0xff30343d);
+  final List<Color> _thoughtPalettes = const [Color(0xff30343d), Color(0xff34465b), Color(0xff51404b), Color(0xff4c4939), Color(0xff3d4d48)];
   double _brushWidth = 4;
   final List<_Stroke> _strokes = [];
   List<Offset> _activePoints = [];
@@ -114,7 +116,7 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
       'lyrics_lrc': _lyrics,
       'lyrics_preview_index': _lyricIndex,
       'song_position_ms': (() { final current = PlayerController.instance.currentSong; return current != null && current['title'] == _songTitle && current['artist'] == _songArtist ? PlayerController.instance.position.inMilliseconds : 0; })(),
-      'background_color': 0xff171923,
+      'background_color': _thoughtBackground.value,
     };
     Navigator.pop(context, SocialStoryDraft(media: _media, mediaType: _kind == 'thought' ? 'text' : _mediaType, caption: _caption.text.trim(), audience: _audience, kind: _kind, background: jsonEncode(metadata)));
   }
@@ -133,32 +135,39 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
         selected: {_kind}, onSelectionChanged: (v) => setState(() { _kind = v.first; if (_kind == 'thought') { _media = null; _mediaType = 'thought'; } else if (_mediaType == 'thought') _mediaType = 'text'; }),
       )),
       Expanded(child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(height: 390, decoration: BoxDecoration(color: const Color(0xff20222b), borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white10)), clipBehavior: Clip.antiAlias, child: Stack(children: [
-          Positioned.fill(child: _media == null ? const ColoredBox(color: Color(0xff20222b)) : _mediaType == 'image' ? Image.file(File(_media!.path), fit: BoxFit.cover, errorBuilder: (_,__,___) => const Center(child: Icon(Icons.image, color: Colors.white54, size: 48))) : const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 48))),
-          Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onPanStart: (d) => setState(() => _activePoints = [d.localPosition]), onPanUpdate: (d) => setState(() => _activePoints.add(d.localPosition)), onPanEnd: (_) => setState(() { if (_activePoints.isNotEmpty) _strokes.add(_Stroke(List.of(_activePoints), _brush, _brushWidth)); _activePoints = []; }), child: CustomPaint(painter: _StoryDrawingPainter(_strokes, _activePoints, _brush, _brushWidth)))),
-          if (_caption.text.isNotEmpty) Positioned(left: 20, right: 20, bottom: 62, child: Text(_caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black87, blurRadius: 12)]))),
+        Container(height: _kind == 'thought' ? 245 : 390, decoration: BoxDecoration(color: _kind == 'thought' ? _thoughtBackground : const Color(0xff20222b), borderRadius: BorderRadius.circular(_kind == 'thought' ? 30 : 24), border: Border.all(color: Colors.white10)), clipBehavior: Clip.antiAlias, child: Stack(children: [
+          Positioned.fill(child: _media == null ? ColoredBox(color: _kind == 'thought' ? _thoughtBackground : const Color(0xff20222b)) : _mediaType == 'image' ? Image.file(File(_media!.path), fit: BoxFit.cover, errorBuilder: (_,__,___) => const Center(child: Icon(Icons.image, color: Colors.white54, size: 48))) : const Center(child: Icon(Icons.videocam, color: Colors.white54, size: 48))),
+          if (_kind == 'story') Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onPanStart: (d) => setState(() => _activePoints = [d.localPosition]), onPanUpdate: (d) => setState(() => _activePoints.add(d.localPosition)), onPanEnd: (_) => setState(() { if (_activePoints.isNotEmpty) _strokes.add(_Stroke(List.of(_activePoints), _brush, _brushWidth)); _activePoints = []; }), child: CustomPaint(painter: _StoryDrawingPainter(_strokes, _activePoints, _brush, _brushWidth)))),
+          if (_caption.text.isNotEmpty && _kind != 'thought') Positioned(left: 20, right: 20, bottom: 62, child: Text(_caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black87, blurRadius: 12)]))),
           if (_sticker.isNotEmpty) Positioned(top: 28, right: 24, child: Text(_sticker, style: const TextStyle(fontSize: 42))),
           if (_songTitle != null) Positioned(left: 14, right: 14, top: 14, child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.black.withOpacity(.58), borderRadius: BorderRadius.circular(18)), child: Row(children: [const Icon(Icons.album_rounded, color: Colors.white), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_songTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_songArtist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))])), const Icon(Icons.graphic_eq, color: Colors.white)]))),
           if (songLine != null) Positioned(left: 16, right: 16, bottom: 16, child: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.black.withOpacity(.66), borderRadius: BorderRadius.circular(14)), child: Text(songLine, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)))),
-          if (_media == null && _kind == 'thought') const Positioned.fill(child: IgnorePointer(child: Center(child: Icon(Icons.chat_bubble_rounded, color: Colors.white10, size: 130)))),
+          if (_media == null && _kind == 'thought') Positioned.fill(child: IgnorePointer(child: Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_caption.text.isEmpty ? 'Escribe una nota…' : _caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 25, height: 1.15, fontWeight: FontWeight.w600)))))),
         ])),
         const SizedBox(height: 12),
-        TextField(controller: _caption, maxLength: 500, minLines: 2, maxLines: 4, onChanged: (_) => setState(() {}), style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: _kind == 'thought' ? '¿Qué estás pensando?' : 'Añade un texto…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white.withOpacity(.06), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          if (_kind == 'story') ActionChip(avatar: const Icon(Icons.image_outlined), label: const Text('Foto'), onPressed: () => _pickMedia(false)),
+        if (_kind == 'thought') ...[
+          const Text('Color de la nota', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 9),
+          Wrap(spacing: 12, children: _thoughtPalettes.map((color) => GestureDetector(onTap: () => setState(() => _thoughtBackground = color), child: Container(width: 34, height: 34, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: _thoughtBackground == color ? Colors.white : Colors.white24, width: _thoughtBackground == color ? 2.5 : 1))))).toList()),
+          const SizedBox(height: 14),
+        ],
+        TextField(controller: _caption, maxLength: _kind == 'thought' ? 60 : 500, minLines: _kind == 'thought' ? 1 : 2, maxLines: _kind == 'thought' ? 2 : 4, onChanged: (_) => setState(() {}), style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: _kind == 'thought' ? 'Deja una nota…' : 'Añade un texto…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white.withOpacity(.06), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+        if (_kind == 'thought') ActionChip(avatar: const Icon(Icons.music_note), label: Text(_songTitle == null ? 'Añadir música' : 'Cambiar música'), onPressed: _attachNowPlaying),
+        if (_kind == 'story') Wrap(spacing: 6, runSpacing: 6, children: [
+          ActionChip(avatar: const Icon(Icons.image_outlined), label: const Text('Foto'), onPressed: () => _pickMedia(false)),
           if (_kind == 'story') ActionChip(avatar: const Icon(Icons.video_library_outlined), label: const Text('Vídeo'), onPressed: () => _pickMedia(true)),
           ActionChip(avatar: const Icon(Icons.music_note), label: Text(_songTitle == null ? 'Añadir música' : 'Cambiar música'), onPressed: _attachNowPlaying),
           ActionChip(avatar: const Icon(Icons.brush_outlined), label: const Text('Color del trazo'), onPressed: () => setState(() => _brush = _brush == const Color(0xffb9a7ff) ? Colors.white : const Color(0xffff8eb5))),
           ActionChip(avatar: const Icon(Icons.undo), label: const Text('Deshacer trazo'), onPressed: _strokes.isEmpty ? null : () => setState(() => _strokes.removeLast())),
         ]),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, children: _stickers.map((s) => InkWell(onTap: () => setState(() => _sticker = s), child: Padding(padding: const EdgeInsets.all(5), child: Text(s, style: const TextStyle(fontSize: 25))))).toList()),
+        if (_kind == 'story') Wrap(spacing: 8, children: _stickers.map((s) => InkWell(onTap: () => setState(() => _sticker = s), child: Padding(padding: const EdgeInsets.all(5), child: Text(s, style: const TextStyle(fontSize: 25))))).toList()),
         if (_loadingLyrics) const LinearProgressIndicator(minHeight: 2),
         if (_songTitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_lyrics == null ? 'Canción añadida · No se encontraron letras sincronizadas.' : 'Letras encontradas · Se guardará una vista previa para el pensamiento.', style: const TextStyle(color: Colors.white60, fontSize: 12))),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(value: _audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Audiencia', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Público'))], onChanged: (v) => setState(() => _audience = v ?? 'friends')),
+        if (_kind == 'story') DropdownButtonFormField<String>(value: _audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Audiencia', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Público'))], onChanged: (v) => setState(() => _audience = v ?? 'friends')),
       ]))),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: SizedBox(width: double.infinity, child: FilledButton(onPressed: _caption.text.trim().isEmpty && _media == null ? null : _finish, child: Text(_kind == 'thought' ? 'Publicar pensamiento · 24 h' : 'Publicar historia · 24 h')))),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: SizedBox(width: double.infinity, child: FilledButton(onPressed: _caption.text.trim().isEmpty && _media == null ? null : _finish, child: Text(_kind == 'thought' ? 'Compartir nota · 24 h' : 'Compartir historia · 24 h')))),
     ]));
   }
 }
