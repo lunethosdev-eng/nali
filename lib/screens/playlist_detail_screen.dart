@@ -731,6 +731,9 @@ class PlaylistActions {
         'artist': song['artist']?.toString() ?? '',
         'cover_url': song['cover_url']?.toString(),
         'stream_url': song['audio_url'] ?? song['stream_url'],
+        'duration': (song['duration_seconds'] ?? song['duration']) is num
+            ? ((song['duration_seconds'] ?? song['duration']) as num).round()
+            : null,
         'position': pos,
       });
       return true;
