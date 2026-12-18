@@ -24,14 +24,24 @@ class _Stroke {
   Map<String, dynamic> toJson() => {'points': points.map((p) => [p.dx, p.dy]).toList(), 'color': color.value, 'width': width};
 }
 
-Future<SocialStoryDraft?> showSocialStoryEditor(BuildContext context) => showModalBottomSheet<SocialStoryDraft>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  backgroundColor: const Color(0xff111217),
-  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-  builder: (_) => const _SocialStoryEditor(),
-);
+Future<SocialStoryDraft?> showSocialStoryEditor(BuildContext context) =>
+    Navigator.of(context).push<SocialStoryDraft>(PageRouteBuilder(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 280),
+      reverseTransitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, __, ___) => const Scaffold(
+        backgroundColor: Color(0xff08090c),
+        body: SafeArea(child: _SocialStoryEditor()),
+      ),
+      transitionsBuilder: (_, animation, __, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero)
+              .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+          child: child,
+        ),
+      ),
+    ));
 
 class _SocialStoryEditor extends StatefulWidget {
   const _SocialStoryEditor();
@@ -125,7 +135,7 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
   Widget build(BuildContext context) {
     final lyricLines = _lyrics == null ? <String>[] : _lyrics!.split(RegExp(r'\r?\n')).where((l) => RegExp(r'^\[\d+:\d+').hasMatch(l)).map((l) => l.replaceFirst(RegExp(r'^\[[^]]+\]'), '').trim()).where((l) => l.isNotEmpty).toList();
     final songLine = lyricLines.isEmpty ? null : lyricLines.first;
-    return SizedBox(height: MediaQuery.of(context).size.height * .92, child: Column(children: [
+    return SizedBox.expand(child: Column(children: [
       Padding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 8), child: Row(children: [
         const Expanded(child: Text('Crear en Nali', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700))),
         IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white70)),
@@ -140,8 +150,8 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
           if (_kind == 'story') Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onPanStart: (d) => setState(() => _activePoints = [d.localPosition]), onPanUpdate: (d) => setState(() => _activePoints.add(d.localPosition)), onPanEnd: (_) => setState(() { if (_activePoints.isNotEmpty) _strokes.add(_Stroke(List.of(_activePoints), _brush, _brushWidth)); _activePoints = []; }), child: CustomPaint(painter: _StoryDrawingPainter(_strokes, _activePoints, _brush, _brushWidth)))),
           if (_caption.text.isNotEmpty && _kind != 'thought') Positioned(left: 20, right: 20, bottom: 62, child: Text(_caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black87, blurRadius: 12)]))),
           if (_sticker.isNotEmpty) Positioned(top: 28, right: 24, child: Text(_sticker, style: const TextStyle(fontSize: 42))),
-          if (_songTitle != null) Positioned(left: 14, right: 14, top: 14, child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.black.withOpacity(.58), borderRadius: BorderRadius.circular(18)), child: Row(children: [const Icon(Icons.album_rounded, color: Colors.white), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_songTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_songArtist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))])), const Icon(Icons.graphic_eq, color: Colors.white)]))),
-          if (songLine != null) Positioned(left: 16, right: 16, bottom: 16, child: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.black.withOpacity(.66), borderRadius: BorderRadius.circular(14)), child: Text(songLine, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)))),
+          if (_songTitle != null) Positioned(left: 14, right: 14, top: 14, child: Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.black.withValues(alpha: .58), borderRadius: BorderRadius.circular(18)), child: Row(children: [const Icon(Icons.album_rounded, color: Colors.white), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_songTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_songArtist ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12))])), const Icon(Icons.graphic_eq, color: Colors.white)]))),
+          if (songLine != null) Positioned(left: 16, right: 16, bottom: 16, child: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.black.withValues(alpha: .66), borderRadius: BorderRadius.circular(14)), child: Text(songLine, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)))),
           if (_media == null && _kind == 'thought') Positioned.fill(child: IgnorePointer(child: Center(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_caption.text.isEmpty ? 'Escribe una nota…' : _caption.text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 25, height: 1.15, fontWeight: FontWeight.w600)))))),
         ])),
         const SizedBox(height: 12),
@@ -151,7 +161,7 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
           Wrap(spacing: 12, children: _thoughtPalettes.map((color) => GestureDetector(onTap: () => setState(() => _thoughtBackground = color), child: Container(width: 34, height: 34, decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: _thoughtBackground == color ? Colors.white : Colors.white24, width: _thoughtBackground == color ? 2.5 : 1))))).toList()),
           const SizedBox(height: 14),
         ],
-        TextField(controller: _caption, maxLength: _kind == 'thought' ? 60 : 500, minLines: _kind == 'thought' ? 1 : 2, maxLines: _kind == 'thought' ? 2 : 4, onChanged: (_) => setState(() {}), style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: _kind == 'thought' ? 'Deja una nota…' : 'Añade un texto…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white.withOpacity(.06), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
+        TextField(controller: _caption, maxLength: _kind == 'thought' ? 60 : 500, minLines: _kind == 'thought' ? 1 : 2, maxLines: _kind == 'thought' ? 2 : 4, onChanged: (_) => setState(() {}), style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: _kind == 'thought' ? 'Deja una nota…' : 'Añade un texto…', hintStyle: const TextStyle(color: Colors.white38), filled: true, fillColor: Colors.white.withValues(alpha: .06), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
         if (_kind == 'thought') ActionChip(avatar: const Icon(Icons.music_note), label: Text(_songTitle == null ? 'Añadir música' : 'Cambiar música'), onPressed: _attachNowPlaying),
         if (_kind == 'story') Wrap(spacing: 6, runSpacing: 6, children: [
           ActionChip(avatar: const Icon(Icons.image_outlined), label: const Text('Foto'), onPressed: () => _pickMedia(false)),
@@ -165,7 +175,7 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
         if (_loadingLyrics) const LinearProgressIndicator(minHeight: 2),
         if (_songTitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_lyrics == null ? 'Canción añadida · No se encontraron letras sincronizadas.' : 'Letras encontradas · Se guardará una vista previa para el pensamiento.', style: const TextStyle(color: Colors.white60, fontSize: 12))),
         const SizedBox(height: 8),
-        if (_kind == 'story') DropdownButtonFormField<String>(value: _audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Audiencia', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Público'))], onChanged: (v) => setState(() => _audience = v ?? 'friends')),
+        if (_kind == 'story') DropdownButtonFormField<String>(initialValue: _audience, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Audiencia', labelStyle: TextStyle(color: Colors.white60)), items: const [DropdownMenuItem(value: 'friends', child: Text('Solo amigos')), DropdownMenuItem(value: 'public', child: Text('Público'))], onChanged: (v) => setState(() => _audience = v ?? 'friends')),
       ]))),
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: SizedBox(width: double.infinity, child: FilledButton(onPressed: _caption.text.trim().isEmpty && _media == null ? null : _finish, child: Text(_kind == 'thought' ? 'Compartir nota · 24 h' : 'Compartir historia · 24 h')))),
     ]));
