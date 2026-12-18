@@ -159,6 +159,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       final thoughtRows = thoughts.map((raw) {
         final row = Map<String, dynamic>.from(raw);
         final editor = row['editor_data'] is Map ? Map<String, dynamic>.from(row['editor_data'] as Map) : <String, dynamic>{};
+        editor['thought_background'] = editor['thought_background'] ?? editor['background_color'];
         editor['song'] = row['song_title'];
         editor['artist'] = row['song_artist'];
         editor['cover'] = row['song_cover_url'];
@@ -223,42 +224,10 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       final result = await _db.from('profiles').select('id,username,display_name,avatar_url').ilike('username', username).neq('id', _uid!).limit(1);
       if (result.isEmpty) throw Exception('No se encontró ese usuario.');
       final target = result.first;
-      final existing = await _db.from('friendships')
-          .select('id,requester_id,addressee_id,status')
-          .or('and(requester_id.eq.$_uid,addressee_id.eq.${target['id']}),and(requester_id.eq.${target['id']},addressee_id.eq.$_uid)')
-          .limit(1);
-      if (existing.isNotEmpty) {
-        final relation = Map<String, dynamic>.from(existing.first);
-        final status = relation['status']?.toString();
-        if (status == 'accepted') {
-          throw Exception('Ya son amigos.');
-        }
-        if (status == 'pending' && relation['requester_id'] == target['id']) {
-          throw Exception('Esta persona ya te envió una solicitud. Revisa Solicitudes.');
-        }
-        if (status == 'pending') {
-          throw Exception('Ya existe una solicitud pendiente para esta persona.');
-        }
-        if (status == 'blocked') {
-          throw Exception('No se puede enviar la solicitud porque la relación está bloqueada.');
-        }
-        throw Exception('Ya existe una relación con este usuario.');
-      }
       await _db.from('friendships').insert({'requester_id': _uid, 'addressee_id': target['id'], 'status': 'pending'});
       _search.clear();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Solicitud enviada a @${target['username']}.')));
       await _loadAll();
-    } on PostgrestException catch (e) {
-      final duplicate = e.code == '23505' ||
-          e.message.toLowerCase().contains('duplicate key') ||
-          e.message.toLowerCase().contains('unique constraint');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(duplicate
-              ? 'Ya existe una solicitud o amistad con este usuario. Actualiza la lista de Solicitudes.'
-              : 'No se pudo enviar: ${e.message}'),
-        ));
-      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar: $e')));
     } finally { if (mounted) setState(() => _busy = false); }
@@ -301,12 +270,12 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff0b0c10),
+    backgroundColor: const Color(0xff08090c),
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: _loadAll,
         color: const Color(0xffc9c5ff),
-        backgroundColor: const Color(0xff202129),
+        backgroundColor: const Color(0xff08090c),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -355,8 +324,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                     suffixIcon: IconButton(onPressed: _openLyraAssistant, tooltip: 'Lyra AI',
                       icon: const Icon(Icons.auto_awesome_rounded, color: Color(0xffc9baff))),
                     filled: true,
-                    fillColor: const Color(0xff22242c),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                    fillColor: const Color(0xff1b1d24),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
                     contentPadding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                 ),
@@ -2179,7 +2148,8 @@ class _SocialThoughtViewerState extends State<_SocialThoughtViewer> {
   Widget build(BuildContext context) {
     final title = (_meta['song'] ?? '').toString();
     final artist = (_meta['artist'] ?? '').toString();
-    return Container(width: 320, padding: const EdgeInsets.all(12), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xff29243d), Color(0xff171923)]), borderRadius: BorderRadius.circular(22)), child: Column(mainAxisSize: MainAxisSize.min, children: [
+    final noteColor = Color((_meta['thought_background'] as num?)?.toInt() ?? 0xff30343d);
+    return Container(width: 320, padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: noteColor, borderRadius: BorderRadius.circular(24)), child: Column(mainAxisSize: MainAxisSize.min, children: [
       if ((_meta['cover'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(_meta['cover'].toString(), width: 108, height: 108, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.graphic_eq_rounded, color: Color(0xffc7b6ff), size: 34)))) else const Icon(Icons.graphic_eq_rounded, color: Color(0xffc7b6ff), size: 34),
       Text((widget.story['caption'] ?? '').toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
       if (title.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('$title · $artist', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12))),
