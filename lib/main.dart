@@ -177,6 +177,7 @@ class _NaliAppState extends State<NaliApp> {
   @override
   void initState() {
     super.initState();
+    FcmService.instance.attachNavigatorKey(_naliNavigatorKey);
     _listenIncomingLinks();
 
     _appBootstrap.then((_) {
