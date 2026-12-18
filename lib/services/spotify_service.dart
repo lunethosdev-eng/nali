@@ -724,6 +724,9 @@ class SpotifyService {
           'artist': artist,
           'cover_url': t['cover_url'],
           'stream_url': streamUrl,
+          'duration': (t['duration_seconds'] ?? t['duration']) is num
+              ? ((t['duration_seconds'] ?? t['duration']) as num).round()
+              : null,
           'position': i,
           'spotify_id': t['spotify_id'],
         });
