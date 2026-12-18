@@ -1,276 +1,525 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../services/private_call_service.dart';
 
-/// Instagram-inspired 1:1 call surface. Push this screen after startOutgoing
-/// or answerIncoming; it deliberately contains no participant list/group UI.
-class PrivateCallScreen extends StatefulWidget {
-  const PrivateCallScreen({super.key, required this.peerName, this.peerAvatar, required this.video});
-  final String peerName;
-  final String? peerAvatar;
-  final bool video;
+import 'turn_credentials_service.dart';
+import 'social_e2ee_service.dart';
 
-  @override
-  State<PrivateCallScreen> createState() => _PrivateCallScreenState();
-}
+/// One-to-one WebRTC calling. Supabase stores only call state and SDP/ICE
+/// signaling; media travels peer-to-peer whenever ICE can establish a direct
+/// path. TURN is available as a fallback, never forced by this service.
+class PrivateCallService extends ChangeNotifier {
+  PrivateCallService._();
+  static final instance = PrivateCallService._();
 
-class _PrivateCallScreenState extends State<PrivateCallScreen> {
-  final _call = PrivateCallService.instance;
-  final _localRenderer = RTCVideoRenderer();
-  final _remoteRenderer = RTCVideoRenderer();
-  bool _renderersReady = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _call.addListener(_refreshStreams);
-    _initializeRenderers();
-  }
-
-  Future<void> _initializeRenderers() async {
-    await _localRenderer.initialize();
-    await _remoteRenderer.initialize();
-    if (!mounted) return;
-    _renderersReady = true;
-    _refreshStreams();
-  }
-
-  void _refreshStreams() {
-    if (!_renderersReady || !mounted) return;
-    _localRenderer.srcObject = _call.localStream;
-    _remoteRenderer.srcObject = _call.remoteStream;
-    setState(() {});
-  }
-
-  @override
-  void dispose() {
-    _call.removeListener(_refreshStreams);
-    _localRenderer.dispose();
-    _remoteRenderer.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF08090D),
-      body: SafeArea(
-        child: Stack(children: [
-          Positioned.fill(
-            child: widget.video && _renderersReady && _call.remoteStream != null
-                ? RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
-                : Container(color: const Color(0xFF17191F), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    CircleAvatar(radius: 54, backgroundImage: widget.peerAvatar == null ? null : NetworkImage(widget.peerAvatar!), child: widget.peerAvatar == null ? const Icon(Icons.person, size: 54) : null),
-                    const SizedBox(height: 20), Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 8), Text(_call.isConnected ? 'Conectado' : 'Llamando…', style: const TextStyle(color: Colors.white70)),
-                  ]))),
-          ),
-          if (widget.video && _renderersReady && _call.localStream != null)
-            Positioned(right: 18, top: 54, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
-          Positioned(top: 12, left: 16, right: 16, child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
-          Positioned(top: 44, left: 16, child: _NetworkBadge(stats: _call.networkStats)),
-          Positioned(bottom: 36, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _Control(icon: _call.isMuted ? Icons.mic_off : Icons.mic, label: 'Micrófono', onTap: _call.toggleMicrophone),
-            if (widget.video) ...[
-              const SizedBox(width: 18),
-              _Control(icon: _call.isCameraOff ? Icons.videocam_off : Icons.videocam, label: 'Cámara', onTap: _call.toggleCamera),
-              const SizedBox(width: 18),
-              _Control(icon: Icons.cameraswitch, label: 'Girar', onTap: _call.switchCamera),
-            ],
-            const SizedBox(width: 18),
-            _Control(icon: _call.isSpeaker ? Icons.volume_up : Icons.hearing, label: 'Altavoz', onTap: _call.toggleSpeaker),
-            const SizedBox(width: 18),
-            _Control(icon: Icons.call_end, label: 'Finalizar', color: const Color(0xFFE94255), onTap: () async { await _call.endCall(); if (mounted) Navigator.of(context).maybePop(); }),
-          ])),
-        ]),
-      ),
-    );
-  }
-}
-
-class _Control extends StatelessWidget {
-  const _Control({required this.icon, required this.label, required this.onTap, this.color = const Color(0xFF292C34)});
-  final IconData icon; final String label; final VoidCallback onTap; final Color color;
-  @override
-  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
-    Material(color: color, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 58, height: 58, child: Icon(icon, color: Colors.white, size: 25)))),
-    const SizedBox(height: 8), Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-  ]);
-}
-
-
-class _NetworkBadge extends StatelessWidget {
-  const _NetworkBadge({required this.stats});
-  final CallNetworkStats stats;
-
-  @override
-  Widget build(BuildContext context) {
-    final relay = stats.usingTurn;
-    final color = stats.quality == 'poor'
-        ? const Color(0xffffb15c)
-        : stats.quality == 'fair'
-            ? const Color(0xffe8d17d)
-            : const Color(0xff8dd8aa);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xcc111319),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: .10)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(relay ? Icons.route_rounded : Icons.bolt_rounded, size: 14, color: relay ? const Color(0xffd4b3ff) : color),
-        const SizedBox(width: 6),
-        Text(relay ? 'TURN' : 'P2P', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-        const SizedBox(width: 8),
-        Text(stats.qualityLabel, style: TextStyle(color: color, fontSize: 11)),
-        if (relay && stats.totalBytes > 0) ...[
-          const SizedBox(width: 7),
-          Text(stats.transferredLabel, style: const TextStyle(color: Colors.white60, fontSize: 10)),
-        ],
-        if (stats.roundTripMs != null) ...[
-          const SizedBox(width: 7),
-          Text('${stats.roundTripMs} ms', style: const TextStyle(color: Colors.white60, fontSize: 10)),
-        ],
-      ]),
-    );
-  }
-}
-
-
-/// Entry point opened by a high-priority FCM notification when Nali was in
-/// background or terminated. The caller identity is reloaded from Supabase;
-/// notification text is never trusted as authorization.
-class IncomingPrivateCallScreen extends StatefulWidget {
-  const IncomingPrivateCallScreen({super.key, required this.callId});
-  final String callId;
-
-  @override
-  State<IncomingPrivateCallScreen> createState() => _IncomingPrivateCallScreenState();
-}
-
-class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
-  final _db = Supabase.instance.client;
-  bool _loading = true;
-  bool _working = false;
-  String? _error;
-  String _name = 'Llamada entrante';
-  String? _avatar;
+  final SupabaseClient _db = Supabase.instance.client;
+  RTCPeerConnection? _pc;
+  MediaStream? _local;
+  MediaStream? _remote;
+  RealtimeChannel? _signals;
+  RealtimeChannel? _callChanges;
+  String? _callId;
+  String? _peerId;
   bool _video = false;
+  bool _muted = false;
+  bool _cameraOff = false;
+  bool _speaker = true;
+  bool get isSpeaker => _speaker;
+  bool _closed = false;
+  bool _connected = false;
+  bool _remoteDescriptionSet = false;
+  bool _iceRestartAttempted = false;
+  final List<RTCIceCandidate> _queuedCandidates = [];
+  Timer? _statsTimer;
+  DateTime? _lastStatsAt;
+  int? _lastVideoBytesSent;
+  int _videoProfile = 2;
+  int _poorVideoSamples = 0;
+  int _goodVideoSamples = 0;
+  CallNetworkStats _networkStats = const CallNetworkStats();
+  CallNetworkStats get networkStats => _networkStats;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadCall();
-  }
+  String? get callId => _callId;
+  String? get peerId => _peerId;
+  MediaStream? get localStream => _local;
+  MediaStream? get remoteStream => _remote;
+  bool get isVideo => _video;
+  bool get isMuted => _muted;
+  bool get isCameraOff => _cameraOff;
+  bool get isConnected => _connected;
 
-  Future<void> _loadCall() async {
+  String _newId() => base64Url.encode(List<int>.generate(18, (_) => Random.secure().nextInt(256))).replaceAll('=', '');
+
+  Future<void> _setNativeCallForeground({required bool active, bool video = false}) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      final uid = _db.auth.currentUser?.id;
-      if (uid == null) throw StateError('Inicia sesión para responder.');
-      final call = await _db.from('private_calls')
-          .select('id,caller_id,callee_id,media_type,status')
-          .eq('id', widget.callId)
-          .eq('callee_id', uid)
-          .eq('status', 'ringing')
-          .maybeSingle();
-      if (call == null) throw StateError('Esta llamada ya terminó o no está dirigida a tu cuenta.');
-      _video = call['media_type'] == 'video';
-      final profile = await _db.from('profiles')
-          .select('username,display_name,avatar_url')
-          .eq('id', call['caller_id'].toString())
-          .maybeSingle();
-      _name = (profile?['display_name'] ?? profile?['username'] ?? 'Usuario').toString();
-      _avatar = profile?['avatar_url']?.toString();
+      await const MethodChannel('nali/private_call').invokeMethod(
+        active ? 'startForeground' : 'stopForeground',
+        active ? {'video': video} : null,
+      );
     } catch (e) {
-      _error = e.toString();
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      debugPrint('Android call foreground service unavailable: $e');
     }
   }
 
-  Future<void> _answer() async {
-    if (_working) return;
-    setState(() => _working = true);
+  Future<void> startOutgoing({required String peerUserId, required bool withVideo}) async {
+    if (_db.auth.currentUser == null) throw StateError('Inicia sesión para llamar.');
+    if (peerUserId == _db.auth.currentUser!.id) throw ArgumentError('No puedes llamarte a ti mismo.');
+    await _reset();
+    _callId = _newId();
+    _peerId = peerUserId;
+    _video = withVideo;
+    final row = await _db.from('private_calls').insert({
+      'id': _callId,
+      'caller_id': _db.auth.currentUser!.id,
+      'callee_id': peerUserId,
+      'media_type': withVideo ? 'video' : 'audio',
+      'status': 'ringing',
+    }).select('id').single();
+    _callId = row['id'].toString();
     try {
-      await PrivateCallService.instance.answerIncoming(callId: widget.callId);
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => PrivateCallScreen(peerName: _name, peerAvatar: _avatar, video: _video),
-      ));
-    } catch (e) {
-      if (mounted) setState(() { _working = false; _error = 'No se pudo responder: $e'; });
+      await _prepareMedia(withVideo);
+      await _setNativeCallForeground(active: true, video: withVideo);
+      await _createPeerConnection();
+      await _bindCallSignals();
+      final offer = await _pc!.createOffer({'offerToReceiveAudio': 1, 'offerToReceiveVideo': withVideo ? 1 : 0});
+      await _pc!.setLocalDescription(offer);
+      await _sendSignal('offer', {'sdp': offer.sdp, 'sdpType': offer.type, 'mediaType': withVideo ? 'video' : 'audio'});
+      // Send the OS push only after local media and signaling are ready.
+      // This prevents a permission-denied camera/mic request leaving a stale ring.
+      try {
+        await _db.functions.invoke('nali-call-push', body: {'call_id': _callId});
+      } catch (e) {
+        debugPrint('Incoming-call push unavailable; Realtime remains active: $e');
+      }
+      notifyListeners();
+    } catch (_) {
+      try { await _db.from('private_calls').update({'status': 'ended', 'ended_at': DateTime.now().toUtc().toIso8601String()}).eq('id', _callId!); } catch (_) {}
+      await _reset();
+      rethrow;
     }
   }
 
-  Future<void> _decline() async {
-    if (_working) return;
-    setState(() => _working = true);
+  Future<void> answerIncoming({required String callId}) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) throw StateError('Inicia sesión para responder.');
+    await _reset();
+    final row = await _db.from('private_calls').select().eq('id', callId).eq('callee_id', uid).eq('status', 'ringing').single();
+    _callId = callId;
+    _peerId = row['caller_id'].toString();
+    _video = row['media_type'] == 'video';
     try {
-      await _db.from('private_calls').update({
-        'status': 'rejected',
-        'ended_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('id', widget.callId)
-        .eq('callee_id', _db.auth.currentUser!.id)
-        .eq('status', 'ringing');
-    } catch (_) {}
-    if (mounted) Navigator.of(context).maybePop();
+      await _prepareMedia(_video);
+      await _setNativeCallForeground(active: true, video: _video);
+      await _createPeerConnection();
+      await _bindCallSignals();
+      await _db.from('private_calls').update({'status': 'accepted', 'answered_at': DateTime.now().toUtc().toIso8601String()}).eq('id', callId);
+      notifyListeners();
+    } catch (_) {
+      try { await _db.from('private_calls').update({'status': 'rejected', 'ended_at': DateTime.now().toUtc().toIso8601String()}).eq('id', callId); } catch (_) {}
+      await _reset();
+      rethrow;
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xff090a0e),
-      body: SafeArea(child: Center(child: _loading
-          ? const CircularProgressIndicator(color: Colors.white)
-          : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Spacer(),
-                CircleAvatar(
-                  radius: 66,
-                  backgroundColor: const Color(0xff252630),
-                  backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
-                  child: _avatar == null || _avatar!.isEmpty
-                      ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
-                ),
-                const SizedBox(height: 24),
-                Text(_name, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 9),
-                Text(_error ?? (_video ? 'Videollamada entrante' : 'Llamada de voz entrante'),
-                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 15)),
-                const Spacer(),
-                if (_error == null) Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                  _IncomingAction(icon: Icons.call_end_rounded, label: 'Rechazar', color: const Color(0xffe94357), onTap: _decline),
-                  _IncomingAction(icon: _video ? Icons.videocam_rounded : Icons.call_rounded, label: 'Aceptar', color: const Color(0xff26b86a), onTap: _answer),
-                ]) else FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
-                const SizedBox(height: 54),
-              ]),
-            ))),
+  Future<void> _prepareMedia(bool withVideo) async {
+    final mic = await Permission.microphone.request();
+    if (!mic.isGranted) throw StateError('Se necesita permiso de micrófono.');
+    if (withVideo) {
+      final camera = await Permission.camera.request();
+      if (!camera.isGranted) throw StateError('Se necesita permiso de cámara.');
+    }
+    await Helper.setSpeakerphoneOn(true);
+    _local = await navigator.mediaDevices.getUserMedia({
+      'audio': {'echoCancellation': true, 'noiseSuppression': true, 'autoGainControl': true},
+      'video': withVideo ? {
+        'facingMode': 'user',
+        'width': {'ideal': 640, 'max': 960},
+        'height': {'ideal': 360, 'max': 540},
+        'frameRate': {'ideal': 20, 'max': 24},
+      } : false,
+    });
+  }
+
+  Future<void> _createPeerConnection() async {
+    // STUN and TURN credentials are fetched from the authenticated Edge Function.
+    // Do not set iceTransportPolicy=relay: that would relay every call and waste quota.
+    List<Map<String, dynamic>> iceServers;
+    try {
+      iceServers = await TurnCredentialsService.instance.getIceServers(room: _callId, peerUserId: _peerId);
+    } catch (e) {
+      debugPrint('TURN credentials unavailable; trying STUN/direct ICE: $e');
+      iceServers = const [{'urls': 'stun:stun.l.google.com:19302'}];
+    }
+    final hasStun = iceServers.any((server) {
+      final urls = server['urls'];
+      if (urls is String) return urls.startsWith('stun:');
+      if (urls is List) return urls.any((url) => url.toString().startsWith('stun:'));
+      return false;
+    });
+    if (!hasStun) {
+      iceServers.insert(0, const {'urls': 'stun:stun.l.google.com:19302'});
+    }
+    _pc = await createPeerConnection({
+      'iceServers': iceServers,
+      'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
+      'iceCandidatePoolSize': 0,
+    });
+    for (final track in _local?.getTracks() ?? <MediaStreamTrack>[]) {
+      await _pc!.addTrack(track, _local!);
+    }
+    _pc!.onTrack = (event) {
+      if (event.streams.isNotEmpty) {
+        _remote = event.streams.first;
+        notifyListeners();
+      }
+    };
+    _pc!.onIceCandidate = (candidate) {
+      if (candidate.candidate == null || _closed) return;
+      unawaited(_sendSignal('ice', {
+        'candidate': candidate.candidate,
+        'sdpMid': candidate.sdpMid,
+        'sdpMLineIndex': candidate.sdpMLineIndex,
+      }));
+    };
+    _pc!.onConnectionState = (state) {
+      _connected = state == RTCPeerConnectionState.RTCPeerConnectionStateConnected;
+      if (_connected) _startStatsMonitoring();
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed && !_iceRestartAttempted) {
+        // ICE restart is attempted once; do not silently force relay for all calls.
+        unawaited(_restartIce());
+      }
+      notifyListeners();
+    };
+  }
+
+  void _startStatsMonitoring() {
+    _statsTimer?.cancel();
+    _statsTimer = Timer.periodic(const Duration(seconds: 3), (_) => unawaited(_collectNetworkStats()));
+    unawaited(_collectNetworkStats());
+  }
+
+  Future<void> _collectNetworkStats() async {
+    final pc = _pc;
+    if (pc == null || _closed) return;
+    try {
+      final reports = await pc.getStats();
+      final byId = <String, dynamic>{};
+      for (final report in reports) {
+        byId[report.id] = report;
+      }
+      Map<String, dynamic> valuesOf(dynamic report) {
+        final raw = report.values;
+        return raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+      }
+
+      String? selectedPairId;
+      for (final report in reports) {
+        if (report.type == 'transport') {
+          selectedPairId = valuesOf(report)['selectedCandidatePairId']?.toString();
+          if (selectedPairId != null) break;
+        }
+      }
+      dynamic selectedPair = selectedPairId == null ? null : byId[selectedPairId];
+      if (selectedPair == null) {
+        for (final report in reports) {
+          if (report.type == 'candidate-pair') {
+            final v = valuesOf(report);
+            if (v['selected'] == true || (v['nominated'] == true && v['state'] == 'succeeded')) {
+              selectedPair = report;
+              break;
+            }
+          }
+        }
+      }
+      final pairValues = selectedPair == null ? <String, dynamic>{} : valuesOf(selectedPair);
+      final localCandidateId = pairValues['localCandidateId']?.toString();
+      final remoteCandidateId = pairValues['remoteCandidateId']?.toString();
+      final localCandidate = localCandidateId == null ? null : byId[localCandidateId];
+      final remoteCandidate = remoteCandidateId == null ? null : byId[remoteCandidateId];
+      final localValues = localCandidate == null ? <String, dynamic>{} : valuesOf(localCandidate);
+      final remoteValues = remoteCandidate == null ? <String, dynamic>{} : valuesOf(remoteCandidate);
+      final localType = localValues['candidateType']?.toString() ?? 'unknown';
+      final remoteType = remoteValues['candidateType']?.toString() ?? 'unknown';
+      final isRelay = localType == 'relay' || remoteType == 'relay';
+      final rtt = (pairValues['currentRoundTripTime'] as num?)?.toDouble();
+      double? loss;
+      for (final report in reports) {
+        if (report.type == 'inbound-rtp') {
+          final v = valuesOf(report);
+          final lost = (v['packetsLost'] as num?)?.toDouble();
+          final received = (v['packetsReceived'] as num?)?.toDouble();
+          if (lost != null && received != null && lost + received > 0) {
+            final candidate = lost / (lost + received);
+            loss = loss == null ? candidate : (loss + candidate) / 2;
+          }
+        }
+      }
+      int? videoBytes;
+      for (final report in reports) {
+        if (report.type == 'outbound-rtp') {
+          final v = valuesOf(report);
+          if (v['kind'] == 'video' || v['mediaType'] == 'video') {
+            videoBytes = (v['bytesSent'] as num?)?.toInt();
+            break;
+          }
+        }
+      }
+      final now = DateTime.now();
+      double? videoKbps;
+      if (videoBytes != null && _lastVideoBytesSent != null && _lastStatsAt != null) {
+        final seconds = now.difference(_lastStatsAt!).inMilliseconds / 1000;
+        if (seconds > 0) videoKbps = ((videoBytes - _lastVideoBytesSent!) * 8 / seconds) / 1000;
+      }
+      _lastVideoBytesSent = videoBytes ?? _lastVideoBytesSent;
+      _lastStatsAt = now;
+
+      final quality = (rtt != null && rtt > .35) || (loss != null && loss > .06)
+          ? 'poor'
+          : (rtt != null && rtt > .18) || (loss != null && loss > .025)
+              ? 'fair' : 'good';
+      _networkStats = CallNetworkStats(
+        usingTurn: isRelay,
+        localCandidateType: isRelay ? 'relay' : localType,
+        bytesSent: (pairValues['bytesSent'] as num?)?.toInt() ?? 0,
+        bytesReceived: (pairValues['bytesReceived'] as num?)?.toInt() ?? 0,
+        roundTripMs: rtt == null ? null : (rtt * 1000).round(),
+        packetLossPercent: loss == null ? null : loss * 100,
+        videoKbps: videoKbps,
+        quality: quality,
+      );
+      if (_video) await _adaptVideo(quality);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('WebRTC stats unavailable: $e');
+    }
+  }
+
+  Future<void> _adaptVideo(String quality) async {
+    final tracks = _local?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isEmpty) return;
+    final track = tracks.first;
+    // Hysteresis: only move one profile at a time and avoid renegotiation.
+    final target = quality == 'poor' ? 0 : quality == 'fair' ? 1 : 2;
+    if (target < _videoProfile) {
+      _poorVideoSamples++;
+      _goodVideoSamples = 0;
+      if (_poorVideoSamples < 2) return;
+    } else if (target > _videoProfile) {
+      _goodVideoSamples++;
+      _poorVideoSamples = 0;
+      if (_goodVideoSamples < 3) return;
+    } else {
+      _poorVideoSamples = 0;
+      _goodVideoSamples = 0;
+      return;
+    }
+    _videoProfile = target;
+    _poorVideoSamples = 0;
+    _goodVideoSamples = 0;
+    final constraints = switch (target) {
+      0 => {'width': 320, 'height': 180, 'frameRate': 12},
+      1 => {'width': 480, 'height': 270, 'frameRate': 15},
+      _ => {'width': 640, 'height': 360, 'frameRate': 20},
+    };
+    try {
+      await track.applyConstraints(constraints);
+    } catch (e) {
+      debugPrint('Adaptive video constraints not supported on this device: $e');
+    }
+  }
+
+  Future<void> _bindCallSignals() async {
+    final id = _callId!;
+    _signals = _db.channel('private-call-signals-$id');
+    _signals!.onPostgresChanges(
+      event: PostgresChangeEvent.insert,
+      schema: 'public', table: 'private_call_signals',
+      filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'call_id', value: id),
+      callback: (payload) {
+        final row = payload.newRecord;
+        if (row['sender_id']?.toString() == _db.auth.currentUser?.id) return;
+        unawaited(_handleSignal(row));
+      },
+    ).subscribe();
+    // Replay signals inserted before this device finished subscribing.
+    final previous = await _db.from('private_call_signals').select().eq('call_id', id).neq('sender_id', _db.auth.currentUser!.id).order('id');
+    for (final signal in previous) { await _handleSignal(Map<String, dynamic>.from(signal)); }
+    _callChanges = _db.channel('private-call-state-$id');
+    _callChanges!.onPostgresChanges(
+      event: PostgresChangeEvent.update,
+      schema: 'public', table: 'private_calls',
+      filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: id),
+      callback: (payload) {
+        final status = payload.newRecord['status']?.toString();
+        if (status == 'rejected' || status == 'ended' || status == 'missed') unawaited(_reset());
+      },
+    ).subscribe();
+  }
+
+  Future<void> _sendSignal(String kind, Map<String, dynamic> data) async {
+    final uid = _db.auth.currentUser?.id;
+    final id = _callId;
+    if (uid == null || id == null || _closed) return;
+    final signedPayload = await SocialE2eeService.instance.signCallSignal(
+      callId: id, recipientId: _peerId!, kind: kind, payload: data,
     );
+    await _db.from('private_call_signals').insert({
+      'call_id': id, 'sender_id': uid, 'kind': kind, 'payload': signedPayload,
+    });
+  }
+
+  Future<void> _handleSignal(Map<String, dynamic> row) async {
+    final pc = _pc;
+    if (pc == null || _closed) return;
+    final kind = row['kind']?.toString();
+    final payload = Map<String, dynamic>.from(row['payload'] as Map? ?? const {});
+    try {
+      final senderId = row['sender_id']?.toString();
+      final localId = _db.auth.currentUser?.id;
+      if (senderId == null || localId == null || _peerId == null) return;
+      final verified = await SocialE2eeService.instance.verifyCallSignal(
+        callId: _callId!, senderId: senderId, recipientId: localId, kind: kind ?? '', payload: payload,
+      );
+      if (!verified) { debugPrint('Rejected unauthenticated WebRTC signal'); return; }
+      payload.remove('sender_device_id');
+      payload.remove('signal_signature');
+      if (kind == 'offer' || kind == 'ice_restart_offer') {
+        await pc.setRemoteDescription(RTCSessionDescription(payload['sdp']?.toString(), 'offer'));
+        _remoteDescriptionSet = true;
+        await _flushCandidates();
+        final answer = await pc.createAnswer({'offerToReceiveAudio': 1, 'offerToReceiveVideo': _video ? 1 : 0});
+        await pc.setLocalDescription(answer);
+        await _sendSignal('answer', {'sdp': answer.sdp, 'sdpType': answer.type});
+      } else if (kind == 'answer') {
+        await pc.setRemoteDescription(RTCSessionDescription(payload['sdp']?.toString(), 'answer'));
+        _remoteDescriptionSet = true;
+        await _flushCandidates();
+      } else if (kind == 'ice') {
+        final candidate = RTCIceCandidate(payload['candidate']?.toString(), payload['sdpMid']?.toString(), (payload['sdpMLineIndex'] as num?)?.toInt());
+        if (_remoteDescriptionSet) { await pc.addCandidate(candidate); } else { _queuedCandidates.add(candidate); }
+      } else if (kind == 'hangup') {
+        await _reset();
+      }
+    } catch (e) { debugPrint('Private call signal failed: $e'); }
+  }
+
+  Future<void> _flushCandidates() async {
+    final pc = _pc;
+    if (pc == null) return;
+    for (final candidate in _queuedCandidates) { await pc.addCandidate(candidate); }
+    _queuedCandidates.clear();
+  }
+
+  Future<void> _restartIce() async {
+    final pc = _pc;
+    if (pc == null || _closed) return;
+    try {
+      _iceRestartAttempted = true;
+      final offer = await pc.createOffer({'iceRestart': true, 'offerToReceiveAudio': 1, 'offerToReceiveVideo': _video ? 1 : 0});
+      await pc.setLocalDescription(offer);
+      await _sendSignal('ice_restart_offer', {'sdp': offer.sdp, 'sdpType': offer.type});
+    } catch (e) { debugPrint('ICE restart failed: $e'); }
+  }
+
+  Future<void> toggleMicrophone() async {
+    _muted = !_muted;
+    for (final track in _local?.getAudioTracks() ?? <MediaStreamTrack>[]) { track.enabled = !_muted; }
+    notifyListeners();
+  }
+
+  Future<void> toggleCamera() async {
+    _cameraOff = !_cameraOff;
+    for (final track in _local?.getVideoTracks() ?? <MediaStreamTrack>[]) { track.enabled = !_cameraOff; }
+    notifyListeners();
+  }
+
+  Future<void> switchCamera() async {
+    final tracks = _local?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
+  }
+
+  Future<void> toggleSpeaker() async { _speaker = !_speaker; await Helper.setSpeakerphoneOn(_speaker); notifyListeners(); }
+
+  Future<void> endCall({bool rejected = false}) async {
+    final id = _callId;
+    if (id != null) {
+      try { await _sendSignal('hangup', {}); } catch (_) {}
+      try {
+        await _db.from('private_calls').update({
+          'status': rejected ? 'rejected' : 'ended',
+          'ended_at': DateTime.now().toUtc().toIso8601String(),
+        }).eq('id', id);
+      } catch (_) {}
+    }
+    await _reset();
+  }
+
+  Future<void> _reset() async {
+    await _setNativeCallForeground(active: false);
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    _lastStatsAt = null;
+    _lastVideoBytesSent = null;
+    _videoProfile = 2;
+    _poorVideoSamples = 0;
+    _goodVideoSamples = 0;
+    _networkStats = const CallNetworkStats();
+    _closed = true;
+    for (final channel in [_signals, _callChanges]) { if (channel != null) { try { await _db.removeChannel(channel); } catch (_) {} } }
+    _signals = null; _callChanges = null;
+    try { await _pc?.close(); } catch (_) {}
+    _pc = null;
+    try { await _local?.dispose(); } catch (_) {}
+    try { await _remote?.dispose(); } catch (_) {}
+    _local = null; _remote = null;
+    _queuedCandidates.clear(); _remoteDescriptionSet = false; _iceRestartAttempted = false;
+    _callId = null; _peerId = null; _video = false; _muted = false; _cameraOff = false; _speaker = true; _connected = false;
+    _closed = false;
+    notifyListeners();
   }
 }
 
-class _IncomingAction extends StatelessWidget {
-  const _IncomingAction({required this.icon, required this.label, required this.color, required this.onTap});
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
 
-  @override
-  Widget build(BuildContext context) => Column(children: [
-    Material(
-      color: color,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(width: 70, height: 70, child: Icon(icon, color: Colors.white, size: 30)),
-      ),
-    ),
-    const SizedBox(height: 10),
-    Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-  ]);
+class CallNetworkStats {
+  final bool usingTurn;
+  final String localCandidateType;
+  final int? roundTripMs;
+  final int bytesSent;
+  final int bytesReceived;
+  final double? packetLossPercent;
+  final double? videoKbps;
+  final String quality;
+
+  const CallNetworkStats({
+    this.usingTurn = false,
+    this.localCandidateType = 'unknown',
+    this.roundTripMs,
+    this.bytesSent = 0,
+    this.bytesReceived = 0,
+    this.packetLossPercent,
+    this.videoKbps,
+    this.quality = 'unknown',
+  });
+
+  int get totalBytes => bytesSent + bytesReceived;
+  String get transferredLabel {
+    final mb = totalBytes / (1024 * 1024);
+    return mb < 1 ? '${(totalBytes / 1024).toStringAsFixed(0)} KB' : '${mb.toStringAsFixed(2)} MB';
+  }
+  String get routeLabel => usingTurn ? 'TURN · retransmitiendo' : 'P2P · directo';
+  String get qualityLabel => switch (quality) {
+    'good' => 'Buena',
+    'fair' => 'Media',
+    'poor' => 'Débil',
+    _ => 'Midiendo',
+  };
 }
