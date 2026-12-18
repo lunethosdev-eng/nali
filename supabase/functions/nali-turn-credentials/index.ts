@@ -51,10 +51,27 @@ Deno.serve(async (request: Request) => {
   }
 
   const room = safeId(input.room);
-  const initiator = safeId(input.initiator_client) ?? safeId(user.id);
-  const receiver = safeId(input.receiver_client);
-  const payload: Record<string, unknown> = { ttl: 3600 };
-  if (room) payload.room = room;
+  if (!room) return json({ error: "call_id_required" }, 400);
+
+  // A valid Supabase session is not enough: TURN credentials are issued only
+  // for an existing 1:1 call and only to one of its two participants.
+  const { data: call, error: callError } = await supabase
+    .from("private_calls")
+    .select("caller_id,callee_id,status")
+    .eq("id", room)
+    .maybeSingle();
+  if (callError || !call || !["ringing", "accepted"].includes(call.status)) {
+    return json({ error: "call_not_available" }, 403);
+  }
+  const peerId = call.caller_id === user.id ? call.callee_id
+    : call.callee_id === user.id ? call.caller_id : null;
+  if (!peerId) return json({ error: "not_a_call_participant" }, 403);
+  const requestedPeer = safeId(input.receiver_client);
+  if (requestedPeer && requestedPeer !== peerId) return json({ error: "peer_mismatch" }, 403);
+
+  const initiator = safeId(user.id);
+  const receiver = safeId(peerId);
+  const payload: Record<string, unknown> = { ttl: 3600, room };
   if (initiator) payload.initiator_client = initiator;
   if (receiver) payload.receiver_client = receiver;
 
