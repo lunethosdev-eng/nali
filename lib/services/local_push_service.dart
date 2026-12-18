@@ -28,6 +28,15 @@ class LocalPushService {
         const InitializationSettings(android: android, iOS: ios),
       );
       if (Platform.isAndroid) {
+        await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+            ?.createNotificationChannel(const AndroidNotificationChannel(
+              'nali_calls',
+              'Llamadas',
+              description: 'Notificaciones de llamadas y videollamadas privadas',
+              importance: Importance.max,
+              playSound: true,
+              enableVibration: true,
+            ));
         await _plugin
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>()
