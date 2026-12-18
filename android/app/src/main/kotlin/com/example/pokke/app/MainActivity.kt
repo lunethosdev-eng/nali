@@ -91,6 +91,29 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/private_call")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "startForeground" -> {
+                            val video = call.argument<Boolean>("video") ?: false
+                            val intent = Intent(this, PrivateCallForegroundService::class.java)
+                                .setAction(PrivateCallForegroundService.ACTION_START)
+                                .putExtra(PrivateCallForegroundService.EXTRA_VIDEO, video)
+                            ContextCompat.startForegroundService(this, intent)
+                            result.success(true)
+                        }
+                        "stopForeground" -> {
+                            startService(Intent(this, PrivateCallForegroundService::class.java)
+                                .setAction(PrivateCallForegroundService.ACTION_STOP))
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: Throwable) {
+                    result.error("private_call_service", error.localizedMessage ?: "Unable to update call service", null)
+                }
+            }
         FlutterPlayerBridge(this, flutterEngine)
         val nativeAuthRepository = AuthRepository(applicationContext)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/auth_bridge")
