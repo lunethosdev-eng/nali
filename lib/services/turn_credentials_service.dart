@@ -1,4 +1,3 @@
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Fetches short-lived TURN credentials through the authenticated Supabase
@@ -8,10 +7,10 @@ class TurnCredentialsService {
   static final TurnCredentialsService instance = TurnCredentialsService._();
 
   DateTime? _expiresAt;
-  List<RTCIceServer>? _cached;
+  List<Map<String, dynamic>>? _cached;
   String? _cacheScope;
 
-  Future<List<RTCIceServer>> getIceServers({
+  Future<List<Map<String, dynamic>>> getIceServers({
     String? room,
     String? peerUserId,
     bool forceRefresh = false,
@@ -21,7 +20,7 @@ class TurnCredentialsService {
     if (_cacheScope != scope) { _cached = null; _expiresAt = null; _cacheScope = scope; }
     if (!forceRefresh && _cached != null && _expiresAt != null &&
         _expiresAt!.isAfter(now.add(const Duration(minutes: 2)))) {
-      return List<RTCIceServer>.unmodifiable(_cached!);
+      return List<Map<String, dynamic>>.unmodifiable(_cached!);
     }
 
     final response = await Supabase.instance.client.functions.invoke(
@@ -39,23 +38,23 @@ class TurnCredentialsService {
       throw StateError('Respuesta TURN inválida.');
     }
 
-    final servers = <RTCIceServer>[];
+    final servers = <Map<String, dynamic>>[];
     for (final raw in body['iceServers'] as List) {
       if (raw is! Map) continue;
       final urls = raw['urls'];
       if (urls == null) continue;
-      servers.add(RTCIceServer(
-        urls: urls,
-        username: raw['username']?.toString(),
-        credential: raw['credential']?.toString(),
-      ));
+      servers.add({
+        'urls': urls,
+        if (raw['username'] != null) 'username': raw['username'].toString(),
+        if (raw['credential'] != null) 'credential': raw['credential'].toString(),
+      });
     }
     if (servers.isEmpty) throw StateError('El proveedor no devolvió servidores ICE.');
 
     final expiry = DateTime.tryParse(body['expiresAt']?.toString() ?? '');
     _cached = servers;
     _expiresAt = expiry ?? now.add(const Duration(minutes: 55));
-    return List<RTCIceServer>.unmodifiable(servers);
+    return List<Map<String, dynamic>>.unmodifiable(servers);
   }
 
   void clear() {
