@@ -23,6 +23,7 @@ import '../services/social_download_service.dart';
 import '../services/social_gif_community_service.dart';
 import '../widgets/social_story_editor.dart';
 import 'private_friends_map_screen.dart';
+import 'social_friend_profile_screen.dart';
 
 /// Flutter entry point for Nali's existing friends, messaging and stories tables.
 /// All reads/writes are user-scoped and rely on the project's RLS policies.
@@ -42,7 +43,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   List<Map<String, dynamic>> _friends = [];
   List<Map<String, dynamic>> _requests = [];
   List<Map<String, dynamic>> _stories = [];
-  List<Map<String, dynamic>> _posts = [];
   Map<String, Map<String, dynamic>> _storyProfiles = {};
   List<Map<String, dynamic>> _chats = [];
   Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
@@ -209,11 +209,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       }
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final stories = await _db.from('stories').select('id,user_id,media_url,media_type,caption,background,expires_at,created_at,audience').gt('expires_at', nowIso).order('created_at', ascending: false).limit(80);
-      List<Map<String, dynamic>> posts = [];
-      try {
-        final rows = await _db.from('social_posts').select('id,user_id,caption,media_path,media_type,created_at').eq('user_id', uid).order('created_at', ascending: false).limit(60);
-        posts = rows.map((row) => Map<String, dynamic>.from(row)).toList();
-      } catch (_) { /* The migration is optional until applied. */ }
       final thoughts = await _db.from('social_thoughts').select('id,user_id,text,song_title,song_artist,song_cover_url,song_provider,song_track_id,lyrics_lrc,song_position_ms,editor_data,expires_at,created_at').gt('expires_at', nowIso).order('created_at', ascending: false).limit(80);
       final thoughtRows = thoughts.map((raw) {
         final row = Map<String, dynamic>.from(raw);
@@ -266,7 +261,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
         _friends = accepted.map((e) => {...e, 'profile': e['profile']}).toList();
         _requests = incoming.map((e) => {...e, 'profile': e['profile']}).toList();
         _stories = socialItems;
-        _posts = posts;
         _storyProfiles = storyProfiles;
         _chats = chatRows;
         _activityStats = {'messages': activity[0].length, 'stories': activity[1].length + activity[2].length, 'reactions': activity[3].length + activity[4].length, 'friends': activity[5].length};
@@ -298,6 +292,13 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       await _db.from('friendships').update({'status': accept ? 'accepted' : 'blocked', 'updated_at': DateTime.now().toUtc().toIso8601String()}).eq('id', request['id']);
       await _loadAll();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo actualizar la solicitud: $e'))); }
+  }
+
+  Future<void> _openFriendProfile(Map<String, dynamic> friend) async {
+    final profile = Map<String, dynamic>.from(friend['profile'] as Map);
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => SocialFriendProfileScreen(profile: profile),
+    ));
   }
 
   Future<void> _openChat(Map<String, dynamic> friend) async {
@@ -404,34 +405,11 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                     }).map((friend) {
                       final profile = Map<String, dynamic>.from(friend['profile']);
                       return _profileTile(profile, trailing: const Icon(Icons.chat_bubble_outline, color: Colors.white70),
-                        onTap: () { _inboxSearch.clear(); setState(() => _inboxQuery = ''); _openChat(friend); });
+                        onTap: () { _inboxSearch.clear(); setState(() => _inboxQuery = ''); _openFriendProfile(friend); });
                     }),
                   ]),
                 ),
               ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-                child: Row(children: [
-                  const Expanded(child: Text('Publicaciones', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700))),
-                  TextButton.icon(onPressed: _createPost, icon: const Icon(Icons.add_photo_alternate_outlined, size: 18), label: const Text('Nueva')),
-                ]),
-              ),
-            ),
-            if (_posts.isEmpty)
-              const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(18, 0, 18, 18), child: Text('Todavía no tienes publicaciones. Comparte una foto para crear tu cuadrícula.', style: TextStyle(color: Colors.white38, fontSize: 13))))
-            else
-              SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 3), sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 3, mainAxisSpacing: 3, childAspectRatio: 1),
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final post = _posts[index];
-                  final path = (post['media_path'] ?? '').toString();
-                  return FutureBuilder<String>(future: _db.storage.from('social-media').createSignedUrl(path, 3600), builder: (context, snapshot) => GestureDetector(
-                    onTap: () => _showPost(post, snapshot.data),
-                    child: Container(color: const Color(0xff20232b), child: snapshot.hasData ? Image.network(snapshot.data!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined, color: Colors.white38)) : const Center(child: CircularProgressIndicator(strokeWidth: 1.5))),
-                  ));
-                }, childCount: _posts.length),
-              )),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -445,7 +423,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
             ),
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 142,
+                height: 112,
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   scrollDirection: Axis.horizontal,
@@ -460,7 +438,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                         onTap: () => _showStory(story),
                         isThought: story['content_kind'] == 'thought',
                         expiresAt: story['expires_at']?.toString(),
-                        noteText: story['content_kind'] == 'thought' ? story['caption']?.toString() : null,
                       );
                     }),
                     if (_stories.isEmpty)
@@ -546,7 +523,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     ),
   );
 
-  Widget _storyBubble({required String label, required VoidCallback onTap, bool isMine = false, bool isThought = false, bool isMap = false, String? imageUrl, String? expiresAt, String? noteText}) {
+  Widget _storyBubble({required String label, required VoidCallback onTap, bool isMine = false, bool isThought = false, bool isMap = false, String? imageUrl, String? expiresAt}) {
     final expiry = expiresAt == null ? null : DateTime.tryParse(expiresAt)?.toLocal();
     final remaining = expiry?.difference(DateTime.now());
     final ringColors = remaining != null && remaining.inHours < 2
@@ -577,14 +554,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                 : Icon(isMine ? Icons.add_rounded : isMap ? Icons.map_outlined : isThought ? Icons.format_quote_rounded : Icons.person_outline_rounded, color: Colors.white70, size: 28),
             ),
           ),
-          if (isThought && noteText != null && noteText.trim().isNotEmpty)
-            Container(
-              constraints: const BoxConstraints(maxWidth: 78),
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(color: const Color(0xff30343d), borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white24)),
-              child: Text(noteText, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 9, height: 1.1)),
-            ),
           const SizedBox(height: 7),
           Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11)),
         ]),
@@ -695,7 +664,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     const SizedBox(height: 22),
     Text('Amigos · ${_friends.length}', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
     if (_friends.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Todavía no tienes amigos agregados.', style: TextStyle(color: Colors.white54))),
-    for (final f in _friends) _profileTile(f['profile'], trailing: IconButton(onPressed: () => _openChat(f), icon: const Icon(Icons.chat_bubble_outline, color: Colors.white70))),
+    for (final f in _friends) _profileTile(f['profile'], trailing: IconButton(onPressed: () => _openChat(f), icon: const Icon(Icons.chat_bubble_outline, color: Colors.white70)), onTap: () => _openFriendProfile(f)),
   ]);
 
   Widget _chatsTab() => ListView(padding: const EdgeInsets.all(16), children: [
@@ -853,60 +822,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     );
   }
 
-  Future<void> _createPost() async {
-    if (_uid == null) return;
-    final picker = ImagePicker();
-    final media = await picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
-    if (media == null || !mounted) return;
-    final captionController = TextEditingController();
-    final caption = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xff20222a),
-      title: const Text('Nueva publicación', style: TextStyle(color: Colors.white)),
-      content: TextField(controller: captionController, maxLength: 2200, maxLines: 4, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Escribe un pie de foto…', hintStyle: TextStyle(color: Colors.white54))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')), FilledButton(onPressed: () => Navigator.pop(ctx, captionController.text.trim()), child: const Text('Continuar'))],
-    ));
-    captionController.dispose();
-    if (caption == null || !mounted) return;
-    final path = 'posts/$_uid/${DateTime.now().microsecondsSinceEpoch}.${media.name.contains('.') ? media.name.split('.').last.toLowerCase() : 'jpg'}';
-    try {
-      await _uploadMedia(media, path);
-      await _db.from('social_posts').insert({'user_id': _uid, 'caption': caption, 'media_path': path, 'media_type': 'image'});
-      await _loadAll();
-    } catch (e) {
-      try { await _db.storage.from('social-media').remove([path]); } catch (_) {}
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo publicar: $e')));
-    }
-  }
-
-  Future<void> _showPost(Map<String, dynamic> post, String? imageUrl) async {
-    if (!mounted) return;
-    showDialog(context: context, builder: (ctx) => Dialog(backgroundColor: const Color(0xff17171d), child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (imageUrl != null) ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(imageUrl, fit: BoxFit.contain)),
-      if ((post['caption'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(post['caption'].toString(), style: const TextStyle(color: Colors.white))),
-      Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))),
-    ]))));
-  }
-
-  Future<void> _editThought(Map<String, dynamic> story) async {
-    if (_uid == null || story['user_id']?.toString() != _uid) return;
-    final controller = TextEditingController(text: (story['caption'] ?? '').toString());
-    final updated = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xff20222a),
-      title: const Text('Editar nota', style: TextStyle(color: Colors.white)),
-      content: TextField(controller: controller, maxLength: 60, maxLines: 2, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Tu nota…', hintStyle: TextStyle(color: Colors.white54))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')), FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Guardar'))],
-    ));
-    controller.dispose();
-    if (updated == null || updated.isEmpty || !mounted) return;
-    try {
-      await _db.from('social_thoughts').update({'text': updated}).eq('id', story['id']).eq('user_id', _uid!);
-      await _loadAll();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nota actualizada.')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo editar la nota: $e')));
-    }
-  }
-
   Future<void> _createStory() async {
     if (_uid == null) return;
     final draft = await showSocialStoryEditor(context);
@@ -984,8 +899,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
             ])),
         ],
         const SizedBox(height: 14),
-        if (story['content_kind'] == 'thought' && story['user_id']?.toString() == _uid)
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () { Navigator.pop(dialogContext); _editThought(story); }, icon: const Icon(Icons.edit_outlined), label: const Text('Editar nota'))),
         Wrap(spacing: 8, children: ['❤️', '😂', '🔥', '👏'].map((emoji) => ActionChip(
           label: Text(emoji),
           onPressed: () async {
