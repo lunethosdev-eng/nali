@@ -222,7 +222,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
       const SizedBox(height: 16),
       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compartir ubicación', style: TextStyle(color: Colors.white)), value: _sharing, onChanged: (v) async { Navigator.pop(ctx); if (v) { await _startSharing(); } else { await _stopSharing(); } }),
       const Divider(color: Colors.white12),
-      DropdownButtonFormField<String>(value: _shareMode, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede ver mi ubicación', labelStyle: TextStyle(color: Colors.white54)), items: const [DropdownMenuItem(value: 'selected', child: Text('Solo amigos seleccionados')), DropdownMenuItem(value: 'all_friends', child: Text('Todos mis amigos'))], onChanged: (v) => refresh(() => _shareMode = v ?? 'selected')),
+      DropdownButtonFormField<String>(initialValue: _shareMode, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede ver mi ubicación', labelStyle: TextStyle(color: Colors.white54)), items: const [DropdownMenuItem(value: 'selected', child: Text('Solo amigos seleccionados')), DropdownMenuItem(value: 'all_friends', child: Text('Todos mis amigos'))], onChanged: (v) => refresh(() => _shareMode = v ?? 'selected')),
       if (_shareMode == 'selected') ...[const SizedBox(height: 8), ..._friends.where((f) => f['id'] != _uid).map((friend) { final id = friend['id'].toString(); return CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _allowedFriendIds.contains(id), activeColor: const Color(0xffc6a5ff), title: Text('@${friend['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)), onChanged: (v) => refresh(() { if (v == true) { _allowedFriendIds.add(id); } else { _allowedFriendIds.remove(id); } })); })],
       const Divider(color: Colors.white12), const Text('Información que compartes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
       SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => refresh(() => _shareBattery = v)),
@@ -264,7 +264,11 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
         Expanded(child: Stack(children: [FlutterMap(
           options: MapOptions(initialCenter: center, initialZoom: _locations.isEmpty ? 7 : 12),
           children: [
-            TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.pokke.app'),
+            TileLayer(
+              urlTemplate: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+              userAgentPackageName: 'com.pokke.app',
+              maxZoom: 20,
+            ),
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
                 point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 76, height: 76,
@@ -272,7 +276,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
               ),
             ]),
           ],
-        ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap contributors', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
+        ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap · © CARTO', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
         Container(color: const Color(0xff111217), padding: const EdgeInsets.fromLTRB(18, 10, 18, 14), child: Row(children: [
           Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xff252630), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.near_me_outlined, color: Colors.white70)),
           const SizedBox(width: 12),
