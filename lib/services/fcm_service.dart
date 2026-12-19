@@ -36,7 +36,10 @@ class FcmService {
   static const _kToken = 'nali_fcm_token';
   static const topicWrapped = 'nali_wrapped';
 
-  final _messaging = FirebaseMessaging.instance;
+  // Resolve FirebaseMessaging only after Firebase.initializeApp() in init().
+  // Eager construction here crashes NaliApp.initState when the navigator
+  // key is attached before Firebase is initialized (and is not needed on Web).
+  FirebaseMessaging get _messaging => FirebaseMessaging.instance;
   String? token;
   bool ready = false;
   GlobalKey<NavigatorState>? _navigatorKey;
@@ -47,7 +50,14 @@ class FcmService {
 
   void attachNavigatorKey(GlobalKey<NavigatorState> key) {
     _navigatorKey = key;
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_consumePendingCall()));
+    // Incoming-call intents are Android/iOS only. In particular, do not
+    // touch Firebase Messaging while the Web app is bootstrapping.
+    if (kIsWeb) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_consumePendingCall().catchError((Object error, StackTrace stack) {
+        debugPrint('Nali pending call restore failed: $error\\n$stack');
+      }));
+    });
   }
 
   Future<void> _consumePendingCall() async {
