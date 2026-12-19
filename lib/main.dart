@@ -68,11 +68,12 @@ void main() {
 }
 
 Future<void> _initializeAppServices() async {
+  // Authentication is the only service required to decide the first screen.
+  // Do not hold the first frame while providers, notifications, audio, or
+  // local device integrations initialize (some of them show OS permission UI).
   try {
     await SupabaseService.init().timeout(const Duration(seconds: 20));
   } catch (error, stack) {
-    // En web, un TypeError de interop no debe dejar la app en pantalla negra:
-    // reintentamos una vez y si falla, dejamos continuar (auth no estará listo).
     debugPrint('Nali Supabase init error: $error\n$stack');
     try {
       await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -80,6 +81,8 @@ Future<void> _initializeAppServices() async {
     } catch (error2, stack2) {
       debugPrint('Nali Supabase init retry failed: $error2\n$stack2');
       if (!kIsWeb) {
+        // Reject bootstrap so BootGate routes to the auth UI. The auth page
+        // remains visible and can report backend availability on sign-in.
         Error.throwWithStackTrace(
           StateError('Supabase.initialize no pudo completarse: $error2'),
           stack2,
@@ -88,6 +91,11 @@ Future<void> _initializeAppServices() async {
     }
   }
 
+  // Start non-critical services after the app can render its auth screen.
+  unawaited(Future<void>.delayed(Duration.zero, _initializeBackgroundServices));
+}
+
+Future<void> _initializeBackgroundServices() async {
   Future<void> optional(String name, Future<void> Function() task) async {
     try {
       await task().timeout(const Duration(seconds: 6));
@@ -115,9 +123,6 @@ Future<void> _initializeAppServices() async {
     optional('listening-history', () => ListeningHistory.instance.load()),
   ]);
 
-  // Resolve the singleton inside the guarded callback. Evaluating the method
-  // tear-off before calling optional() allowed a synchronous plugin/type error
-  // in AudioPlayer's constructor to escape the guard and abort Web startup.
   await optional('player-session', () => PlayerController.instance.restoreSession());
 
   await Future.wait([
@@ -126,15 +131,13 @@ Future<void> _initializeAppServices() async {
     if (kIsWeb)
       Future<void>.value()
     else ...[
+      // This may display Android's notification permission dialog. It must
+      // never block the first auth frame or the boot navigation.
       optional('local-push', () => LocalPushService.instance.init()),
       optional('fcm', () => FcmService.instance.init()),
     ],
   ]);
 
-  // refreshFromFollows devuelve Future<int>.
-  // El manejador de errores también debe devolver un int.
-  // Defer singleton construction too: a synchronous plugin initialization
-  // failure must not escape from an unawaited expression during app startup.
   unawaited(Future<void>.microtask(() async {
     try {
       await NotificationService.instance.refreshFromFollows();
@@ -143,14 +146,12 @@ Future<void> _initializeAppServices() async {
     }
   }));
 
-  // Android Media3 mantiene la única MediaSession nativa.
   if (!kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS)) {
     await optional('media-audio-service', initMediaAudioService);
   }
 
-  // setSystemUIOverlayStyle devuelve void: no debe llevar await.
   await optional('system-ui-style', () async {
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -599,20 +600,10 @@ class _BootGateState extends State<_BootGate> {
 
       if (!mounted) return;
 
-      try {
-        await WrappedNotification.maybeNotifyCountdown();
-
-        if (await WrappedScheduleService.instance
-            .shouldForceShowOnLaunch()) {
-          if (!mounted) return;
-          Navigator.pushReplacementNamed(context, '/wrapped');
-          return;
-        }
-      } catch (_) {}
-
+      // The first-run welcome must not intercept the required login flow.
+      // Existing sessions still enter the app normally; new users go to auth.
       if (!seen) {
-        Navigator.pushReplacementNamed(context, '/welcome');
-        return;
+        await p.setBool('welcome_seen', true);
       }
 
       final pendingValue = p.get('nali_pending_route');
@@ -644,7 +635,7 @@ class _BootGateState extends State<_BootGate> {
       if (!mounted) return;
       // Preferir entrar a welcome/auth antes que quedarse en error permanente.
       try {
-        Navigator.pushReplacementNamed(context, '/welcome');
+        Navigator.pushReplacementNamed(context, '/auth');
         return;
       } catch (_) {
         setState(() => _error = 'No se pudo iniciar Nali: $e');
