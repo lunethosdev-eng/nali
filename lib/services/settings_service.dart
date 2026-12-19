@@ -238,9 +238,31 @@ class SettingsService extends ChangeNotifier {
     karaokeOn = p.getBool('karaoke_on') ?? true;
     final savedPrimaryLyrics = p.getString('primary_lyrics_provider') ?? 'lrclib';
     primaryLyricsProvider = _nativeLyricsProviders.contains(savedPrimaryLyrics) ? savedPrimaryLyrics : 'lrclib';
-    lyricsBackupProviders = (p.getStringList('lyrics_backup_providers') ??
-        const ['better_lyrics', 'lyrics_plus', 'lrclib'])
-        .where(_nativeLyricsProviders.contains).toList();
+    // Read the raw value instead of getStringList(): older builds stored this
+    // preference as a single String/Set on Android and as a differently typed
+    // value on web. The typed getter can throw a runtime cast exception during
+    // startup, before the authentication route is rendered.
+    final rawLyricsBackups = p.get('lyrics_backup_providers');
+    final Iterable<Object?> savedLyricsValues;
+    if (rawLyricsBackups is Iterable) {
+      savedLyricsValues = rawLyricsBackups.cast<Object?>();
+    } else if (rawLyricsBackups is String) {
+      savedLyricsValues = rawLyricsBackups.split(',');
+    } else {
+      savedLyricsValues = const <Object?>[
+        'better_lyrics',
+        'lyrics_plus',
+        'lrclib',
+      ];
+    }
+    lyricsBackupProviders = savedLyricsValues
+        .map((value) => value?.toString().trim() ?? '')
+        .where((value) => _nativeLyricsProviders.contains(value))
+        .toSet()
+        .toList();
+    if (lyricsBackupProviders.isEmpty) {
+      lyricsBackupProviders = ['better_lyrics', 'lyrics_plus', 'lrclib'];
+    }
     await p.setString('primary_lyrics_provider', primaryLyricsProvider);
     await p.setStringList('lyrics_backup_providers', lyricsBackupProviders);
     playerBackground = p.getString('player_bg') ?? 'blur';
