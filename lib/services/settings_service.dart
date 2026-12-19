@@ -541,8 +541,23 @@ class SettingsService extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     final savedPrimary = p.getString('primary_lyrics_provider') ?? primaryLyricsProvider;
     primaryLyricsProvider = _nativeLyricsProviders.contains(savedPrimary) ? savedPrimary : 'lrclib';
-    lyricsBackupProviders = (p.getStringList('lyrics_backup_providers') ?? lyricsBackupProviders)
-        .where(_nativeLyricsProviders.contains).toList();
+    // The Kotlin player and older app builds may leave this key with a
+    // different SharedPreferences value type. Never use getStringList here:
+    // its runtime cast can throw when the stored value is not a List<String>.
+    final rawBackups = p.get('lyrics_backup_providers');
+    final Iterable<Object?> backupValues = rawBackups is Iterable
+        ? rawBackups.cast<Object?>()
+        : rawBackups is String
+            ? rawBackups.split(',')
+            : lyricsBackupProviders;
+    lyricsBackupProviders = backupValues
+        .map((value) => value?.toString().trim() ?? '')
+        .where(_nativeLyricsProviders.contains)
+        .toSet()
+        .toList();
+    if (lyricsBackupProviders.isEmpty) {
+      lyricsBackupProviders = ['better_lyrics', 'lyrics_plus', 'lrclib'];
+    }
     // Persist the migration so the native player and Settings never diverge
     // again because of an old Flutter-only provider id.
     await p.setString('primary_lyrics_provider', primaryLyricsProvider);
