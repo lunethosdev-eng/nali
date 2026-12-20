@@ -23,8 +23,10 @@ class TurnCredentialsService {
       return List<Map<String, dynamic>>.unmodifiable(_cached!);
     }
 
+    // The deployed Edge Function's URL slug is `rapid-api`; its dashboard name
+    // is `nali-turn-credentials`. Functions.invoke must use the deployed slug.
     final response = await Supabase.instance.client.functions.invoke(
-      'nali-turn-credentials',
+      'rapid-api',
       body: {
         if (room != null) 'room': room,
         if (peerUserId != null) 'receiver_client': peerUserId,
