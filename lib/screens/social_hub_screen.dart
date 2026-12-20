@@ -379,13 +379,13 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                 child: TextField(
                   controller: _inboxSearch,
                   onChanged: (value) => setState(() => _inboxQuery = value.trim().toLowerCase()),
-                  onSubmitted: (_) { if (_inboxQuery.isEmpty) _openLyraAssistant(); },
+                  onSubmitted: (_) => _lyraFromSearch(),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     hintText: 'Busca o pregunta a Lyra AI',
                     hintStyle: const TextStyle(color: Colors.white54),
                     prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
-                    suffixIcon: IconButton(onPressed: _openLyraAssistant, tooltip: 'Lyra AI',
+                    suffixIcon: IconButton(onPressed: _lyraFromSearch, tooltip: 'Lyra AI',
                       icon: const Icon(Icons.auto_awesome_rounded, color: Color(0xffc9baff))),
                     filled: true,
                     fillColor: const Color(0xff1b1d24),
@@ -562,6 +562,27 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
         ]),
       ),
     );
+  }
+
+  Future<void> _lyraFromSearch() async {
+    final query = _inboxSearch.text.trim().toLowerCase();
+    if (query.isEmpty) { await _openLyraAssistant(); return; }
+    if (!RegExp(r'resum|summary|summariz').hasMatch(query)) return;
+    final matches = _chats.where((c) {
+      final title = (c['title'] ?? '').toString().trim().toLowerCase();
+      return title.isNotEmpty && query.contains(title);
+    }).toList();
+    if (matches.length != 1) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Indica el nombre o apodo exacto de una sola conversación.')));
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    if (!(prefs.getBool(_aiPrivacyKey) ?? false)) { await _openLyraAssistant(); return; }
+    final chat = matches.single;
+    FocusScope.of(context).unfocus();
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(
+      conversationId: chat['id'].toString(), title: chat['title'].toString(), summarizeOnOpen: true)));
   }
 
   Future<void> _openLyraAssistant() async {
@@ -926,7 +947,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 class _SocialChatScreen extends StatefulWidget {
   final String conversationId;
   final String title;
-  const _SocialChatScreen({required this.conversationId, required this.title});
+  const _SocialChatScreen({required this.conversationId, required this.title, this.summarizeOnOpen = false});
+  final bool summarizeOnOpen;
   @override
   State<_SocialChatScreen> createState() => _SocialChatScreenState();
 }
@@ -963,6 +985,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   String _messageQuery = '';
   final _messageSearch = TextEditingController();
   RealtimeChannel? _channel;
+  Timer? _syncTimer;
+  int _ttl = 0;
+  bool _syncing = false;
+  Map<String, Map<String, String>> _reactions = {};
 
   @override
   void initState() {
@@ -971,7 +997,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _loadNickname();
     _loadPeer();
     _loadChatStyle();
-    _load();
+    _load().then((_) { if (mounted && widget.summarizeOnOpen) _summarizeConversationWithLyra(); });
+    _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncSocialExtras());
     _channel = _db.channel('nali-chat-${widget.conversationId}')
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: (payload) {
         final row = payload.newRecord.isNotEmpty ? payload.newRecord : payload.oldRecord;
@@ -983,6 +1010,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
 
   @override
   void dispose() {
+    _syncTimer?.cancel();
     if (_channel != null) _db.removeChannel(_channel!);
     _text.dispose();
     _messageSearch.dispose();
@@ -1016,23 +1044,55 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       ? Icon(_isGroup ? Icons.groups_2_outlined : Icons.person_outline, color: Colors.white70, size: radius) : null,
   );
 
-  String get _styleKey => 'nali_chat_style_${_db.auth.currentUser?.id}_${widget.conversationId}';
+  Future<void> _loadChatStyle() async { await _syncSocialExtras(); }
 
-  Future<void> _loadChatStyle() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _chatColor = prefs.getInt('${_styleKey}_background') ?? _chatColor;
-      _bubbleColor = prefs.getInt('${_styleKey}_bubble') ?? _bubbleColor;
-      _chatFontSize = prefs.getDouble('${_styleKey}_font') ?? _chatFontSize;
-      _typingStyle = prefs.getString('${_styleKey}_typing') ?? _typingStyle;
-    });
+  Future<void> _syncSocialExtras() async {
+    if (_syncing || !mounted) return;
+    _syncing = true;
+    try {
+      final settings = await _db.from('nali_chat_settings').select().eq('conversation_id', widget.conversationId).maybeSingle();
+      final rows = await _db.from('nali_message_reactions').select('message_id,user_id,emoji').eq('conversation_id', widget.conversationId);
+      final reactions = <String, Map<String, String>>{};
+      for (final row in rows) {
+        (reactions[row['message_id'].toString()] ??= {})[row['user_id'].toString()] = row['emoji'].toString();
+      }
+      if (!mounted) return;
+      final now = DateTime.now().toUtc();
+      final expired = _messages.any((m) => (DateTime.tryParse(m['nali_expires_at']?.toString() ?? '')?.isBefore(now) ?? false));
+      setState(() {
+        _reactions = reactions;
+        if (settings != null) {
+          _chatColor = (settings['background'] as num).toInt();
+          _bubbleColor = (settings['bubble'] as num).toInt();
+          _chatFontSize = (settings['font_size'] as num).toDouble();
+          _typingStyle = settings['typing'].toString();
+          _ttl = (settings['ttl_seconds'] as num).toInt();
+        }
+        if (expired) _messages.removeWhere((m) => DateTime.tryParse(m['nali_expires_at']?.toString() ?? '')?.isBefore(now) ?? false);
+      });
+    } catch (_) { /* Migration may not have been installed yet. */ }
+    finally { _syncing = false; }
+  }
+
+  Future<void> _react(Map<String, dynamic> message, String emoji) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
+    final id = message['id'].toString();
+    try {
+      if (_reactions[id]?[uid] == emoji) {
+        await _db.from('nali_message_reactions').delete().eq('message_id', id).eq('user_id', uid);
+      } else {
+        await _db.from('nali_message_reactions').upsert({'conversation_id': widget.conversationId, 'message_id': id, 'user_id': uid, 'emoji': emoji}, onConflict: 'message_id,user_id');
+      }
+      await _syncSocialExtras();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo guardar la reacción: $e'))); }
   }
 
   Future<void> _customizeChat() async {
     int bg = _chatColor, bubble = _bubbleColor;
     double font = _chatFontSize;
     String typing = _typingStyle;
+    int ttl = _ttl;
     final result = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
       backgroundColor: const Color(0xff20252b),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
@@ -1050,16 +1110,22 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           Slider(value: font, min: 13, max: 22, divisions: 9, onChanged: (v) => update(() => font = v)),
           const Text('Indicador de escritura', style: TextStyle(color: Colors.white)),
           Wrap(spacing: 8, children: ['•••', '♡♡♡', '✦✦✦', '♪♪♪'].map((v) => ChoiceChip(label: Text(v), selected: typing == v, onSelected: (_) => update(() => typing = v))).toList()),
+          const Text('Mensajes temporales (ambos participantes)', style: TextStyle(color: Colors.white)),
+          Wrap(spacing: 6, children: <int>[0, 480, 3600, 86400, 259200, 604800].map((v) => ChoiceChip(
+            label: Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),
+            selected: ttl == v, onSelected: (_) => update(() => ttl = v))).toList()),
           const SizedBox(height: 16),
           Row(children: [Expanded(child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))), Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')))]),
         ])))));
     if (result != true || !mounted) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('${_styleKey}_background', bg);
-    await prefs.setInt('${_styleKey}_bubble', bubble);
-    await prefs.setDouble('${_styleKey}_font', font);
-    await prefs.setString('${_styleKey}_typing', typing);
-    if (mounted) setState(() { _chatColor = bg; _bubbleColor = bubble; _chatFontSize = font; _typingStyle = typing; });
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      await _db.from('nali_chat_settings').upsert({'conversation_id': widget.conversationId,
+        'background': bg, 'bubble': bubble, 'font_size': font, 'typing': typing,
+        'ttl_seconds': ttl, 'updated_by': uid, 'updated_at': DateTime.now().toUtc().toIso8601String()});
+      await _syncSocialExtras();
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo sincronizar el tema: $e'))); }
   }
 
   void _messageMenu(Map<String, dynamic> message) {
@@ -1069,6 +1135,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(padding: const EdgeInsets.all(12), child: Text(stamp, style: const TextStyle(color: Colors.white54))),
+        Wrap(alignment: WrapAlignment.center, children: ['❤️','😂','😮','😢','😡','👍'].map((emoji) => IconButton(
+          tooltip: emoji, onPressed: () { Navigator.pop(ctx); _react(message, emoji); }, icon: Text(emoji, style: const TextStyle(fontSize: 25)))).toList()),
         if (message['one_time_locked'] != true) ...[
           ListTile(leading: const Icon(Icons.reply, color: Colors.white), title: const Text('Responder', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(ctx); setState(() => _reply = message); }),
           if (message['message_type'] == 'text') ListTile(leading: const Icon(Icons.copy, color: Colors.white), title: const Text('Copiar texto', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(ctx); Clipboard.setData(ClipboardData(text: (message['body'] ?? '').toString())); }),
@@ -1185,7 +1253,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       await SocialE2eeService.instance.initializeConversation(widget.conversationId);
       final conversation = await _db.from('conversations').select('is_group').eq('id', widget.conversationId).single();
       _isGroup = conversation['is_group'] == true;
-      final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature,one_time,opened_at,media_object_path').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
+      final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature,one_time,opened_at,media_object_path,nali_expires_at').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
       final mapped = <Map<String, dynamic>>[];
       for (final raw in rows) {
         var row = Map<String, dynamic>.from(raw);
@@ -2227,6 +2295,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                     else ...[
                       if (m['reply_to_id'] != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_replyPreview(m['reply_to_id'].toString()), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 12))),
                       _messageContent(m),
+                      if (_reactions[m['id'].toString()]?.isNotEmpty ?? false)
+                        Padding(padding: const EdgeInsets.only(top: 4), child: Text(
+                          _reactions[m['id'].toString()]!.values.join(' '), style: const TextStyle(fontSize: 15))),
                     ],
                   ]),
                 ),
