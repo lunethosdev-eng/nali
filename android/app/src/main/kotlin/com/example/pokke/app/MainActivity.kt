@@ -91,6 +91,21 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/call_audio_devices")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "connectedBluetooth") { result.notImplemented(); return@setMethodCallHandler }
+                try {
+                    val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val names = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { device ->
+                            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            (Build.VERSION.SDK_INT >= 31 && device.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        }.map { it.productName.toString() }.filter { it.isNotBlank() }.distinct()
+                    } else emptyList<String>()
+                    result.success(names)
+                } catch (e: Exception) { result.error("audio_devices", e.message, null) }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/private_call")
             .setMethodCallHandler { call, result ->
                 try {
