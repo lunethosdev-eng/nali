@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -23,12 +26,25 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
   final _remoteRenderer = RTCVideoRenderer();
   bool _renderersReady = false;
   bool _closing = false;
+  Timer? _audioTimer;
+  String _bluetooth = '';
+  Future<void> _checkBluetooth() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final names = await const MethodChannel('nali/call_audio_devices').invokeListMethod<String>('connectedBluetooth');
+      final name = names?.join(', ') ?? '';
+      if (mounted && name != _bluetooth) setState(() => _bluetooth = name);
+    } on PlatformException { /* Audio device information unavailable. */ }
+      on MissingPluginException { /* Other platforms may not expose audio routes. */ }
+  }
 
   @override
   void initState() {
     super.initState();
     _call.addListener(_refreshStreams);
     _initializeRenderers();
+    _checkBluetooth();
+    _audioTimer = Timer.periodic(const Duration(seconds: 3), (_) => _checkBluetooth());
   }
 
   Future<void> _initializeRenderers() async {
@@ -56,6 +72,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
 
   @override
   void dispose() {
+    _audioTimer?.cancel();
     _call.removeListener(_refreshStreams);
     _localRenderer.dispose();
     _remoteRenderer.dispose();
@@ -81,6 +98,12 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
             Positioned(right: 18, top: 54, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
           Positioned(top: 12, left: 16, right: 16, child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
           Positioned(top: 44, left: 16, child: _NetworkBadge(stats: _call.networkStats)),
+          if (_bluetooth.isNotEmpty)
+            Positioned(bottom: 104, left: 16, right: 16, child: Semantics(
+              liveRegion: true, child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(color: const Color(0xff292c34), borderRadius: BorderRadius.circular(20)),
+                child: Row(children: [const Icon(Icons.bluetooth, color: Colors.white70), const SizedBox(width: 10),
+                  Expanded(child: Text('Bluetooth conectado: $_bluetooth', style: const TextStyle(color: Colors.white))) ])))),
           Positioned(bottom: 28, left: 16, right: 16, child: _CallControls(
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               if (widget.video) _Control(icon: _call.isCameraOff ? Icons.videocam_off : Icons.videocam, label: 'Cámara', onTap: _call.toggleCamera),
