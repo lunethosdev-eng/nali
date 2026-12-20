@@ -54,13 +54,13 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF08090D),
+      backgroundColor: const Color(0xFF000000),
       body: SafeArea(
         child: Stack(children: [
           Positioned.fill(
             child: widget.video && _renderersReady && _call.remoteStream != null
                 ? RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
-                : Container(color: const Color(0xFF17191F), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                : Container(color: const Color(0xFF101014), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     CircleAvatar(radius: 54, backgroundImage: widget.peerAvatar == null ? null : NetworkImage(widget.peerAvatar!), child: widget.peerAvatar == null ? const Icon(Icons.person, size: 54) : null),
                     const SizedBox(height: 20), Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8), Text(_call.isConnected ? 'Conectado' : 'Llamando…', style: const TextStyle(color: Colors.white70)),
@@ -90,7 +90,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
 }
 
 class _Control extends StatelessWidget {
-  const _Control({required this.icon, required this.label, required this.onTap, this.color = const Color(0xFF292C34)});
+  const _Control({required this.icon, required this.label, required this.onTap, this.color = const Color(0xFF242428)});
   final IconData icon; final String label; final VoidCallback onTap; final Color color;
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
@@ -115,12 +115,12 @@ class _NetworkBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xcc111319),
+        color: const Color(0xe61b1b20),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withValues(alpha: .10)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(relay ? Icons.route_rounded : Icons.bolt_rounded, size: 14, color: relay ? const Color(0xffd4b3ff) : color),
+        Icon(relay ? Icons.route_rounded : Icons.bolt_rounded, size: 14, color: relay ? const Color(0xffa5a5ff) : color),
         const SizedBox(width: 6),
         Text(relay ? 'TURN' : 'P2P', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
         const SizedBox(width: 8),
@@ -221,7 +221,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xff090a0e),
+      backgroundColor: const Color(0xff000000),
       body: SafeArea(child: Center(child: _loading
           ? const CircularProgressIndicator(color: Colors.white)
           : Padding(
@@ -230,7 +230,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
                 const Spacer(),
                 CircleAvatar(
                   radius: 66,
-                  backgroundColor: const Color(0xff252630),
+                  backgroundColor: const Color(0xff242428),
                   backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
                   child: _avatar == null || _avatar!.isEmpty
                       ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
