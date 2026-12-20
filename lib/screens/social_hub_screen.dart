@@ -57,7 +57,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     super.initState();
     _currentProfileFuture = _uid == null
         ? Future.value(null)
-        : _db.from('profiles').select('username,display_name').eq('id', _uid!).maybeSingle();
+        : _db.from('profiles').select('username,display_name,avatar_url').eq('id', _uid!).maybeSingle();
     _loadAiPrivacyPreference();
     _loadAll();
     _subscribeSocial();
@@ -191,9 +191,11 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
           if (conv['is_group'] != true) {
             final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', conv['id']).neq('user_id', uid).limit(1);
             if (members.isNotEmpty) {
-              final alias = await _db.from('nali_chat_nicknames').select('nickname').eq('owner_id', uid).eq('peer_id', members.first['user_id']).maybeSingle();
-              final nickname = alias?['nickname']?.toString();
-              if (nickname != null && nickname.trim().isNotEmpty) title = nickname.trim();
+              try {
+                final alias = await _db.from('nali_chat_nicknames').select('nickname').eq('owner_id', uid).eq('peer_id', members.first['user_id']).maybeSingle();
+                final nickname = alias?['nickname']?.toString();
+                if (nickname != null && nickname.trim().isNotEmpty) title = nickname.trim();
+              } catch (_) { /* Keep the real name if nickname storage is unavailable. */ }
             }
           }
           final nicknameFallback = localPrefs.getString('nali_chat_nickname_${uid}_${conv['id']}');
@@ -331,12 +333,12 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff08090c),
+    backgroundColor: const Color(0xff101417),
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: _loadAll,
         color: const Color(0xffc9c5ff),
-        backgroundColor: const Color(0xff08090c),
+        backgroundColor: const Color(0xff101417),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -411,27 +413,28 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                 ),
               ),
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                child: Row(
-                  children: [
-                    const Expanded(child: Text('Historias y pensamientos', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700))),
-                    TextButton(onPressed: _createStory, child: const Text('Crear +')),
-                  ],
-                ),
-              ),
-            ),
-            SliverToBoxAdapter(
               child: SizedBox(
                 height: 112,
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _storyBubble(label: 'Tu historia', isMine: true, onTap: _createStory),
-                    ..._stories.map((story) {
+                    FutureBuilder<Map<String, dynamic>?>(
+                      future: _currentProfileFuture,
+                      builder: (context, snapshot) {
+                        final own = _stories.where((e) => e['user_id'] == _uid).toList();
+                        return _storyBubble(
+                          label: 'Tu nota',
+                          isMine: true,
+                          imageUrl: snapshot.data?['avatar_url']?.toString(),
+                          expiresAt: own.isEmpty ? null : own.first['expires_at']?.toString(),
+                          onTap: own.isEmpty ? _createStory : () => _showStory(own.first),
+                        );
+                      },
+                    ),
+                    ..._stories.where((story) => story['user_id'] != _uid).map((story) {
                       final profile = _storyProfiles[story['user_id']?.toString()] ?? const <String, dynamic>{};
-                      final label = (profile['display_name'] ?? profile['username'] ?? 'Historia').toString();
+                      final label = (profile['username'] ?? profile['display_name'] ?? 'Historia').toString();
                       return _storyBubble(
                         label: label,
                         imageUrl: profile['avatar_url']?.toString(),
@@ -440,8 +443,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                         expiresAt: story['expires_at']?.toString(),
                       );
                     }),
-                    if (_stories.isEmpty)
-                      _storyBubble(label: 'Comparte algo', isMine: false, onTap: _createStory, isThought: true),
                     _storyBubble(
                       label: 'Mapa',
                       isMap: true,
@@ -527,15 +528,16 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     final expiry = expiresAt == null ? null : DateTime.tryParse(expiresAt)?.toLocal();
     final remaining = expiry?.difference(DateTime.now());
     final ringColors = remaining != null && remaining.inHours < 2
-        ? const [Color(0xffe58a72), Color(0xffe2b16d)]
+        ? const [Color(0xffef4444), Color(0xffff7043)]
         : remaining != null && remaining.inHours < 6
-          ? const [Color(0xffd8b76e), Color(0xffd58b8b)]
+          ? const [Color(0xffffb52e), Color(0xffff783b)]
           : isThought ? const [Color(0xff75b8ff), Color(0xff9d83ff), Color(0xffd6a3e7)]
-          : const [Color(0xff6f86ff), Color(0xffd28bd5), Color(0xffffc18b)];
+          : const [Color(0xff8b35d9), Color(0xffe83d83), Color(0xffffa33b), Color(0xffffcf56)];
     return SizedBox(
       width: 82,
       child: InkWell(
         onTap: onTap,
+        onLongPress: isMine ? _createStory : null,
         borderRadius: BorderRadius.circular(18),
         child: Column(children: [
           Container(
@@ -544,7 +546,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
-                colors: isMine ? [Colors.white30, Colors.white12] : ringColors,
+                colors: isMine && remaining == null ? [Colors.white30, Colors.white12] : ringColors,
               ),
             ),
             child: Container(
@@ -652,7 +654,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 
   Widget _friendsTab() => ListView(padding: const EdgeInsets.all(16), children: [
     Row(children: [
-      Expanded(child: TextField(controller: _search, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Buscar por nombre de usuario', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: const Color(0xff1c1c20), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
+      Expanded(child: TextField(controller: _search, style: const TextStyle(color: Colors.white), decoration: InputDecoration(hintText: 'Buscar por nombre de usuario', hintStyle: const TextStyle(color: Colors.white38), prefixIcon: const Icon(Icons.search, color: Colors.white54), filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
       const SizedBox(width: 8),
       IconButton.filled(onPressed: _busy ? null : _findAndRequest, icon: const Icon(Icons.person_add_alt_1)),
     ]),
@@ -949,9 +951,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   String? _error;
   String? _recordPath;
   String _displayTitle = '';
-  String? _peerAvatarUrl;
-  String? _wallpaperPath;
-  String? _wallpaperUrl;
+  String? _peerAvatar;
+  String? _peerId;
+  bool _searching = false;
+  String _messageQuery = '';
+  final _messageSearch = TextEditingController();
   RealtimeChannel? _channel;
 
   @override
@@ -959,6 +963,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     super.initState();
     _displayTitle = widget.title.replaceFirst(RegExp(r'^@'), '');
     _loadNickname();
+    _loadPeer();
     _load();
     _channel = _db.channel('nali-chat-${widget.conversationId}')
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'messages', callback: (payload) {
@@ -966,7 +971,6 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         if (row['conversation_id'] == widget.conversationId && mounted) _load();
       })
       .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'nali_chat_nicknames', callback: (_) { if (mounted) _loadNickname(); })
-      .onPostgresChanges(event: PostgresChangeEvent.update, schema: 'public', table: 'conversations', filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: widget.conversationId), callback: (_) { if (mounted) _load(); })
       .subscribe();
   }
 
@@ -974,6 +978,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   void dispose() {
     if (_channel != null) _db.removeChannel(_channel!);
     _text.dispose();
+    _messageSearch.dispose();
     _messageScroll.dispose();
     _recordTicker?.cancel();
     _amplitudeSubscription?.cancel();
@@ -981,6 +986,47 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _voicePlayer.dispose();
     for (final file in _decryptedTempFiles) { unawaited(file.delete().then<void>((_) {}).catchError((_) {})); }
     super.dispose();
+  }
+
+  Future<void> _loadPeer() async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final conv = await _db.from('conversations').select('is_group').eq('id', widget.conversationId).single();
+      if (conv['is_group'] == true) return;
+      final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId).neq('user_id', uid).limit(1);
+      if (members.isEmpty) return;
+      final id = members.first['user_id'].toString();
+      final profile = await _db.from('profiles').select('avatar_url').eq('id', id).maybeSingle();
+      if (mounted) setState(() { _peerId = id; _peerAvatar = profile?['avatar_url']?.toString(); });
+    } catch (_) {}
+  }
+
+  Widget _chatAvatar({double radius = 18}) => CircleAvatar(
+    radius: radius, backgroundColor: Colors.white12,
+    backgroundImage: _peerAvatar != null && _peerAvatar!.isNotEmpty ? NetworkImage(_peerAvatar!) : null,
+    child: _peerAvatar == null || _peerAvatar!.isEmpty
+      ? Icon(_isGroup ? Icons.groups_2_outlined : Icons.person_outline, color: Colors.white70, size: radius) : null,
+  );
+
+  void _openChatInfo() {
+    Navigator.push(context, MaterialPageRoute(builder: (page) => Scaffold(
+      backgroundColor: const Color(0xff101417),
+      appBar: AppBar(backgroundColor: const Color(0xff101417), foregroundColor: Colors.white),
+      body: ListView(children: [
+        const SizedBox(height: 20),
+        Center(child: _chatAvatar(radius: 46)),
+        const SizedBox(height: 12),
+        Center(child: Text(_displayTitle, style: const TextStyle(color: Colors.white, fontSize: 23))),
+        const SizedBox(height: 20),
+        ListTile(leading: const Icon(Icons.search, color: Colors.white), title: const Text('Buscar mensajes', style: TextStyle(color: Colors.white)),
+          onTap: () { Navigator.pop(page); if (mounted) setState(() => _searching = true); }),
+        ListTile(leading: const Icon(Icons.badge_outlined, color: Colors.white), title: const Text('Apodo', style: TextStyle(color: Colors.white)),
+          onTap: () { Navigator.pop(page); if (mounted) _changeNickname(); }),
+        if (_isGroup) ListTile(leading: const Icon(Icons.group_outlined, color: Colors.white), title: const Text('Integrantes', style: TextStyle(color: Colors.white)),
+          onTap: () { Navigator.pop(page); if (mounted) _manageGroupMembers(); }),
+      ]),
+    )));
   }
 
   Future<void> _startPrivateCall({required bool video}) async {
@@ -1065,65 +1111,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     if (mounted) setState(() => _displayTitle = value.trim());
   }
 
-  Future<void> _changeWallpaper() async {
-    final uid = _db.auth.currentUser?.id;
-    if (uid == null) return;
-    try {
-      final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 86);
-      if (file == null) return;
-      final bytes = await file.readAsBytes();
-      if (bytes.length > 12 * 1024 * 1024) {
-        throw Exception('La imagen supera el límite de 12 MB.');
-      }
-      final path = 'chat/${widget.conversationId}/$uid/wallpaper_${DateTime.now().microsecondsSinceEpoch}.jpg';
-      await _db.storage.from('social-media').uploadBinary(
-        path, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true),
-      );
-      await _db.from('conversations').update({'wallpaper_url': path}).eq('id', widget.conversationId);
-      final signed = await _db.storage.from('social-media').createSignedUrl(path, 3600);
-      if (mounted) setState(() { _wallpaperPath = path; _wallpaperUrl = signed; });
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo cambiar el fondo: $e')),
-      );
-    }
-  }
-
-  Future<void> _removeWallpaper() async {
-    try {
-      await _db.from('conversations').update({'wallpaper_url': null}).eq('id', widget.conversationId);
-      if (mounted) setState(() { _wallpaperPath = null; _wallpaperUrl = null; });
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo quitar el fondo: $e')),
-      );
-    }
-  }
-
   Future<void> _load() async {
     try {
       await SocialE2eeService.instance.initializeConversation(widget.conversationId);
-      final conversation = await _db.from('conversations').select('is_group,wallpaper_url').eq('id', widget.conversationId).single();
+      final conversation = await _db.from('conversations').select('is_group').eq('id', widget.conversationId).single();
       _isGroup = conversation['is_group'] == true;
-      _wallpaperPath = conversation['wallpaper_url']?.toString();
-      _wallpaperUrl = null;
-      if (_wallpaperPath != null && _wallpaperPath!.isNotEmpty) {
-        try {
-          _wallpaperUrl = _wallpaperPath!.startsWith('http')
-              ? _wallpaperPath
-              : await _db.storage.from('social-media').createSignedUrl(_wallpaperPath!, 3600);
-        } catch (_) {}
-      }
-      final currentUid = _db.auth.currentUser?.id;
-      if (currentUid != null && !_isGroup) {
-        final members = await _db.from('conversation_members').select('user_id')
-            .eq('conversation_id', widget.conversationId).neq('user_id', currentUid).limit(1);
-        if (members.isNotEmpty) {
-          final peer = await _db.from('profiles').select('avatar_url')
-              .eq('id', members.first['user_id'].toString()).maybeSingle();
-          _peerAvatarUrl = peer?['avatar_url']?.toString();
-        }
-      }
       final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature,one_time,opened_at,media_object_path').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
       final mapped = <Map<String, dynamic>>[];
       for (final raw in rows) {
@@ -1424,11 +1416,27 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     finally { if (mounted) setState(() => _sending = false); }
   }
 
+  Future<void> _takeChatPhoto() async {
+    try {
+      final photo = await _picker.pickImage(source: ImageSource.camera);
+      if (photo == null || !mounted) return;
+      await _sendPickedPhoto(photo);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo tomar la foto: $e')));
+    }
+  }
+
   Future<void> _sendMedia(bool video) async {
     final uid = _db.auth.currentUser?.id;
     if (uid == null || _sending) return;
     final file = video ? await _picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 3)) : await _picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
     if (file == null) return;
+    await _sendPickedPhoto(file, video: video);
+  }
+
+  Future<void> _sendPickedPhoto(XFile file, {bool video = false}) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null || _sending || !mounted) return;
     setState(() => _sending = true);
     try {
       if (await file.length() > 32 * 1024 * 1024) throw Exception('El archivo supera el límite cifrado de 32 MB.');
@@ -2069,16 +2077,16 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   Widget build(BuildContext context) {
     final uid = _db.auth.currentUser?.id;
     return Scaffold(
-      backgroundColor: const Color(0xff000000),
+      backgroundColor: const Color(0xff0b0b0e),
       appBar: AppBar(
-        backgroundColor: const Color(0xff000000),
+        backgroundColor: const Color(0xff101116),
         foregroundColor: Colors.white,
         elevation: 0,
         titleSpacing: 0,
         title: Row(children: [
-          CircleAvatar(radius: 18, backgroundColor: const Color(0xff242428), backgroundImage: !_isGroup && _peerAvatarUrl != null && _peerAvatarUrl!.isNotEmpty ? NetworkImage(_peerAvatarUrl!) : null, child: _isGroup ? const Icon(Icons.groups_2_outlined, color: Colors.white70, size: 19) : (_peerAvatarUrl == null || _peerAvatarUrl!.isEmpty ? const Icon(Icons.person_outline, color: Colors.white70, size: 19) : null)),
+          GestureDetector(onTap: _openChatInfo, child: _chatAvatar(radius: 18)),
           const SizedBox(width: 10),
-          Expanded(child: Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          Expanded(child: InkWell(onTap: _openChatInfo, child: Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)))),
         ]),
         actions: [
           if (!_isGroup) IconButton(tooltip: 'Llamada de voz', onPressed: () => _startPrivateCall(video: false), icon: const Icon(Icons.call_outlined)),
@@ -2092,13 +2100,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
               if (value == 'refresh') _load();
               if (value == 'summary') _summarizeConversationWithLyra();
               if (value == 'nickname') _changeNickname();
-              if (value == 'wallpaper') _changeWallpaper();
-              if (value == 'clear_wallpaper') _removeWallpaper();
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'nickname', child: Text('Cambiar apodo')),
-              PopupMenuItem(value: 'wallpaper', child: Text('Cambiar fondo del chat')),
-              PopupMenuItem(value: 'clear_wallpaper', child: Text('Quitar fondo')),
               PopupMenuItem(value: 'summary', child: Text('Resumir con Lyra AI')),
               PopupMenuItem(value: 'keys', child: Text('Sincronizar cifrado')),
               PopupMenuItem(value: 'refresh', child: Text('Actualizar conversación')),
@@ -2106,22 +2110,27 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           ),
         ],
       ),
-      body: Stack(children: [
-        if (_wallpaperUrl != null && _wallpaperUrl!.isNotEmpty)
-          Positioned.fill(child: Image.network(_wallpaperUrl!, fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const SizedBox.shrink())),
-        if (_wallpaperUrl != null && _wallpaperUrl!.isNotEmpty)
-          Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: .30))),
-        Column(children: [
+      body: Column(children: [
+        if (_searching) Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: TextField(controller: _messageSearch, autofocus: true,
+            style: const TextStyle(color: Colors.white),
+            onChanged: (v) => setState(() => _messageQuery = v.trim().toLowerCase()),
+            decoration: InputDecoration(hintText: 'Buscar en el chat', hintStyle: const TextStyle(color: Colors.white54),
+              prefixIcon: const Icon(Icons.search, color: Colors.white70),
+              suffixIcon: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () {
+                _messageSearch.clear(); setState(() { _searching = false; _messageQuery = ''; });
+              }))),
+        ),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
         Expanded(
           child: ListView.builder(
             controller: _messageScroll,
             reverse: false,
             padding: const EdgeInsets.all(12),
-            itemCount: _messages.length,
+            itemCount: _messages.where((m) => _messageQuery.isEmpty || (m['body'] ?? '').toString().toLowerCase().contains(_messageQuery)).length,
             itemBuilder: (_, i) {
-              final m = _messages[i];
+              final m = _messages.where((m) => _messageQuery.isEmpty || (m['body'] ?? '').toString().toLowerCase().contains(_messageQuery)).elementAt(i);
               final mine = m['sender_id'] == uid;
               return Align(
                 alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -2130,7 +2139,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                   padding: const EdgeInsets.all(10),
                   constraints: const BoxConstraints(maxWidth: 300),
                   decoration: BoxDecoration(
-                    color: mine ? const Color(0xff5b5ce2) : const Color(0xff26262b),
+                    color: mine ? const Color(0xff704f68) : Colors.white12,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -2162,40 +2171,35 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                 ),
               Row(children: [
               IconButton(
-                onPressed: _sending || _recording ? null : () => setState(() => _oneTimeMode = !_oneTimeMode),
-                tooltip: _oneTimeMode ? 'Desactivar ver una vez' : 'Activar ver una vez',
-                icon: Icon(Icons.timer_outlined, color: _oneTimeMode ? const Color(0xffff9eaa) : Colors.white54),
-              ),
-              IconButton(
-                onPressed: _sending || _recording ? null : _showAttachmentMenu,
-                tooltip: 'Adjuntar',
-                icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white70, size: 27),
-              ),
-              IconButton(
-                onPressed: _sending ? null : _toggleVoiceRecording,
-                tooltip: _recording ? 'Detener y enviar' : 'Grabar nota de voz',
-                icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none_rounded, color: _recording ? Colors.redAccent : Colors.white70),
+                onPressed: _sending || _recording ? null : _takeChatPhoto,
+                tooltip: 'Tomar foto',
+                icon: const Icon(Icons.camera_alt_outlined, color: Colors.white70),
               ),
               Expanded(
                 child: TextField(
                   controller: _text,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    hintText: _recording ? 'Grabando nota de voz…' : 'Escribe un mensaje…',
+                    hintText: _recording ? 'Grabando nota de voz…' : 'Enviar mensaje…',
                     hintStyle: const TextStyle(color: Colors.white38),
                     filled: true,
-                    fillColor: const Color(0xff1c1c20),
+                    fillColor: Colors.white10,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
-              IconButton.filled(onPressed: _sending || _recording ? null : _send, icon: const Icon(Icons.send_rounded)),
+              IconButton(onPressed: _sending ? null : _toggleVoiceRecording, tooltip: 'Grabar voz',
+                icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none_rounded, color: _recording ? Colors.redAccent : Colors.white70)),
+              IconButton(onPressed: _sending || _recording ? null : () => _sendMedia(false), tooltip: 'Imagen',
+                icon: const Icon(Icons.image_outlined, color: Colors.white70)),
+              IconButton(onPressed: _sending || _recording ? null : _showAttachmentMenu, tooltip: 'Stickers y adjuntos',
+                icon: const Icon(Icons.add_circle_outline, color: Colors.white70)),
+              IconButton(onPressed: _sending || _recording ? null : _send, tooltip: 'Enviar',
+                icon: const Icon(Icons.send_rounded, color: Colors.white70)),
               ]),
             ]),
           ),
         ),
-      ]),
       ]),
     );
   }
