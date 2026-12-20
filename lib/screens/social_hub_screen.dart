@@ -1116,7 +1116,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
             selected: ttl == v, onSelected: (_) => update(() => ttl = v))).toList()),
           const SizedBox(height: 16),
           Row(children: [Expanded(child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))), Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')))]),
-        ])))));
+        ]))))));
     if (result != true || !mounted) return;
     final uid = _db.auth.currentUser?.id;
     if (uid == null) return;
