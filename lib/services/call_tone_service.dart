@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nali/services/supabase_service.dart';
 
 /// Centralized call audio: outgoing ringback, incoming ringtone and the
 /// deliberately hidden three-tap connecty easter egg.
@@ -18,9 +19,17 @@ class CallToneService {
     'overtime-timer': 'Overtime Timer', 'heart-boom': 'Heart Boom',
   };
 
-  Future<void> playIncoming({bool preview = false}) async {
+  Future<void> playIncoming({bool preview = false, String? toneOverride}) async {
     final prefs = await SharedPreferences.getInstance();
-    final id = prefs.getString(_incomingKey) ?? 'nokia-ringtone';
+    String id = toneOverride ?? prefs.getString(_incomingKey) ?? 'nokia-ringtone';
+    try {
+      final user = SupabaseService.currentUser;
+      if (user != null) {
+        final row = await SupabaseService.kokoro.from('nali_user_chat_preferences').select('incoming_tone').eq('user_id', user.id).maybeSingle();
+        final serverTone = row?['incoming_tone']?.toString();
+        if (serverTone != null && incomingTones.containsKey(serverTone)) id = serverTone;
+      }
+    } catch (_) {}
     final file = switch (id) {
       'heart-boom' => '#U200bHeart-Boom.mp3',
       'overtime-timer' => 'Overtime-Timer.mp3',
