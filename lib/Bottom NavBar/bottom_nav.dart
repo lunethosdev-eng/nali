@@ -8,6 +8,9 @@ import 'package:nali/pages/browse_page.dart';
 import 'package:nali/pages/home_page.dart';
 import 'package:nali/pages/library_page.dart';
 import 'package:nali/screens/social_hub_screen.dart';
+import 'package:nali/screens/private_friends_map_screen.dart';
+import 'package:nali/widgets/chat_context_nav.dart';
+import 'package:nali/utils/nali_motion.dart';
 import 'package:nali/pages/search_page.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/widgets/mini_player.dart';
@@ -102,17 +105,20 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
   bool get _onRadioTab =>
       _radioIdx != null && _selectedIndex == _radioIdx;
 
+  int get _chatIdx => _dynamicLabels.indexOf('Chats');
+  bool get _onChatTab => _chatIdx >= 0 && _selectedIndex == _chatIdx;
+
   @override
   void initState() {
     super.initState();
     _desktopProfileFuture = SupabaseService.getProfile();
     _bubbleCtrl =
-        AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+        AnimationController(vsync: this, duration: NaliMotion.fastDuration);
     _bubbleScale =
         CurvedAnimation(parent: _bubbleCtrl, curve: Curves.easeOutBack);
     _collapseCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 480),
+      duration: NaliMotion.settleDuration,
     );
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       HeadphoneService.instance.start();
@@ -129,11 +135,11 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _setCollapsed(bool v) {
+  void _setCollapsed(bool v, {bool force = false}) {
     if (_navCollapsed == v) return;
     final allow = SettingsService.instance.betaNavCollapseOnScroll &&
         SettingsService.instance.flag('beta_nav_collapse', def: true);
-    if (!allow && v) return;
+    if (!allow && v && !force) return;
     setState(() => _navCollapsed = v);
     if (v) {
       _collapseCtrl.forward();
@@ -147,6 +153,21 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     // "Escuchado recientemente", etc.) must never collapse the nav / mini player.
     if (n.metrics.axis != Axis.vertical) return false;
 
+    if (_onChatTab) {
+      // Chat has its own contextual NAV compacting with the existing scroll
+      // stream. It must work independently of whether music is playing.
+      if (n is ScrollUpdateNotification) {
+        final dy = n.scrollDelta ?? 0;
+        if (dy > 2 && n.metrics.pixels > 24) {
+          _setCollapsed(true, force: true);
+        } else if (dy < -4 || n.metrics.pixels <= 8) {
+          _setCollapsed(false);
+        }
+      } else if (n is ScrollEndNotification && n.metrics.pixels <= 8) {
+        _setCollapsed(false);
+      }
+      return false;
+    }
     final playing = PlayerController.instance.current != null;
     if (!playing) {
       if (_navCollapsed) _setCollapsed(false);
@@ -395,17 +416,37 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               children: [
                 _pages[_selectedIndex],
                 // More gap between mini player and nav
-                if (!_onRadioTab)
+                if (!_onRadioTab && !_onChatTab)
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: _navCollapsed ? 86 : 100,
                     child: MiniPlayer(compact: _navCollapsed),
                   ),
+                if (_onChatTab)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12 + MediaQuery.paddingOf(context).bottom,
+                    child: ChatContextNav(
+                      collapsed: _navCollapsed,
+                      onHome: () {
+                        HapticFeedback.lightImpact();
+                        _setCollapsed(false);
+                        setState(() => _selectedIndex = 0);
+                      },
+                      onMap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const PrivateFriendsMapScreen(),
+                        ));
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
-          bottomNavigationBar: _onRadioTab ? null : Padding(
+          bottomNavigationBar: (_onRadioTab || _onChatTab) ? null : Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
             child: AnimatedBuilder(
               animation: _collapseCtrl,
