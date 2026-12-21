@@ -86,6 +86,11 @@ flutter:
     - assets/logo/
     - assets/fonts/
     - assets/Sounds/
+    - assets/Sounds/answercall/
+    - assets/Sounds/calling/
+    - assets/Sounds/canclecallorendcall/
+    - assets/Sounds/incoming-calls/
+    - assets/chat_styles/
     - assets/dj/
     - assets/dj/nugget_dj/
     - assets/dj/nugget_dj/welcome/
