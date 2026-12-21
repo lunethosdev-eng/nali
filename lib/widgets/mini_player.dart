@@ -136,8 +136,8 @@ class _MiniPlayerState extends State<MiniPlayer> {
       PageRouteBuilder<void>(
         opaque: false,
         barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 460),
-        reverseTransitionDuration: const Duration(milliseconds: 360),
+        transitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 460),
+        reverseTransitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 360),
         pageBuilder: (_, __, ___) => MusicPlayer(),
         transitionsBuilder: (_, animation, __, child) {
           final curved = CurvedAnimation(
@@ -340,23 +340,22 @@ class _MiniPlayerState extends State<MiniPlayer> {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: cover != null &&
-                                      cover.toString().isNotEmpty
-                                  ? Image.network(
-                                      cover.toString(),
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) =>
-                                          const ColoredBox(
-                                        color: Colors.white12,
-                                      ),
-                                    )
-                                  : const ColoredBox(
-                                      color: Colors.white12,
-                                      child: Icon(
-                                        Icons.music_note_rounded,
-                                        color: Colors.white38,
-                                      ),
-                                    ),
+                              child: Hero(
+                                tag: 'player_cover_${song['cover_url']?.toString() ?? 'none'}',
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: cover != null && cover.toString().isNotEmpty
+                                      ? Image.network(
+                                          cover.toString(),
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white12),
+                                        )
+                                      : const ColoredBox(
+                                          color: Colors.white12,
+                                          child: Icon(Icons.music_note_rounded, color: Colors.white38),
+                                        ),
+                                ),
+                              ),
                             ),
                             const SizedBox(width: 10),
                               Expanded(
@@ -449,21 +448,27 @@ class _MiniPlayerState extends State<MiniPlayer> {
     required String title,
     required String artist,
   }) {
-    final coverWidget = cover != null && cover.toString().isNotEmpty
-        ? Image.network(
-            cover.toString(),
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-            errorBuilder: (_, __, ___) => const ColoredBox(
-              color: Colors.white12,
-              child: Icon(Icons.music_note_rounded, color: Colors.white38),
-            ),
-          )
-        : const ColoredBox(
-            color: Colors.white12,
-            child: Icon(Icons.music_note_rounded, color: Colors.white38),
-          );
+    final coverWidget = Hero(
+      tag: 'player_cover_${PlayerController.instance.current?['cover_url']?.toString() ?? 'none'}',
+      child: Material(
+        color: Colors.transparent,
+        child: cover != null && cover.toString().isNotEmpty
+            ? Image.network(
+                cover.toString(),
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity,
+                errorBuilder: (_, __, ___) => const ColoredBox(
+                  color: Colors.white12,
+                  child: Icon(Icons.music_note_rounded, color: Colors.white38),
+                ),
+              )
+            : const ColoredBox(
+                color: Colors.white12,
+                child: Icon(Icons.music_note_rounded, color: Colors.white38),
+              ),
+      ),
+    );
 
     // Level 0: full-bleed circular cover
     if (_compactLevel == 0) {
