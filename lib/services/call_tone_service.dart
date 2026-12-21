@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nali/services/supabase_service.dart';
@@ -49,7 +48,7 @@ class CallToneService {
   Future<void> playOutgoing() async {
     await _player.stop();
     await _player.setReleaseMode(ReleaseMode.loop);
-    await _player.play(const AssetSource('Sounds/calling/conecty1.mp3'));
+    await _player.play(AssetSource('Sounds/calling/conecty1.mp3'));
   }
 
   Future<void> tapConnectyEasterEgg() async {
@@ -70,13 +69,13 @@ class CallToneService {
   Future<void> playAnswered() async {
     await stop();
     await _player.setReleaseMode(ReleaseMode.stop);
-    await _player.play(const AssetSource('Sounds/answercall/answercall.mp3'));
+    await _player.play(AssetSource('Sounds/answercall/answercall.mp3'));
   }
 
   Future<void> playEnded() async {
     await stop();
     await _player.setReleaseMode(ReleaseMode.stop);
-    await _player.play(const AssetSource('Sounds/canclecallorendcall/rejectcallorendcall.mp3'));
+    await _player.play(AssetSource('Sounds/canclecallorendcall/rejectcallorendcall.mp3'));
   }
 
   Future<void> stop() => _player.stop();
