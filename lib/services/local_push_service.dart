@@ -92,6 +92,32 @@ class LocalPushService {
     await at(91003, unlock, 'Tu Nali Wrapped $year ya está listo. Ábrelo.');
   }
 
+  Future<void> scheduleCallReminder({required String callerName, Duration after = const Duration(minutes: 10)}) async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    const id = 92001;
+    await _plugin.cancel(id);
+    await _plugin.zonedSchedule(
+      id,
+      'Llamada pendiente',
+      'Recuerda devolver la llamada a $callerName.',
+      tz.TZDateTime.from(DateTime.now().add(after), tz.local),
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'nali_calls',
+          'Llamadas',
+          channelDescription: 'Recordatorios de llamadas',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.reminder,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
   Future<void> showNow({required String title, required String body}) async {
     if (!_ready) await init();
     if (!_ready) return;
