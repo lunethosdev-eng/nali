@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nali/services/ai_service.dart';
 import 'package:nali/services/chat_weather_service.dart';
 import 'package:nali/services/player_controller.dart';
+import 'package:nali/services/lyrics_service.dart';
+import 'package:nali/services/native_player_bridge.dart';
+import 'package:nali/pages/music_player.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/utils/nali_motion.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -25,7 +29,7 @@ class ChatContextNav extends StatefulWidget {
   State<ChatContextNav> createState() => _ChatContextNavState();
 }
 
-class _ChatContextNavState extends State<ChatContextNav> {
+class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProviderStateMixin {
   Duration get _motionDuration => SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.standardDuration;
 
   String _panel = 'chats'; // chats | player | weather | clock | lyra
@@ -36,6 +40,12 @@ class _ChatContextNavState extends State<ChatContextNav> {
   String? _pointerDirection;
   Offset? _pointerStart;
   Offset _drag = Offset.zero;
+  Offset _pointerVelocity = Offset.zero;
+  Duration? _lastPointerTime;
+  late final AnimationController _mapFusionCtrl;
+  Timer? _velocityResetTimer;
+  String? _lyricsText;
+  String? _lyricsSongKey;
   Timer? _clockTimer;
   DateTime _now = DateTime.now();
   final TextEditingController _cityController = TextEditingController();
@@ -50,10 +60,14 @@ class _ChatContextNavState extends State<ChatContextNav> {
   @override
   void initState() {
     super.initState();
+    _mapFusionCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+    PlayerController.instance.addListener(_onPlayerChanged);
+    SettingsService.instance.addListener(_onSettingsChanged);
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _panel == 'clock') setState(() => _now = DateTime.now());
     });
     unawaited(_restoreLyra());
+    _onPlayerChanged();
   }
 
   @override
@@ -65,11 +79,104 @@ class _ChatContextNavState extends State<ChatContextNav> {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    PlayerController.instance.removeListener(_onPlayerChanged);
+    SettingsService.instance.removeListener(_onSettingsChanged);
+    _mapFusionCtrl.dispose();
+    _velocityResetTimer?.cancel();
     _cityController.dispose();
     _lyraInput.dispose();
     _lyraScroll.dispose();
     _lyraFocus.dispose();
     super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    final song = PlayerController.instance.current;
+    if (SettingsService.instance.miniPlayerShowLyrics && song != null && _lyricsText == null) {
+      final key = (song['id'] ?? song['title'] ?? '').toString();
+      if (key.isNotEmpty) unawaited(_loadContextLyrics(song, key));
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onPlayerChanged() {
+    final song = PlayerController.instance.current;
+    final key = (song?['id'] ?? song?['title'] ?? '').toString();
+    if (song != null && key.isNotEmpty && key != _lyricsSongKey) {
+      unawaited(_loadContextLyrics(song, key));
+    }
+  }
+
+  Future<void> _loadContextLyrics(Map<String, dynamic> song, String key) async {
+    _lyricsSongKey = key;
+    if (mounted) setState(() => _lyricsText = null);
+    if (!SettingsService.instance.miniPlayerShowLyrics) return;
+    final durationValue = song['duration_seconds'] ?? song['duration'];
+    final text = await LyricsService.resolve(
+      localText: song['lyrics_text']?.toString(),
+      title: song['title']?.toString() ?? '',
+      artist: song['artist']?.toString() ?? '',
+      album: song['album']?.toString(),
+      durationSeconds: durationValue is num ? durationValue.round() : null,
+      videoId: song['video_id']?.toString() ?? song['videoId']?.toString(),
+    );
+    if (!mounted || _lyricsSongKey != key) return;
+    setState(() => _lyricsText = text);
+  }
+
+  String? _lyricAt(Duration position) {
+    final raw = _lyricsText;
+    if (raw == null || raw.isEmpty) return null;
+    final lines = <MapEntry<int, String>>[];
+    final expression = RegExp(r'^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)$');
+    for (final sourceLine in raw.split('\n')) {
+      final match = expression.firstMatch(sourceLine.trim());
+      if (match == null) continue;
+      final fraction = (match.group(3) ?? '0').padRight(3, '0').substring(0, 3);
+      final milliseconds = (int.parse(match.group(1)!) * 60 + int.parse(match.group(2)!)) * 1000 + int.parse(fraction);
+      lines.add(MapEntry(milliseconds, match.group(4)!.trim()));
+    }
+    lines.sort((a, b) => a.key.compareTo(b.key));
+    String? active;
+    for (final line in lines) {
+      if (line.key > position.inMilliseconds) break;
+      active = line.value;
+    }
+    return active == null || active.isEmpty ? null : active;
+  }
+
+  Future<void> _openFullPlayer(Map<String, dynamic> song) async {
+    if (NativePlayerBridge.instance.supported) {
+      try {
+        final opened = await NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+        if (opened == true || !mounted) return;
+      } catch (error) {
+        debugPrint('Native player open from contextual mini player: $error');
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(PageRouteBuilder<void>(
+      opaque: false,
+      barrierColor: Colors.transparent,
+      transitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 460),
+      reverseTransitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 360),
+      pageBuilder: (_, __, ___) => MusicPlayer(),
+      transitionsBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+        return SlideTransition(position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero).animate(curved), child: FadeTransition(opacity: Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: animation, curve: const Interval(0, .65))), child: child));
+      },
+      settings: RouteSettings(name: '/player', arguments: song),
+    ));
+  }
+
+  Future<void> _launchMapFusion() async {
+    HapticFeedback.mediumImpact();
+    if (!SettingsService.instance.effectiveReduceAnimations) {
+      await _mapFusionCtrl.forward(from: 0);
+    }
+    if (!mounted) return;
+    widget.onMap();
+    _mapFusionCtrl.reset();
   }
 
   Future<void> _restoreLyra() async {
@@ -181,6 +288,8 @@ class _ChatContextNavState extends State<ChatContextNav> {
   void _pointerDown(PointerDownEvent event) {
     _pointerStart = event.localPosition;
     _pointerDirection = null;
+    _lastPointerTime = event.timeStamp;
+    _pointerVelocity = Offset.zero;
     _drag = Offset.zero;
   }
 
@@ -188,6 +297,18 @@ class _ChatContextNavState extends State<ChatContextNav> {
     final start = _pointerStart;
     if (start == null) return;
     final delta = event.localPosition - start;
+    final previousTime = _lastPointerTime;
+    if (previousTime != null) {
+      final elapsedMs = (event.timeStamp - previousTime).inMicroseconds / 1000.0;
+      if (elapsedMs > 0) {
+        final instantaneous = delta * (1000.0 / elapsedMs);
+        _pointerVelocity = Offset(
+          (_pointerVelocity.dx * .42 + instantaneous.dx * .58).clamp(-2400.0, 2400.0).toDouble(),
+          (_pointerVelocity.dy * .42 + instantaneous.dy * .58).clamp(-2400.0, 2400.0).toDouble(),
+        );
+      }
+    }
+    _lastPointerTime = event.timeStamp;
     if (_pointerDirection == null && (delta.dx.abs() > 9 || delta.dy.abs() > 9)) {
       _pointerDirection = delta.dx.abs() > delta.dy.abs() ? 'horizontal' : 'vertical';
     }
@@ -201,7 +322,12 @@ class _ChatContextNavState extends State<ChatContextNav> {
     if (start == null) return;
     final delta = event.localPosition - start;
     _pointerStart = null;
+    _lastPointerTime = null;
     if (mounted) setState(() => _drag = Offset.zero);
+    _velocityResetTimer?.cancel();
+    _velocityResetTimer = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) setState(() => _pointerVelocity = Offset.zero);
+    });
     if (_panel != 'chats') {
       if (delta.dy > 55) _closePanel();
       return;
@@ -293,13 +419,15 @@ class _ChatContextNavState extends State<ChatContextNav> {
     );
   }
 
-  Widget _navButton(IconData icon, String tooltip, VoidCallback onTap, {double size = 48}) => Tooltip(
+  Widget _navButton(IconData icon, String tooltip, VoidCallback onTap, {double size = 48, String? heroTag}) => Tooltip(
     message: tooltip,
     child: GestureDetector(
     onTap: onTap,
     child: _glass(
       radius: BorderRadius.circular(size / 2),
-      child: SizedBox(width: size, height: size, child: Icon(icon, color: Colors.white.withOpacity(.92), size: 21)),
+      child: SizedBox(width: size, height: size, child: heroTag == null
+          ? Icon(icon, color: Colors.white.withOpacity(.92), size: 21)
+          : Hero(tag: heroTag, child: Icon(icon, color: Colors.white.withOpacity(.92), size: 21))),
     ),
   ));
 
@@ -307,11 +435,18 @@ class _ChatContextNavState extends State<ChatContextNav> {
     onPointerDown: _pointerDown,
     onPointerMove: _pointerMove,
     onPointerUp: _pointerUp,
-    onPointerCancel: (_) { _pointerStart = null; setState(() => _drag = Offset.zero); },
+    onPointerCancel: (_) { _pointerStart = null; _lastPointerTime = null; setState(() { _drag = Offset.zero; _pointerVelocity = Offset.zero; }); },
     child: Transform.translate(
       offset: Offset(_drag.dx * .12, _drag.dy * .10),
-      child: Transform.scale(
-        scale: 1 + (_drag.distance / 1800).clamp(0.0, .035).toDouble(),
+      child: Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..setEntry(0, 1, (_pointerVelocity.dx / 18000).clamp(-.14, .14))
+          ..setEntry(1, 0, (_pointerVelocity.dy / 18000).clamp(-.14, .14))
+          ..scale(
+            1 + (_pointerVelocity.dx.abs() / 42000).clamp(0.0, .055),
+            1 + (_pointerVelocity.dy.abs() / 42000).clamp(0.0, .055),
+          ),
         child: _glass(
           radius: BorderRadius.circular(30),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
@@ -335,7 +470,7 @@ class _ChatContextNavState extends State<ChatContextNav> {
       child: _glass(radius: BorderRadius.circular(25), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7), child: Column(mainAxisSize: MainAxisSize.min, children: [
         _menuItem(Icons.home_rounded, 'Volver a Home', widget.onHome),
         _menuItem(Icons.forum_rounded, 'Chats', () => setState(() => _menuOpen = false)),
-        _menuItem(Icons.map_rounded, 'Mapa', widget.onMap),
+        _menuItem(Icons.map_rounded, 'Mapa', _launchMapFusion),
       ])),
     ) : const SizedBox.shrink(),
   );
@@ -346,7 +481,7 @@ class _ChatContextNavState extends State<ChatContextNav> {
   );
 
   Widget _playerPanel() => AnimatedBuilder(
-    animation: PlayerController.instance,
+    animation: Listenable.merge([PlayerController.instance, SettingsService.instance]),
     builder: (context, _) {
       final pc = PlayerController.instance;
       final song = pc.current;
@@ -356,7 +491,21 @@ class _ChatContextNavState extends State<ChatContextNav> {
       final cover = (song['cover_url'] ?? song['animated_cover_url'] ?? song['artwork_url'])?.toString();
       return _panelCard(title: 'Mini Player', subtitle: 'Reproducción de Nali', icon: Icons.music_note_rounded, body: Column(children: [
         Row(children: [
-          ClipRRect(borderRadius: BorderRadius.circular(13), child: cover != null && cover.isNotEmpty ? Image.network(cover, width: 54, height: 54, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _coverFallback()) : _coverFallback()),
+          GestureDetector(
+            onTap: () => _openFullPlayer(song),
+            child: Hero(
+              tag: 'player_cover_${song['cover_url']?.toString() ?? 'none'}',
+              child: Material(
+                color: Colors.transparent,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: cover != null && cover.isNotEmpty
+                      ? Image.network(cover, width: 54, height: 54, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _coverFallback())
+                      : _coverFallback(),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text((song['title'] ?? 'Sin título').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)), const SizedBox(height: 4), Text((song['artist'] ?? 'Artista desconocido').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 12))])),
           IconButton(onPressed: pc.toggle, icon: Icon(pc.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 28)),
@@ -364,6 +513,20 @@ class _ChatContextNavState extends State<ChatContextNav> {
         ]),
         SliderTheme(data: SliderTheme.of(context).copyWith(trackHeight: 2, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5), overlayShape: SliderComponentShape.noOverlay), child: Slider(value: positionMs.toDouble(), max: (durationMs > 0 ? durationMs : 1).toDouble(), onChanged: (v) => pc.seekTo(Duration(milliseconds: v.round())), activeColor: const Color(0xfffc3c44), inactiveColor: Colors.white24)),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(_time(pc.position), style: const TextStyle(color: Colors.white54, fontSize: 10)), Text(_time(pc.duration), style: const TextStyle(color: Colors.white54, fontSize: 10))]),
+        if (SettingsService.instance.miniPlayerShowLyrics) ...[
+          const SizedBox(height: 8),
+          AnimatedSwitcher(
+            duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 260),
+            child: Text(
+              _lyricAt(pc.position) ?? (_lyricsText == null ? 'Buscando letras sincronizadas…' : '♪'),
+              key: ValueKey('${_lyricsSongKey}_${_lyricAt(pc.position)}'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white.withOpacity(.88), fontSize: 12, fontWeight: FontWeight.w600, height: 1.25),
+            ),
+          ),
+        ],
       ]));
     },
   );
@@ -466,30 +629,93 @@ class _ChatContextNavState extends State<ChatContextNav> {
       child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
         if (isExpanded) Padding(padding: const EdgeInsets.only(bottom: 9), child: _expandedPanel(screenHeight)),
         if (widget.collapsed && !isExpanded) _compactMenu(),
-        AnimatedSwitcher(
-          duration: _motionDuration,
-          switchInCurve: NaliMotion.settle,
-          switchOutCurve: NaliMotion.dismiss,
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: ScaleTransition(scale: Tween<double>(begin: .88, end: 1).animate(animation), child: child),
-          ),
-          child: Row(
-            key: ValueKey('${widget.collapsed && !isExpanded}-${_panel}'),
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: widget.collapsed && !isExpanded ? [
-              GestureDetector(onTap: () => setState(() => _menuOpen = !_menuOpen), child: _glass(radius: BorderRadius.circular(28), child: SizedBox(width: 58, height: 52, child: Icon(_menuOpen ? Icons.close_rounded : Icons.apps_rounded, color: Colors.white, size: 22)))),
-            ] : [
-              _navButton(Icons.arrow_back_rounded, 'Volver a Home', widget.onHome, size: 48),
-              const SizedBox(width: 10),
-              if (isExpanded) GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'player' ? 'Mini Player' : _panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) else _chatsCapsule(),
-              const SizedBox(width: 10),
-              _navButton(Icons.map_rounded, 'Mapa', widget.onMap, size: 48),
-            ],
-          ),
+        AnimatedBuilder(
+          animation: _mapFusionCtrl,
+          builder: (context, _) {
+            final fusion = Curves.easeInOutCubic.transform(_mapFusionCtrl.value);
+            return CustomPaint(
+              painter: _MapFusionPainter(progress: fusion),
+              child: Transform.scale(
+                scale: 1 - fusion * .04,
+                child: Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(0, 1, (_pointerVelocity.dx / 22000).clamp(-.12, .12))
+                      ..setEntry(1, 0, (_pointerVelocity.dy / 22000).clamp(-.12, .12))
+                      ..scale(
+                        1 + (_pointerVelocity.dx.abs() / 50000).clamp(0.0, .045),
+                        1 + (_pointerVelocity.dy.abs() / 50000).clamp(0.0, .045),
+                      ),
+                    child: AnimatedSwitcher(
+                    duration: _motionDuration,
+                    switchInCurve: NaliMotion.settle,
+                    switchOutCurve: NaliMotion.dismiss,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(scale: Tween<double>(begin: .88, end: 1).animate(animation), child: child),
+                    ),
+                    child: Row(
+                      key: ValueKey('${widget.collapsed && !isExpanded}-${_panel}'),
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: widget.collapsed && !isExpanded ? [
+                        GestureDetector(onTap: () => setState(() => _menuOpen = !_menuOpen), child: _glass(radius: BorderRadius.circular(28), child: SizedBox(width: 58, height: 52, child: Icon(_menuOpen ? Icons.close_rounded : Icons.apps_rounded, color: Colors.white, size: 22)))),
+                      ] : [
+                        Opacity(opacity: 1 - fusion, child: _navButton(Icons.arrow_back_rounded, 'Volver a Home', widget.onHome, size: 48)),
+                        const SizedBox(width: 10),
+                        Opacity(opacity: 1 - fusion, child: isExpanded ? GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'player' ? 'Mini Player' : _panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) : _chatsCapsule()),
+                        const SizedBox(width: 10),
+                        Transform.scale(scale: 1 + fusion * .24, child: _navButton(Icons.map_rounded, 'Mapa', _launchMapFusion, size: 48, heroTag: 'nali_chat_map_button')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ]),
       ),
     );
   }
+}
+
+
+class _MapFusionPainter extends CustomPainter {
+  final double progress;
+  const _MapFusionPainter({required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || size.isEmpty) return;
+    final target = Offset(size.width * .88, size.height / 2);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.8 + progress * 8
+      ..color = const Color(0xffe2deec).withOpacity(.10 + progress * .42)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1.5 + progress * 5);
+    final starts = [size.width * .12, size.width * .50, size.width * .88];
+    for (var i = 0; i < starts.length; i++) {
+      final source = Offset(starts[i], size.height / 2 + (i - 1) * 1.5);
+      final path = Path()..moveTo(source.dx, source.dy);
+      final bend = (i - 1) * 22 * progress;
+      path.cubicTo(
+        source.dx + (target.dx - source.dx) * .24, source.dy - bend,
+        target.dx - (target.dx - source.dx) * .22, target.dy + bend,
+        target.dx, target.dy,
+      );
+      canvas.drawPath(path, paint);
+      canvas.drawCircle(
+        Offset.lerp(source, target, progress)!,
+        2.5 + progress * 4,
+        Paint()..color = const Color(0xffe9e5f2).withOpacity(.10 + progress * .24),
+      );
+    }
+    final radius = (5 + progress * math.min(size.width, size.height) * .25).toDouble();
+    canvas.drawCircle(target, radius, Paint()..color = const Color(0xffe7e2f2).withOpacity(.06 + progress * .24));
+    canvas.drawCircle(target, radius * .62, Paint()..color = const Color(0xfffc3c44).withOpacity(progress * .12));
+  }
+
+  @override
+  bool shouldRepaint(covariant _MapFusionPainter oldDelegate) => oldDelegate.progress != progress;
 }
