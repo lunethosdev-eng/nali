@@ -68,6 +68,19 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Nothing
+      fonts:
+        - asset: assets/fonts/nothing-font-5x7.otf
+    - family: Clamofte
+      fonts:
+        - asset: assets/fonts/Clamofte-4nB54.otf
+    - family: Rogbold
+      fonts:
+        - asset: assets/fonts/Rogbold-3llGM.otf
+    - family: Alkia
+      fonts:
+        - asset: assets/fonts/Alkia.ttf
   assets:
     - assets/
     - assets/logo/
