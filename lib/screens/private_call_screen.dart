@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/private_call_service.dart';
 import '../widgets/liquid_glass.dart';
 import '../services/settings_service.dart';
+import '../services/local_push_service.dart';
+import '../services/social_e2ee_service.dart';
 
 /// Instagram-inspired 1:1 call surface. Push this screen after startOutgoing
 /// or answerIncoming; it deliberately contains no participant list/group UI.
@@ -202,7 +204,7 @@ class IncomingPrivateCallScreen extends StatefulWidget {
   State<IncomingPrivateCallScreen> createState() => _IncomingPrivateCallScreenState();
 }
 
-class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
+class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> with SingleTickerProviderStateMixin {
   final _db = Supabase.instance.client;
   bool _loading = true;
   bool _working = false;
@@ -210,10 +212,14 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
   String _name = 'Llamada entrante';
   String? _avatar;
   bool _video = false;
+  String? _callerId;
+  late final AnimationController _acceptBounce;
 
   @override
   void initState() {
     super.initState();
+    _acceptBounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 720))
+      ..repeat(reverse: true);
     _loadCall();
   }
 
@@ -228,6 +234,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
           .eq('status', 'ringing')
           .maybeSingle();
       if (call == null) throw StateError('Esta llamada ya terminó o no está dirigida a tu cuenta.');
+      _callerId = call['caller_id'].toString();
       _video = call['media_type'] == 'video';
       final profile = await _db.from('profiles')
           .select('username,display_name,avatar_url')
@@ -239,6 +246,66 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
       _error = e.toString();
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+
+  Future<void> _remindMe() async {
+    await LocalPushService.instance.scheduleCallReminder(callerName: _name);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Te recordaremos devolver la llamada en 10 minutos.')));
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _quickMessage() async {
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        backgroundColor: const Color(0xff20252b),
+        title: const Text('Mensaje rápido', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller, autofocus: true, maxLines: 3,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(hintText: 'No puedo contestar ahora…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, controller.text.trim()), child: const Text('Enviar')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (text == null || text.isEmpty || _callerId == null) return;
+    try {
+      final uid = _db.auth.currentUser!.id;
+      String? conversationId;
+      final memberships = await _db.from('conversation_members').select('conversation_id').eq('user_id', uid);
+      for (final membership in memberships) {
+        final cid = membership['conversation_id'].toString();
+        final other = await _db.from('conversation_members').select('user_id')
+            .eq('conversation_id', cid).eq('user_id', _callerId!).maybeSingle();
+        if (other != null) { conversationId = cid; break; }
+      }
+      if (conversationId == null) {
+        final created = await _db.from('conversations').insert({'created_by': uid, 'is_group': false})
+            .select('id').single();
+        conversationId = created['id'].toString();
+        await _db.from('conversation_members').insert([
+          {'conversation_id': conversationId, 'user_id': uid},
+          {'conversation_id': conversationId, 'user_id': _callerId},
+        ]);
+      }
+      final encrypted = await SocialE2eeService.instance.encryptPayload(conversationId, {
+        'body': text, 'message_type': 'text', 'quick_reply_to_call': widget.callId,
+      });
+      await _db.from('messages').insert({
+        'conversation_id': conversationId, 'sender_id': uid,
+        'body': '🔒 Mensaje cifrado', 'message_type': 'text', ...encrypted,
+      });
+      if (mounted) Navigator.of(context).maybePop();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el mensaje: $e')));
     }
   }
 
@@ -271,6 +338,9 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
   }
 
   @override
+  void dispose() { _acceptBounce.dispose(); super.dispose(); }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xff090a0e),
@@ -293,15 +363,50 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
                 Text(_error ?? (_video ? 'Videollamada entrante' : 'Llamada de voz entrante'),
                     textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 15)),
                 const Spacer(),
-                if (_error == null) Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                  _IncomingAction(icon: Icons.call_end_rounded, label: 'Rechazar', color: const Color(0xffe94357), onTap: _decline),
-                  _IncomingAction(icon: _video ? Icons.videocam_rounded : Icons.call_rounded, label: 'Aceptar', color: const Color(0xff26b86a), onTap: _answer),
-                ]) else FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
+                if (_error == null) ...[
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    _IncomingUtility(icon: Icons.alarm_rounded, label: 'Recordarme', onTap: _remindMe),
+                    _IncomingUtility(icon: Icons.message_outlined, label: 'Mensaje', onTap: _quickMessage),
+                  ]),
+                  const SizedBox(height: 34),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    _IncomingAction(icon: Icons.call_end_rounded, label: 'Rechazar', color: const Color(0xffe94357), onTap: _decline),
+                    AnimatedBuilder(
+                      animation: _acceptBounce,
+                      builder: (_, child) => Transform.scale(
+                        scale: 1 + (_acceptBounce.value * .055), child: child,
+                      ),
+                      child: _IncomingAction(icon: _video ? Icons.videocam_rounded : Icons.call_rounded,
+                        label: 'Aceptar', color: const Color(0xff26b86a), onTap: _answer),
+                    ),
+                  ]),
+                ] else FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
                 const SizedBox(height: 54),
               ]),
             ))),
     );
   }
+}
+
+
+class _IncomingUtility extends StatelessWidget {
+  const _IncomingUtility({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(18),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      child: Column(children: [
+        Icon(icon, color: Colors.white, size: 25),
+        const SizedBox(height: 7),
+        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      ]),
+    ),
+  );
 }
 
 class _IncomingAction extends StatelessWidget {
