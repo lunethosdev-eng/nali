@@ -198,8 +198,9 @@ class _NetworkBadge extends StatelessWidget {
 /// background or terminated. The caller identity is reloaded from Supabase;
 /// notification text is never trusted as authorization.
 class IncomingPrivateCallScreen extends StatefulWidget {
-  const IncomingPrivateCallScreen({super.key, required this.callId});
+  const IncomingPrivateCallScreen({super.key, required this.callId, this.initialAction});
   final String callId;
+  final String? initialAction;
 
   @override
   State<IncomingPrivateCallScreen> createState() => _IncomingPrivateCallScreenState();
@@ -236,8 +237,20 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
           .maybeSingle();
       if (call == null) throw StateError('Esta llamada ya terminó o no está dirigida a tu cuenta.');
       _callerId = call['caller_id'].toString();
+      String? chatTone;
+      try {
+        final uidNow = _db.auth.currentUser!.id;
+        final mine = await _db.from('conversation_members').select('conversation_id').eq('user_id', uidNow);
+        final theirs = await _db.from('conversation_members').select('conversation_id').eq('user_id', _callerId!);
+        final mineIds = mine.map((r) => r['conversation_id'].toString()).toSet();
+        final shared = theirs.map((r) => r['conversation_id'].toString()).where(mineIds.contains).toList();
+        if (shared.isNotEmpty) {
+          final settings = await _db.from('nali_chat_settings').select('incoming_tone').eq('conversation_id', shared.first).maybeSingle();
+          chatTone = settings?['incoming_tone']?.toString();
+        }
+      } catch (_) {}
       _video = call['media_type'] == 'video';
-      await CallToneService.instance.playIncoming();
+      await CallToneService.instance.playIncoming(toneOverride: chatTone);
       final profile = await _db.from('profiles')
           .select('username,display_name,avatar_url')
           .eq('id', call['caller_id'].toString())
@@ -247,7 +260,17 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
     } catch (e) {
       _error = e.toString();
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        final action = widget.initialAction;
+        if (action != null) WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (action == 'accept') _answer();
+          else if (action == 'decline') _decline();
+          else if (action == 'remind') _remindMe();
+          else if (action == 'message') _quickMessage();
+        });
+      }
     }
   }
 
