@@ -344,6 +344,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
         color: const Color(0xffc9c5ff),
         backgroundColor: const Color(0xff101417),
         child: CustomScrollView(
+          key: const PageStorageKey<String>('nali_social_hub_main_scroll'),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
