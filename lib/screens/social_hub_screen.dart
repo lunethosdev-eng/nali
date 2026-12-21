@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1200,7 +1202,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
               const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
             ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
             Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
-          ]))));
+          ])));
       }));
     if(result!=true||!mounted)return;
     final userId=_db.auth.currentUser?.id;if(userId==null)return;
@@ -2155,9 +2157,15 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nali necesita permiso de micrófono para grabar una nota de voz.')));
           return;
         }
-        final directory = await getTemporaryDirectory();
-        _recordPath = '${directory.path}/nali_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
-        await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 96000, sampleRate: 44100), path: _recordPath!);
+        if (kIsWeb) {
+          // The browser recorder owns its Blob URL; path_provider is not implemented on Web.
+          _recordPath = null;
+          await _recorder.start(const RecordConfig(encoder: AudioEncoder.opus, bitRate: 96000, sampleRate: 48000));
+        } else {
+          final directory = await getTemporaryDirectory();
+          _recordPath = '${directory.path}/nali_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+          await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 96000, sampleRate: 44100), path: _recordPath!);
+        }
         await _amplitudeSubscription?.cancel();
         _waveSamples.clear();
         _amplitudeSubscription = _recorder.onAmplitudeChanged(const Duration(milliseconds: 90)).listen((amplitude) {
@@ -2189,14 +2197,23 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final path = await _recorder.stop();
       final uid = _db.auth.currentUser?.id;
       if (path == null || uid == null) return;
-      final file = File(path);
-      if (!await file.exists() || await file.length() < 512) throw Exception('La grabación está vacía.');
-      if (await file.length() > 12 * 1024 * 1024) throw Exception('La nota de voz supera el límite de 12 MB.');
+      late final Uint8List voiceBytes;
+      if (kIsWeb) {
+        final response = await http.get(Uri.parse(path));
+        if (response.statusCode != 200) throw Exception('No se pudo recuperar el audio grabado en el navegador.');
+        voiceBytes = response.bodyBytes;
+      } else {
+        final file = File(path);
+        if (!await file.exists()) throw Exception('La grabación está vacía.');
+        voiceBytes = await file.readAsBytes();
+      }
+      if (voiceBytes.length < 512) throw Exception('La grabación está vacía.');
+      if (voiceBytes.length > 12 * 1024 * 1024) throw Exception('La nota de voz supera el límite de 12 MB.');
       final objectPath = 'chat/${widget.conversationId}/$uid/voice_${DateTime.now().microsecondsSinceEpoch}.nali';
       final epoch = await SocialE2eeService.instance.currentEpoch(widget.conversationId);
-      final encryptedBytes = await SocialE2eeService.instance.encryptFile(widget.conversationId, await file.readAsBytes());
+      final encryptedBytes = await SocialE2eeService.instance.encryptFile(widget.conversationId, voiceBytes);
       await _db.storage.from('social-media').uploadBinary(objectPath, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream', upsert: false));
-      final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': 'Nota de voz', 'message_type': 'voice', 'media_url': objectPath, 'file_epoch': epoch, 'file_ext': 'm4a'});
+      final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': 'Nota de voz', 'message_type': 'voice', 'media_url': objectPath, 'file_epoch': epoch, 'file_ext': kIsWeb ? 'webm' : 'm4a'});
       await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Nota de voz cifrada', 'message_type': 'encrypted', 'media_object_path': objectPath, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
       unawaited(_sendMessagePush(widget.conversationId));
       setState(() => _oneTimeMode = false);
