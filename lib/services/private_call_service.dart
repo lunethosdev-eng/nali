@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'turn_credentials_service.dart';
 import 'social_e2ee_service.dart';
+import 'call_tone_service.dart';
 
 /// One-to-one WebRTC calling. Supabase stores only call state and SDP/ICE
 /// signaling; media travels peer-to-peer whenever ICE can establish a direct
@@ -72,6 +73,7 @@ class PrivateCallService extends ChangeNotifier {
     if (_db.auth.currentUser == null) throw StateError('Inicia sesión para llamar.');
     if (peerUserId == _db.auth.currentUser!.id) throw ArgumentError('No puedes llamarte a ti mismo.');
     await _reset();
+    await CallToneService.instance.playOutgoing();
     _callId = _newId();
     _peerId = peerUserId;
     _video = withVideo;
@@ -372,7 +374,8 @@ class PrivateCallService extends ChangeNotifier {
       filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'id', value: id),
       callback: (payload) {
         final status = payload.newRecord['status']?.toString();
-        if (status == 'rejected' || status == 'ended' || status == 'missed') unawaited(_reset());
+        if (status == 'accepted') unawaited(CallToneService.instance.playAnswered());
+        if (status == 'rejected' || status == 'ended' || status == 'missed') { unawaited(CallToneService.instance.playEnded()); unawaited(Future<void>.delayed(const Duration(milliseconds: 900), _reset)); }
       },
     ).subscribe();
   }
@@ -476,6 +479,7 @@ class PrivateCallService extends ChangeNotifier {
   }
 
   Future<void> _reset() async {
+    await CallToneService.instance.stop();
     await _setNativeCallForeground(active: false);
     _statsTimer?.cancel();
     _statsTimer = null;
