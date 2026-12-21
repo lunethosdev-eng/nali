@@ -19,6 +19,7 @@ import '../services/social_gif_service.dart';
 import '../services/ai_service.dart';
 import '../services/social_e2ee_service.dart';
 import '../services/private_call_service.dart';
+import '../services/call_tone_service.dart';
 import 'private_call_screen.dart';
 import '../services/social_download_service.dart';
 import '../services/social_gif_community_service.dart';
@@ -1199,7 +1200,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
               const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
             ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
             Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
-          ])));
+          ]))));
       }));
     if(result!=true||!mounted)return;
     final userId=_db.auth.currentUser?.id;if(userId==null)return;
