@@ -143,10 +143,14 @@ class SocialE2eeService {
     final local = await _registerDevice();
     final conv = await _db.from('conversations').select('created_by,e2ee_key_version,e2ee_rotation_pending').eq('id', conversationId).single();
     final epoch = (conv['e2ee_key_version'] as num?)?.toInt() ?? 0;
-    if (conv['e2ee_rotation_pending'] == true && conv['created_by']?.toString() != _uid) {
-      throw StateError('El grupo cambió de integrantes y necesita que su administrador renueve las claves.');
+    if (conv['e2ee_rotation_pending'] == true) {
+      if (conv['created_by']?.toString() != _uid) {
+        throw StateError('Las claves se están renovando automáticamente por el administrador del chat. Inténtalo de nuevo en unos segundos.');
+      }
+      await rotateConversationKey(conversationId);
+      return;
     }
-    if (epoch > 0 && conv['e2ee_rotation_pending'] != true) {
+    if (epoch > 0) {
       final found = await _db.from('conversation_key_envelopes').select('id').eq('conversation_id', conversationId).eq('epoch', epoch).eq('recipient_user_id', _uid!).eq('recipient_device_id', local['device_id']).maybeSingle();
       if (found != null) return;
     }
@@ -212,7 +216,17 @@ class SocialE2eeService {
     final envelope = {'nonce': base64Encode(nonce), 'ciphertext': base64Encode(box.cipherText), 'mac': base64Encode(box.mac.bytes)};
     final signed = _messageSigningText(conversationId, epoch, _uid!, deviceId, envelope);
     final signature = await Ed25519().sign(utf8.encode(signed), keyPair: device['signing_pair'] as SimpleKeyPair);
-    return {'encryption_version': 1, 'encryption_key_version': epoch, 'sender_device_id': deviceId, 'encryption_signature': base64Encode(signature.bytes), 'encrypted_payload': jsonEncode(envelope)};
+    // The database's E2EE guard validates these indexed envelope fields too.
+    // Keep them in sync with the signed JSON envelope to avoid P0001 on insert.
+    return {
+      'encryption_version': 1,
+      'encryption_key_version': epoch,
+      'encryption_nonce': envelope['nonce'],
+      'encryption_mac': envelope['mac'],
+      'sender_device_id': deviceId,
+      'encryption_signature': base64Encode(signature.bytes),
+      'encrypted_payload': jsonEncode(envelope),
+    };
   }
 
   Future<Map<String, dynamic>> decryptPayload(String conversationId, Map<String, dynamic> row) async {
@@ -307,8 +321,9 @@ class SocialE2eeService {
 
   Future<int> currentEpoch(String conversationId) async {
     final row = await _db.from('conversations').select('e2ee_key_version,e2ee_enabled,e2ee_rotation_pending').eq('id', conversationId).single();
-    if (row['e2ee_rotation_pending'] == true) throw StateError('El administrador debe sincronizar las claves del grupo.');
-    if (row['e2ee_enabled'] != true) await initializeConversation(conversationId);
+    if (row['e2ee_rotation_pending'] == true || row['e2ee_enabled'] != true) {
+      await initializeConversation(conversationId);
+    }
     final fresh = await _db.from('conversations').select('e2ee_key_version').eq('id', conversationId).single();
     return (fresh['e2ee_key_version'] as num).toInt();
   }
