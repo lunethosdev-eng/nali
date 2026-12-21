@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,7 @@ Future<void> naliFirebaseMessagingBackgroundHandler(RemoteMessage message) async
   try {
     await LocalPushService.instance.init();
     if (message.data['type']?.toString() == 'private_call') {
+      if (defaultTargetPlatform == TargetPlatform.android) return; // Native FCM service owns Android full-screen call UI.
       final callId = message.data['call_id']?.toString() ?? '';
       if (callId.isNotEmpty) {
         await LocalPushService.instance.showIncomingCall(
@@ -69,6 +71,13 @@ class FcmService {
 
   void attachNavigatorKey(GlobalKey<NavigatorState> key) {
     _navigatorKey = key;
+    const MethodChannel('nali/native_call_intent').setMethodCallHandler((call) async {
+      if (call.method == 'incomingCallAction') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        final id = args['call_id']?.toString() ?? '';
+        if (id.isNotEmpty) _openIncomingCall(id, initialAction: args['action']?.toString());
+      }
+    });
     // Incoming-call intents are Android/iOS only. In particular, do not
     // touch Firebase Messaging while the Web app is bootstrapping.
     if (kIsWeb) return;
@@ -81,23 +90,31 @@ class FcmService {
 
   Future<void> _consumePendingCall() async {
     final prefs = await SharedPreferences.getInstance();
-    final callId = prefs.getString('nali_pending_call_id');
+    String? callId = prefs.getString('nali_pending_call_id');
+    String? action;
+    try {
+      final native = prefs;
+      callId ??= native.getString('nali_native_call_id');
+      action = native.getString('nali_native_call_action');
+      await native.remove('nali_native_call_id');
+      await native.remove('nali_native_call_action');
+    } catch (_) {}
     if (callId == null || callId.isEmpty) return;
     await prefs.remove('nali_pending_call_id');
-    _openIncomingCall(callId);
+    _openIncomingCall(callId, initialAction: action);
   }
 
-  void _openIncomingCall(String callId) {
+  void _openIncomingCall(String callId, {String? initialAction}) {
     if (callId.isEmpty || !_openingCalls.add(callId)) return;
     final navigator = _navigatorKey?.currentState;
     if (navigator == null) {
-      SharedPreferences.getInstance().then((prefs) => prefs.setString('nali_pending_call_id', callId));
+      SharedPreferences.getInstance().then((prefs) async { await prefs.setString('nali_pending_call_id', callId); if (initialAction != null) await prefs.setString('nali_native_call_action', initialAction); });
       _openingCalls.remove(callId);
       return;
     }
     navigator.push(MaterialPageRoute(
       settings: const RouteSettings(name: '/incoming-call'),
-      builder: (_) => IncomingPrivateCallScreen(callId: callId),
+      builder: (_) => IncomingPrivateCallScreen(callId: callId, initialAction: initialAction),
     )).whenComplete(() => _openingCalls.remove(callId));
   }
 
