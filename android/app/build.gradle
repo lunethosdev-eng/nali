@@ -66,6 +66,8 @@ dependencies {
     implementation project(':bitchord-sharedui')
     implementation 'com.google.zxing:core:3.5.3'
     implementation 'androidx.multidex:multidex:2.0.1'
+    // FCM service used by NaliFcmCallService (google-services plugin alone does not add the SDK).
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
     def composeBom = platform('androidx.compose:compose-bom:2024.10.01')
     implementation composeBom
     implementation 'androidx.core:core-ktx:1.15.0'
