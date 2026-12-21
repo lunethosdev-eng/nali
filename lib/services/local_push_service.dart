@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:nali/services/wrapped_schedule_service.dart';
@@ -26,15 +27,23 @@ class LocalPushService {
       );
       await _plugin.initialize(
         const InitializationSettings(android: android, iOS: ios),
+        onDidReceiveNotificationResponse: (response) async {
+          final payload = response.payload ?? '';
+          if (payload.startsWith('private_call:')) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('nali_pending_call_id', payload.substring('private_call:'.length));
+          }
+        },
       );
       if (Platform.isAndroid) {
         await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(const AndroidNotificationChannel(
-              'nali_calls',
-              'Llamadas',
-              description: 'Notificaciones de llamadas y videollamadas privadas',
+              'nali_incoming_calls_v2',
+              'Llamadas entrantes',
+              description: 'Llamadas y videollamadas entrantes de Nali',
               importance: Importance.max,
               playSound: true,
+              sound: RawResourceAndroidNotificationSound('nali_incoming_call'),
               enableVibration: true,
             ));
         await _plugin
@@ -90,6 +99,32 @@ class LocalPushService {
     await at(91002, unlock.subtract(const Duration(days: 1)),
         'Mañana se desbloquea tu Nali Wrapped $year.');
     await at(91003, unlock, 'Tu Nali Wrapped $year ya está listo. Ábrelo.');
+  }
+
+
+  Future<void> showIncomingCall({required String callId, required String title, required String body, bool video = false}) async {
+    if (!_ready) await init();
+    if (!_ready) return;
+    await _plugin.show(
+      callId.hashCode, title, body,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          'nali_incoming_calls_v2', 'Llamadas entrantes',
+          channelDescription: 'Llamadas y videollamadas entrantes de Nali',
+          importance: Importance.max, priority: Priority.max,
+          category: AndroidNotificationCategory.call,
+          fullScreenIntent: true, ongoing: true, autoCancel: true,
+          visibility: NotificationVisibility.public,
+          playSound: true, sound: const RawResourceAndroidNotificationSound('nali_incoming_call'),
+          actions: const <AndroidNotificationAction>[
+            AndroidNotificationAction('decline_call', 'Rechazar', cancelNotification: true),
+            AndroidNotificationAction('open_call', 'Responder', showsUserInterface: true),
+          ],
+        ),
+        iOS: const DarwinNotificationDetails(presentSound: true, interruptionLevel: InterruptionLevel.timeSensitive),
+      ),
+      payload: 'private_call:$callId',
+    );
   }
 
   Future<void> scheduleCallReminder({required String callerName, Duration after = const Duration(minutes: 10)}) async {
