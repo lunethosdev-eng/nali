@@ -176,10 +176,22 @@ class PrivateCallService extends ChangeNotifier {
     for (final track in _local?.getTracks() ?? <MediaStreamTrack>[]) {
       await _pc!.addTrack(track, _local!);
     }
-    _pc!.onTrack = (event) {
-      if (event.streams.isNotEmpty) {
-        _remote = event.streams.first;
+    _pc!.onTrack = (event) async {
+      try {
+        if (event.streams.isNotEmpty) {
+          _remote = event.streams.first;
+        } else {
+          // Some Android/WebRTC combinations deliver a track without a
+          // MediaStream wrapper. Build one so RTCVideoRenderer can display it.
+          final stream = _remote ?? await createLocalMediaStream('nali-remote-${_callId ?? 'call'}');
+          if (!stream.getTracks().any((track) => track.id == event.track.id)) {
+            await stream.addTrack(event.track);
+          }
+          _remote = stream;
+        }
         notifyListeners();
+      } catch (e) {
+        debugPrint('Unable to attach remote call track: $e');
       }
     };
     _pc!.onIceCandidate = (candidate) {
