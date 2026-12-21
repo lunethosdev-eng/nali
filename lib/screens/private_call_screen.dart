@@ -9,6 +9,7 @@ import '../widgets/liquid_glass.dart';
 import '../services/settings_service.dart';
 import '../services/local_push_service.dart';
 import '../services/social_e2ee_service.dart';
+import '../services/call_tone_service.dart';
 
 /// Instagram-inspired 1:1 call surface. Push this screen after startOutgoing
 /// or answerIncoming; it deliberately contains no participant list/group UI.
@@ -98,7 +99,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
           ),
           if (widget.video && _renderersReady && _call.localStream != null)
             Positioned(right: 18, top: 54, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
-          Positioned(top: 12, left: 16, right: 16, child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600))),
+          Positioned(top: 12, left: 16, right: 16, child: GestureDetector(onTap: _call.isConnected ? null : () => CallToneService.instance.tapConnectyEasterEgg(), child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)))),
           Positioned(top: 44, left: 16, child: _NetworkBadge(stats: _call.networkStats)),
           if (_bluetooth.isNotEmpty)
             Positioned(bottom: 104, left: 16, right: 16, child: Semantics(
@@ -236,6 +237,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
       if (call == null) throw StateError('Esta llamada ya terminó o no está dirigida a tu cuenta.');
       _callerId = call['caller_id'].toString();
       _video = call['media_type'] == 'video';
+      await CallToneService.instance.playIncoming();
       final profile = await _db.from('profiles')
           .select('username,display_name,avatar_url')
           .eq('id', call['caller_id'].toString())
@@ -311,6 +313,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
 
   Future<void> _answer() async {
     if (_working) return;
+    await CallToneService.instance.stop();
     setState(() => _working = true);
     try {
       await PrivateCallService.instance.answerIncoming(callId: widget.callId);
@@ -325,6 +328,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
 
   Future<void> _decline() async {
     if (_working) return;
+    await CallToneService.instance.playEnded();
     setState(() => _working = true);
     try {
       await _db.from('private_calls').update({
