@@ -981,6 +981,12 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   int _bubbleColor = 0xff365a91;
   double _chatFontSize = 16;
   String _typingStyle = '•••';
+  String _bubbleStyle = 'rounded';
+  String _incomingTone = 'nokia-ringtone';
+  String _chatFontFamily = 'default';
+  bool _peerTyping = false;
+  String? _peerTypingAssetUrl;
+  Timer? _typingDebounce;
   String? _wallpaperUrl;
   bool _searching = false;
   String _messageQuery = '';
@@ -1012,6 +1018,9 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _typingDebounce?.cancel();
+    final currentUid = _db.auth.currentUser?.id;
+    if (currentUid != null) unawaited(_db.from('nali_chat_typing').upsert({'conversation_id': widget.conversationId, 'user_id': currentUid, 'is_typing': false, 'updated_at': DateTime.now().toUtc().toIso8601String()}, onConflict: 'conversation_id,user_id').catchError((_) {}));
     if (_channel != null) _db.removeChannel(_channel!);
     _text.dispose();
     _messageSearch.dispose();
@@ -1045,6 +1054,16 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       ? Icon(_isGroup ? Icons.groups_2_outlined : Icons.person_outline, color: Colors.white70, size: radius) : null,
   );
 
+  void _onChatTextChanged(String value) {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) return;
+    _typingDebounce?.cancel();
+    unawaited(_db.from('nali_chat_typing').upsert({'conversation_id': widget.conversationId, 'user_id': uid, 'is_typing': value.trim().isNotEmpty, 'updated_at': DateTime.now().toUtc().toIso8601String()}, onConflict: 'conversation_id,user_id').then((_) {}).catchError((_) {}));
+    _typingDebounce = Timer(const Duration(seconds: 3), () {
+      _db.from('nali_chat_typing').upsert({'conversation_id': widget.conversationId, 'user_id': uid, 'is_typing': false, 'updated_at': DateTime.now().toUtc().toIso8601String()}, onConflict: 'conversation_id,user_id').then((_) {}).catchError((_) {});
+    });
+  }
+
   Future<void> _loadChatStyle() async { await _syncSocialExtras(); }
 
   Future<void> _syncSocialExtras() async {
@@ -1052,6 +1071,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _syncing = true;
     try {
       final settings = await _db.from('nali_chat_settings').select().eq('conversation_id', widget.conversationId).maybeSingle();
+      final globalSettings = await _db.from('nali_user_chat_preferences').select().eq('user_id', _db.auth.currentUser!.id).maybeSingle();
       final conversation = await _db.from('conversations').select('wallpaper_url').eq('id', widget.conversationId).maybeSingle();
       final wallpaperPath = conversation?['wallpaper_url']?.toString();
       String? wallpaper = wallpaperPath;
@@ -1059,6 +1079,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         try { wallpaper = await _db.storage.from('social-media').createSignedUrl(wallpaperPath, 60 * 60 * 24 * 14); } catch (_) {}
       }
       final rows = await _db.from('nali_message_reactions').select('message_id,user_id,emoji').eq('conversation_id', widget.conversationId);
+      final uid = _db.auth.currentUser?.id;
+      final typingRows = uid == null ? [] : await _db.from('nali_chat_typing').select('user_id,is_typing,updated_at').eq('conversation_id', widget.conversationId).neq('user_id', uid);
+      final recentTyping = typingRows.where((r) => r['is_typing'] == true && (DateTime.tryParse(r['updated_at']?.toString() ?? '')?.isAfter(DateTime.now().toUtc().subtract(const Duration(seconds: 7))) ?? false)).isNotEmpty;
+      String? typingAssetUrl = settings?['typing_asset_url']?.toString();
+      if (typingAssetUrl != null && typingAssetUrl.isNotEmpty && !typingAssetUrl.startsWith('http')) { try { typingAssetUrl = await _db.storage.from('social-media').createSignedUrl(typingAssetUrl, 3600); } catch (_) {} }
       final reactions = <String, Map<String, String>>{};
       for (final row in rows) {
         (reactions[row['message_id'].toString()] ??= {})[row['user_id'].toString()] = row['emoji'].toString();
@@ -1069,11 +1094,18 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       setState(() {
         _reactions = reactions;
         _wallpaperUrl = wallpaper;
+        _peerTyping = recentTyping;
+        _peerTypingAssetUrl = typingAssetUrl;
+        _bubbleStyle = (settings?['bubble_style'] ?? globalSettings?['bubble_style'] ?? 'rounded').toString();
+        _incomingTone = (settings?['incoming_tone'] ?? globalSettings?['incoming_tone'] ?? 'nokia-ringtone').toString();
+        _chatFontFamily = (settings?['font_family'] ?? globalSettings?['font_family'] ?? 'default').toString();
         if (settings != null) {
           _chatColor = (settings['background'] as num).toInt();
           _bubbleColor = (settings['bubble'] as num).toInt();
           _chatFontSize = (settings['font_size'] as num).toDouble();
           _typingStyle = settings['typing'].toString();
+          _bubbleStyle = (settings['bubble_style'] ?? globalSettings?['bubble_style'] ?? 'rounded').toString();
+          _incomingTone = (settings['incoming_tone'] ?? globalSettings?['incoming_tone'] ?? 'nokia-ringtone').toString();
           _ttl = (settings['ttl_seconds'] as num).toInt();
         }
         if (expired) _messages.removeWhere((m) => DateTime.tryParse(m['nali_expires_at']?.toString() ?? '')?.isBefore(now) ?? false);
@@ -1133,66 +1165,53 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     double font = _chatFontSize;
     String typing = _typingStyle;
     int ttl = _ttl;
-    final result = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-      backgroundColor: const Color(0xff20252b),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => SafeArea(child: Padding(
-        padding: const EdgeInsets.all(20), child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Personalizar chat', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-          const Text('Estilo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () { Navigator.pop(ctx); _chooseCustomChatWallpaper(); },
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('Subir mi imagen'),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(height: 142, child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: const [
-              ('Pradera pixel', 'assets/chat_styles/pradera_pixel.jpg', 'pradera_pixel'),
-              ('Sakura nocturna', 'assets/chat_styles/sakura_nocturna.jpg', 'sakura_nocturna'),
-              ('Luz de sakura', 'assets/chat_styles/luz_de_sakura.jpg', 'luz_de_sakura'),
-              ('Alas celestes', 'assets/chat_styles/alas_celestes.jpg', 'alas_celestes'),
-              ('Higanbana', 'assets/chat_styles/higanbana.jpg', 'higanbana'),
-              ('Tinta estelar', 'assets/chat_styles/tinta_estelar.jpg', 'tinta_estelar'),
-            ].map((item) => Padding(
-              padding: EdgeInsets.only(right: 10),
-              child: InkWell(onTap: () { Navigator.pop(ctx); _applyPresetChatWallpaper(item.$2, item.$3); },
-                borderRadius: BorderRadius.circular(13),
-                child: Column(children: [
-                  Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(13), child: Image.asset(item.$2, fit: BoxFit.cover, width: 94))),
-                  SizedBox(height: 5),
-                  Text(item.$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white70, fontSize: 10)),
-                ])),
-            )).toList(),
-          )),
-          const Text('Color de burbuja', style: TextStyle(color: Colors.white)),
-          Wrap(spacing: 10, children: [0xff365a91, 0xff704f68, 0xff286e63, 0xff5849a0, 0xff454b55].map((c) =>
-            IconButton(onPressed: () => update(() => bubble = c), icon: CircleAvatar(backgroundColor: Color(c), child: bubble == c ? const Icon(Icons.check, color: Colors.white) : null))).toList()),
-          const Text('Tamaño de letra', style: TextStyle(color: Colors.white)),
-          Slider(value: font, min: 13, max: 22, divisions: 9, onChanged: (v) => update(() => font = v)),
-          const Text('Indicador de escritura', style: TextStyle(color: Colors.white)),
-          Wrap(spacing: 8, children: ['•••', '♡♡♡', '✦✦✦', '♪♪♪'].map((v) => ChoiceChip(label: Text(v), selected: typing == v, onSelected: (_) => update(() => typing = v))).toList()),
-          const Text('Mensajes temporales (ambos participantes)', style: TextStyle(color: Colors.white)),
-          Wrap(spacing: 6, children: <int>[0, 480, 3600, 86400, 259200, 604800].map((v) => ChoiceChip(
-            label: Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),
-            selected: ttl == v, onSelected: (_) => update(() => ttl = v))).toList()),
-          const SizedBox(height: 16),
-          Row(children: [Expanded(child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar'))), Expanded(child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')))]),
-        ]))))));
-    if (result != true || !mounted) return;
+    String bubbleStyle = 'rounded';
+    String incomingTone = 'nokia-ringtone';
+    String fontFamily = 'default';
+    String scope = 'chat';
+    String? typingAsset;
     final uid = _db.auth.currentUser?.id;
-    if (uid == null) return;
-    try {
-      await _db.from('nali_chat_settings').upsert({'conversation_id': widget.conversationId,
-        'background': bg, 'bubble': bubble, 'font_size': font, 'typing': typing,
-        'ttl_seconds': ttl, 'updated_by': uid, 'updated_at': DateTime.now().toUtc().toIso8601String()});
+    if (uid != null) {
+      try {
+        final global = await _db.from('nali_user_chat_preferences').select().eq('user_id', uid).maybeSingle();
+        bubbleStyle = global?['bubble_style']?.toString() ?? 'rounded';
+        incomingTone = global?['incoming_tone']?.toString() ?? 'nokia-ringtone';
+      } catch (_) {}
+    }
+    final result = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+      backgroundColor: const Color(0xff171b20), barrierColor: Colors.black54,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
+        int tab = 0;
+        return StatefulBuilder(builder: (ctx, setLocal) => SafeArea(child: SizedBox(height: MediaQuery.of(ctx).size.height * .86,
+          child: Column(children: [
+            const SizedBox(height: 10), Container(width: 38,height:4,decoration:BoxDecoration(color:Colors.white38,borderRadius:BorderRadius.circular(8))),
+            const Padding(padding: EdgeInsets.all(16),child: Text('Personalizar',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w700))),
+            Row(children: [for (final entry in const [(0,'Estilo'),(1,'Fuente'),(2,'Escribiendo')]) Expanded(child: InkWell(onTap:()=>setLocal(()=>tab=entry.$1),child:Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Column(children:[Text(entry.$2,style:TextStyle(color:tab==entry.$1?Colors.white:Colors.white54,fontWeight:FontWeight.w600)),const SizedBox(height:10),Container(height:2,color:tab==entry.$1?const Color(0xff8796ff):Colors.transparent)]))))]),
+            const Divider(height:1,color:Colors.white12),
+            Expanded(child: SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,18,20,16),child: tab==0 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              const Text('Estilo del chat',style:TextStyle(color:Colors.white70)),const SizedBox(height:12),
+              OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery,imageQuality:88);if(picked!=null){final bytes=await picked.readAsBytes();if(bytes.length>12*1024*1024){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('La imagen supera 12 MB.')));}else{await _saveChatWallpaper(bytes,picked.name);}}},icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('Subir imagen')),
+              const SizedBox(height:12),Wrap(spacing:10,runSpacing:12,children:const [('Pradera pixel','assets/chat_styles/pradera_pixel.jpg','pradera_pixel'),('Sakura nocturna','assets/chat_styles/sakura_nocturna.jpg','sakura_nocturna'),('Luz de sakura','assets/chat_styles/luz_de_sakura.jpg','luz_de_sakura'),('Alas celestes','assets/chat_styles/alas_celestes.jpg','alas_celestes'),('Higanbana','assets/chat_styles/higanbana.jpg','higanbana'),('Tinta estelar','assets/chat_styles/tinta_estelar.jpg','tinta_estelar')].map((item)=>SizedBox(width:104,child:Builder(builder:(context)=>InkWell(onTap:()async{await _applyPresetChatWallpaper(item.$2,item.$3);},child:Column(children:[ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.asset(item.$2,width:104,height:132,fit:BoxFit.cover)),const SizedBox(height:5),Text(item.$1,style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)]))))).toList()),
+              const SizedBox(height:20),const Text('Estilo de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[('rounded','Redondeada'),('pill','Cápsula'),('soft','Suave'),('outline','Contorno')].map((v)=>ChoiceChip(label:Text(v.$2),selected:bubbleStyle==v.$1,onSelected:(_)=>setLocal(()=>bubbleStyle=v.$1))).toList()),
+              const Text('Color de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[0xff365a91,0xff704f68,0xff286e63,0xff5849a0,0xff454b55].map((c)=>IconButton(onPressed:()=>setLocal(()=>bubble=c),icon:CircleAvatar(backgroundColor:Color(c),child:bubble==c?const Icon(Icons.check,color:Colors.white):null))).toList()),
+              const SizedBox(height:12),const Text('Tono de llamada entrante',style:TextStyle(color:Colors.white70)),DropdownButton<String>(isExpanded:true,value:incomingTone,dropdownColor:const Color(0xff252a31),items:const [('nokia-ringtone','Nokia'),('bells','Bells'),('miss','Miss'),('oshino','Oshino'),('pli','Pli'),('pulsi','Pulsi'),('turip','Turip'),('overtime-timer','Overtime Timer'),('heart-boom','Heart Boom')].map((v)=>DropdownMenuItem(value:v.$1,child:Text(v.$2,style:const TextStyle(color:Colors.white)))).toList(),onChanged:(v)=>setLocal(()=>incomingTone=v??incomingTone)),OutlinedButton.icon(onPressed:()=>CallToneService.instance.previewIncoming(incomingTone),icon:const Icon(Icons.play_arrow),label:const Text('Escuchar tono')),
+              const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
+            ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
+            Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
+          ])));
+      }));
+    if(result!=true||!mounted)return;
+    final userId=_db.auth.currentUser?.id;if(userId==null)return;
+    try{
+      if(scope=='global'){
+        await _db.from('nali_user_chat_preferences').upsert({'user_id':userId,'bubble_style':bubbleStyle,'incoming_tone':incomingTone,'font_family':fontFamily,'updated_at':DateTime.now().toUtc().toIso8601String()});
+      }else{
+        await _db.from('nali_chat_settings').upsert({'conversation_id':widget.conversationId,'background':bg,'bubble':bubble,'font_size':font,'typing':typing,'bubble_style':bubbleStyle,'incoming_tone':incomingTone,'font_family':fontFamily,'typing_asset_url':typingAsset,'ttl_seconds':ttl,'updated_by':userId,'updated_at':DateTime.now().toUtc().toIso8601String()});
+      }
       await _syncSocialExtras();
-    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo sincronizar el tema: $e'))); }
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo guardar la personalización: $e')));}
   }
-
 
   Future<void> _showChatActions() async {
     final action = await showModalBottomSheet<String>(
@@ -1748,6 +1767,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     }
   }
 
+  Future<void> _sendMessagePush(String conversationId) async {
+    try { await _db.functions.invoke('nali-message-push', body: {'conversation_id': conversationId}); } catch (e) { debugPrint('Nali message push: $e'); }
+  }
+
   Future<void> _send() async {
     final body = _text.text.trim();
     final uid = _db.auth.currentUser?.id;
@@ -1756,6 +1779,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     try {
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': body, 'message_type': 'text'});
       await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Mensaje cifrado', 'message_type': 'text', if (_reply != null) 'reply_to_id': _reply!['id'], 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      unawaited(_sendMessagePush(widget.conversationId));
       if (mounted) setState(() { _oneTimeMode = false; _reply = null; });
       _text.clear();
       await _load();
@@ -1794,6 +1818,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       await _db.storage.from('social-media').uploadBinary(path, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream'));
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': video ? 'Video' : 'Foto', 'message_type': video ? 'video' : 'image', 'media_url': path, 'file_epoch': epoch, 'file_ext': ext});
       await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Archivo cifrado', 'message_type': 'encrypted', 'media_object_path': path, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      unawaited(_sendMessagePush(widget.conversationId));
       setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el archivo: $e'))); }
@@ -1821,6 +1846,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         payload = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': gif.title.isEmpty ? 'GIF' : gif.title, 'message_type': 'gif', 'media_url': gif.gifUrl});
       }
       await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 GIF cifrado', 'message_type': 'encrypted', 'media_object_path': communityObjectPath, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...payload});
+      unawaited(_sendMessagePush(widget.conversationId));
       setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar el GIF: $e'))); }
@@ -2171,6 +2197,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       await _db.storage.from('social-media').uploadBinary(objectPath, encryptedBytes, fileOptions: const FileOptions(contentType: 'application/octet-stream', upsert: false));
       final encrypted = await SocialE2eeService.instance.encryptPayload(widget.conversationId, {'body': 'Nota de voz', 'message_type': 'voice', 'media_url': objectPath, 'file_epoch': epoch, 'file_ext': 'm4a'});
       await _db.from('messages').insert({'conversation_id': widget.conversationId, 'sender_id': uid, 'body': '🔒 Nota de voz cifrada', 'message_type': 'encrypted', 'media_object_path': objectPath, 'one_time': _oneTimeMode, 'one_time_expires_at': _oneTimeMode ? DateTime.now().toUtc().add(const Duration(days: 7)).toIso8601String() : null, ...encrypted});
+      unawaited(_sendMessagePush(widget.conversationId));
       setState(() => _oneTimeMode = false);
       await _load();
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo enviar la nota de voz: $e'))); }
@@ -2506,9 +2533,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                   constraints: const BoxConstraints(maxWidth: 300),
                   decoration: BoxDecoration(
                     color: mine ? Color(_bubbleColor) : Colors.white12,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(_bubbleStyle == 'pill' ? 28 : _bubbleStyle == 'soft' ? 10 : 18),
+                    border: _bubbleStyle == 'outline' ? Border.all(color: mine ? Color(_bubbleColor) : Colors.white38, width: 1.2) : null,
                   ),
-                  child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  child: DefaultTextStyle(style: TextStyle(fontFamily: switch (_chatFontFamily) {'Nothing' => 'Nothing','Clamofte' => 'Clamofte','Rogbold' => 'Rogbold','Alkia' => 'Alkia',_ => null}, color: Colors.white, fontSize: _chatFontSize), child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     if (m['encryption_version'] == null && m['message_type'] != 'system') const Text('Mensaje antiguo · sin cifrado E2EE', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
                     if (m['one_time_locked'] == true)
                       InkWell(onTap: () => _openOneTimeMessage(m), child: const Padding(padding: EdgeInsets.all(10), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.visibility_outlined, color: Colors.white), SizedBox(width: 8), Text('Ver una vez', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))])))
@@ -2528,12 +2556,13 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                         Padding(padding: const EdgeInsets.only(top: 4), child: Text(
                           _reactions[m['id'].toString()]!.values.join(' '), style: const TextStyle(fontSize: 15))),
                     ],
-                  ]),
+                  ])),
                 ),
               ));
             },
           ),
         ),
+        if (_peerTyping) Padding(padding: const EdgeInsets.only(left: 18, right: 18, bottom: 3), child: Align(alignment: Alignment.centerLeft, child: _peerTypingAssetUrl != null ? Image.network(_peerTypingAssetUrl!, height: 30, width: 54, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Text(_typingStyle, style: const TextStyle(color: Colors.white60))) : Text(_typingStyle, style: const TextStyle(color: Colors.white60, fontSize: 17)))),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(6, 8, 8, 12),
@@ -2579,6 +2608,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
               Expanded(
                 child: TextField(
                   controller: _text,
+                  onChanged: _onChatTextChanged,
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     hintText: _recording ? 'Grabando nota de voz…' : 'Enviar mensaje…',
