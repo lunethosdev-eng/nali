@@ -18,6 +18,25 @@ Future<void> naliFirebaseMessagingBackgroundHandler(RemoteMessage message) async
     await Firebase.initializeApp();
   } catch (_) {}
   debugPrint('FCM background: ${message.messageId} ${message.notification?.title}');
+  try {
+    await LocalPushService.instance.init();
+    if (message.data['type']?.toString() == 'private_call') {
+      final callId = message.data['call_id']?.toString() ?? '';
+      if (callId.isNotEmpty) {
+        await LocalPushService.instance.showIncomingCall(
+          callId: callId,
+          title: message.data['title']?.toString() ?? 'Llamada entrante',
+          body: message.data['body']?.toString() ?? 'Toca para responder en Nali.',
+          video: message.data['media_type'] == 'video',
+        );
+      }
+    } else if (message.notification != null) {
+      await LocalPushService.instance.showNow(
+        title: message.notification!.title ?? 'Nali',
+        body: message.notification!.body ?? '',
+      );
+    }
+  } catch (e) { debugPrint('FCM background notification: $e'); }
 }
 
 /// Firebase Cloud Messaging para Nali.
@@ -171,6 +190,10 @@ class FcmService {
 
   void _onForeground(RemoteMessage message) {
     if (message.data['type']?.toString() == 'private_call') {
+      final callId = message.data['call_id']?.toString() ?? '';
+      if (callId.isNotEmpty) {
+        unawaited(LocalPushService.instance.showIncomingCall(callId: callId, title: message.notification?.title ?? 'Llamada entrante', body: message.notification?.body ?? 'Toca para responder en Nali.', video: message.data['media_type'] == 'video'));
+      }
       // Foreground call invitations are handled by the live Supabase channel
       // in SocialHub. The OS push is only used when the app is backgrounded.
       return;
