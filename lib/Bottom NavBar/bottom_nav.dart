@@ -423,30 +423,65 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                     bottom: _navCollapsed ? 86 : 100,
                     child: MiniPlayer(compact: _navCollapsed),
                   ),
-                if (_onChatTab)
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 12 + MediaQuery.paddingOf(context).bottom,
-                    child: ChatContextNav(
-                      collapsed: _navCollapsed,
-                      onHome: () {
-                        HapticFeedback.lightImpact();
-                        _setCollapsed(false);
-                        setState(() => _selectedIndex = 0);
-                      },
-                      onMap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => const PrivateFriendsMapScreen(),
-                        ));
-                      },
-                    ),
-                  ),
               ],
             ),
           ),
-          bottomNavigationBar: (_onRadioTab || _onChatTab) ? null : Padding(
+          bottomNavigationBar: AnimatedSize(
+            duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
+            curve: NaliMotion.entrance,
+            child: AnimatedSwitcher(
+              duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
+              switchInCurve: NaliMotion.entrance,
+              switchOutCurve: NaliMotion.dismiss,
+              transitionBuilder: (child, animation) {
+                final slide = Tween<Offset>(begin: const Offset(0, .18), end: Offset.zero).animate(animation);
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  heightFactor: animation.value,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28 * (1 - animation.value)),
+                    child: FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(position: slide, child: ScaleTransition(
+                        scale: Tween<double>(begin: .94, end: 1).animate(animation),
+                        child: child,
+                      )),
+                    ),
+                  ),
+                );
+              },
+              child: _onRadioTab
+                  ? const SizedBox(key: ValueKey('radio-nav-hidden'), height: 0)
+                  : _onChatTab
+                      ? SafeArea(
+                          key: const ValueKey('chat-context-nav'),
+                          top: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            child: ChatContextNav(
+                              collapsed: _navCollapsed,
+                              onHome: () {
+                                HapticFeedback.lightImpact();
+                                _setCollapsed(false);
+                                setState(() => _selectedIndex = 0);
+                              },
+                              onMap: () {
+                                HapticFeedback.lightImpact();
+                                Navigator.of(context).push(PageRouteBuilder<void>(
+                                  transitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 520),
+                                  reverseTransitionDuration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : const Duration(milliseconds: 380),
+                                  pageBuilder: (_, animation, secondary) => const PrivateFriendsMapScreen(),
+                                  transitionsBuilder: (_, animation, secondary, child) {
+                                    final curved = CurvedAnimation(parent: animation, curve: NaliMotion.entrance, reverseCurve: NaliMotion.dismiss);
+                                    return FadeTransition(opacity: curved, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero).animate(curved), child: child));
+                                  },
+                                ));
+                              },
+                            ),
+                          ),
+                        )
+                      : Padding(
+            key: const ValueKey('main-bottom-nav'),
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
             child: AnimatedBuilder(
               animation: _collapseCtrl,
@@ -631,6 +666,8 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                   },
                 );
               },
+            ),
+          ),
             ),
           ),
         ),
