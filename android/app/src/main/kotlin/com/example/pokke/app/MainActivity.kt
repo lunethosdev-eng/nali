@@ -39,6 +39,7 @@ class MainActivity : AudioServiceActivity() {
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        storeNaliCallIntent(intent)
         // BitChord's shared resolver requires its Android clock, persistent
         // config and PoToken WebView minter before the player is initialized.
         AndroidInnerTubeBootstrap.install(applicationContext)
@@ -55,6 +56,14 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+
+    private fun storeNaliCallIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val id = incoming.getStringExtra("nali_call_id") ?: return
+        val action = incoming.getStringExtra("nali_call_action") ?: "open"
+        getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
+            .putString("flutter.nali_native_call_id", id).putString("flutter.nali_native_call_action", action).apply()
+    }
     private fun setLyraAppVisibility(foreground: Boolean) {
         val prefs = getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE)
         if (!prefs.getBoolean("enabled", false)) return
@@ -73,6 +82,7 @@ class MainActivity : AudioServiceActivity() {
     private val audioChannel = "com.pokke.app/audio_output"
     private var lyraChannel: MethodChannel? = null
     private var pendingLyraAssistantRequest = false
+    private var nativeCallChannel: MethodChannel? = null
     private var lyraRecorder: MediaRecorder? = null
     private var lyraRecordingInterrupted = false
     private var lyraRecordingFile: File? = null
@@ -82,6 +92,8 @@ class MainActivity : AudioServiceActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        storeNaliCallIntent(intent)
+        intent.getStringExtra("nali_call_id")?.let { id -> nativeCallChannel?.invokeMethod("incomingCallAction", mapOf("call_id" to id, "action" to (intent.getStringExtra("nali_call_action") ?: "open"))) }
         if (intent.getBooleanExtra("nali_open_lyra_assistant", false)) {
             if (lyraChannel != null) lyraChannel?.invokeMethod("openAssistant", null)
             else pendingLyraAssistantRequest = true
@@ -91,6 +103,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        nativeCallChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/native_call_intent")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nali/call_audio_devices")
             .setMethodCallHandler { call, result ->
                 if (call.method != "connectedBluetooth") { result.notImplemented(); return@setMethodCallHandler }
