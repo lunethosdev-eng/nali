@@ -454,7 +454,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               ],
             ),
           ),
-          bottomNavigationBar: AnimatedSize(
+          bottomNavigationBar: Listener(
+            behavior: HitTestBehavior.opaque,
+            child: AnimatedSize(
             duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
             curve: NaliMotion.entrance,
             child: AnimatedSwitcher(
@@ -698,6 +700,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
           ),
             ),
           ),
+        ),
         ),
         if (_headphoneDevice != null)
           HeadphoneBanner(
