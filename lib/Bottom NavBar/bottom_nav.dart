@@ -10,6 +10,7 @@ import 'package:nali/pages/library_page.dart';
 import 'package:nali/screens/social_hub_screen.dart';
 import 'package:nali/screens/private_friends_map_screen.dart';
 import 'package:nali/widgets/chat_context_nav.dart';
+import 'package:nali/widgets/call_message_toast.dart';
 import 'package:nali/utils/nali_motion.dart';
 import 'package:nali/pages/search_page.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -18,6 +19,9 @@ import 'package:nali/widgets/headphone_banner.dart';
 import 'package:nali/services/headphone_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/player_controller.dart';
+import 'package:nali/services/private_call_service.dart';
+import 'package:nali/services/call_capsule_controller.dart';
+import 'package:nali/screens/private_call_screen.dart';
 import 'package:nali/services/supabase_service.dart';
 
 class FirstPage extends StatefulWidget {
@@ -112,6 +116,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _desktopProfileFuture = SupabaseService.getProfile();
+    CallCapsuleController.instance.addListener(_onCallPresentationChanged);
     _bubbleCtrl =
         AnimationController(vsync: this, duration: NaliMotion.fastDuration);
     _bubbleScale =
@@ -130,9 +135,24 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    CallCapsuleController.instance.removeListener(_onCallPresentationChanged);
     _bubbleCtrl.dispose();
     _collapseCtrl.dispose();
     super.dispose();
+  }
+
+  void _onCallPresentationChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openActiveCall() async {
+    final call = CallCapsuleController.instance.active;
+    if (call == null || PrivateCallService.instance.callId == null) return;
+    await Navigator.of(context, rootNavigator: true).push(privateCallRoute(
+      peerName: call.displayName,
+      peerAvatar: call.avatarUrl,
+      video: call.video,
+    ));
   }
 
   void _setCollapsed(bool v, {bool force = false}) {
@@ -389,6 +409,10 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               ),
             ),
           ),
+          if (!_onChatTab && CallCapsuleController.instance.hasActive)
+            _CallFloatingBubble(onTap: _openActiveCall),
+          if (CallCapsuleController.instance.hasActive)
+            const CallMessageToastOverlay(),
         ])),
       ]),
     );
@@ -423,6 +447,10 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                     bottom: _navCollapsed ? 86 : 100,
                     child: MiniPlayer(compact: _navCollapsed),
                   ),
+                if (!_onChatTab && CallCapsuleController.instance.hasActive)
+                  _CallFloatingBubble(onTap: _openActiveCall),
+                if (CallCapsuleController.instance.hasActive)
+                  const CallMessageToastOverlay(),
               ],
             ),
           ),
@@ -860,6 +888,90 @@ class _HeadphoneBannerState extends State<HeadphoneBanner>
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _CallFloatingBubble extends StatefulWidget {
+  const _CallFloatingBubble({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  State<_CallFloatingBubble> createState() => _CallFloatingBubbleState();
+}
+
+class _CallFloatingBubbleState extends State<_CallFloatingBubble> {
+  Offset? _position;
+
+  @override
+  Widget build(BuildContext context) {
+    final call = CallCapsuleController.instance.active;
+    if (call == null) return const SizedBox.shrink();
+    final size = MediaQuery.sizeOf(context);
+    const width = 164.0;
+    const height = 54.0;
+    final maxLeft = (size.width - width - 8).clamp(8.0, size.width).toDouble();
+    final maxTop = (size.height - height - 12).clamp(8.0, size.height).toDouble();
+    _position ??= Offset(maxLeft, maxTop * .58);
+    final position = Offset(
+      _position!.dx.clamp(8.0, maxLeft).toDouble(),
+      _position!.dy.clamp(8.0, maxTop).toDouble(),
+    );
+    return Positioned(
+      left: position.dx,
+      top: position.dy,
+      child: GestureDetector(
+        onPanUpdate: (details) {
+          setState(() {
+            _position = Offset(
+              (position.dx + details.delta.dx).clamp(8.0, maxLeft).toDouble(),
+              (position.dy + details.delta.dy).clamp(8.0, maxTop).toDouble(),
+            );
+          });
+        },
+        onTap: widget.onTap,
+        child: Material(
+          color: const Color(0xff17191f).withOpacity(.96),
+          elevation: 12,
+          borderRadius: BorderRadius.circular(28),
+          child: Container(
+            width: width,
+            height: height,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Colors.white.withOpacity(.13)),
+            ),
+            child: Row(children: [
+              Hero(
+                tag: callPeerHeroTag(call.callId),
+                child: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: const Color(0xff353945),
+                  backgroundImage: call.avatarUrl == null || call.avatarUrl!.isEmpty
+                      ? null : NetworkImage(call.avatarUrl!),
+                  child: call.avatarUrl == null || call.avatarUrl!.isEmpty
+                      ? const Icon(Icons.call_rounded, color: Color(0xff37cf83), size: 15)
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(call.displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                  Text(CallCapsuleController.instance.elapsedLabel,
+                    style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                ],
+              )),
+              const Icon(Icons.open_in_full_rounded, color: Colors.white70, size: 15),
+            ]),
           ),
         ),
       ),
