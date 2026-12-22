@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nali/services/ai_service.dart';
 import 'package:nali/services/chat_weather_service.dart';
 import 'package:nali/services/player_controller.dart';
+import 'package:nali/services/private_call_service.dart';
+import 'package:nali/services/call_capsule_controller.dart';
+import 'package:nali/screens/private_call_screen.dart';
 import 'package:nali/services/lyrics_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/pages/music_player.dart';
@@ -30,7 +33,7 @@ class ChatContextNav extends StatefulWidget {
   State<ChatContextNav> createState() => _ChatContextNavState();
 }
 
-class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProviderStateMixin {
+class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStateMixin {
   final GlobalKey _nativeCoverKey = GlobalKey(debugLabel: 'nali-context-mini-player-cover');
   Duration get _motionDuration => SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.standardDuration;
 
@@ -45,6 +48,7 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
   Offset _pointerVelocity = Offset.zero;
   Duration? _lastPointerTime;
   late final AnimationController _mapFusionCtrl;
+  late final AnimationController _callPulseCtrl;
   Timer? _velocityResetTimer;
   String? _lyricsText;
   String? _lyricsSongKey;
@@ -63,13 +67,17 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
   void initState() {
     super.initState();
     _mapFusionCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+    _callPulseCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 760));
     PlayerController.instance.addListener(_onPlayerChanged);
+    CallCapsuleController.instance.addListener(_onCallUiChanged);
+    PrivateCallService.instance.addListener(_onCallUiChanged);
     SettingsService.instance.addListener(_onSettingsChanged);
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _panel == 'clock') setState(() => _now = DateTime.now());
     });
     unawaited(_restoreLyra());
     _onPlayerChanged();
+    _onCallUiChanged();
   }
 
   @override
@@ -82,8 +90,11 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
   void dispose() {
     _clockTimer?.cancel();
     PlayerController.instance.removeListener(_onPlayerChanged);
+    CallCapsuleController.instance.removeListener(_onCallUiChanged);
+    PrivateCallService.instance.removeListener(_onCallUiChanged);
     SettingsService.instance.removeListener(_onSettingsChanged);
     _mapFusionCtrl.dispose();
+    _callPulseCtrl.dispose();
     _velocityResetTimer?.cancel();
     _cityController.dispose();
     _lyraInput.dispose();
@@ -91,6 +102,149 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
     _lyraFocus.dispose();
     super.dispose();
   }
+
+  void _onCallUiChanged() {
+    if (CallCapsuleController.instance.hasIncoming) {
+      if (!_callPulseCtrl.isAnimating) _callPulseCtrl.repeat(reverse: true);
+    } else {
+      _callPulseCtrl.stop();
+      _callPulseCtrl.value = 0;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _acceptCapsuleCall() async {
+    final call = CallCapsuleController.instance.incoming;
+    if (call == null) return;
+    HapticFeedback.mediumImpact();
+    try {
+      await PrivateCallService.instance.answerIncoming(callId: call.callId);
+      CallCapsuleController.instance.setActive(call);
+      if (!mounted) return;
+      await Navigator.of(context, rootNavigator: true).push(privateCallRoute(
+        peerName: call.displayName,
+        peerAvatar: call.avatarUrl,
+        video: call.video,
+      ));
+    } catch (e) {
+      CallCapsuleController.instance.clearIncoming(call.callId);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo responder la llamada: $e')),
+      );
+    }
+  }
+
+  Future<void> _rejectCapsuleCall() async {
+    final call = CallCapsuleController.instance.incoming;
+    if (call == null) return;
+    HapticFeedback.lightImpact();
+    try {
+      await PrivateCallService.instance.declineIncoming(callId: call.callId);
+    } catch (_) {}
+    CallCapsuleController.instance.clearIncoming(call.callId);
+  }
+
+  Future<void> _openActiveCall() async {
+    final call = CallCapsuleController.instance.active;
+    if (call == null || PrivateCallService.instance.callId == null) return;
+    await Navigator.of(context, rootNavigator: true).push(privateCallRoute(
+      peerName: call.displayName,
+      peerAvatar: call.avatarUrl,
+      video: call.video,
+    ));
+  }
+
+  Widget _callCapsule({bool compact = false}) {
+    final controller = CallCapsuleController.instance;
+    final incoming = controller.incoming;
+    final active = controller.active;
+    if (incoming == null && active == null) return _chatsCapsule();
+    final isIncoming = incoming != null;
+    final peer = incoming ?? active!;
+    final avatar = peer.avatarUrl;
+    final avatarWidget = Hero(
+      tag: callPeerHeroTag(peer.callId),
+      child: CircleAvatar(
+        radius: compact ? 16 : 18,
+        backgroundColor: const Color(0xff343640),
+        backgroundImage: avatar == null || avatar.isEmpty ? null : NetworkImage(avatar),
+        child: avatar == null || avatar.isEmpty
+            ? Icon(Icons.person_rounded, color: Colors.white70, size: compact ? 18 : 21)
+            : null,
+      ),
+    );
+    return AnimatedSwitcher(
+      duration: _motionDuration,
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeInCubic,
+      child: KeyedSubtree(
+        key: ValueKey('call-${peer.callId}-${isIncoming ? 'incoming' : 'active'}'),
+        child: _glass(
+        radius: BorderRadius.circular(30),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 8, vertical: compact ? 7 : 9),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!isIncoming)
+            GestureDetector(
+              onTap: _openActiveCall,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                avatarWidget,
+                const SizedBox(width: 8),
+                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: compact ? 68 : 72),
+                    child: Text(peer.displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                  ),
+                  Text(PrivateCallService.instance.isConnected ? controller.elapsedLabel : 'Conectando…',
+                    style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                ]),
+              ]),
+            )
+          else ...[
+            avatarWidget,
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: compact ? 68 : 72),
+                child: Text(peer.displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+              ),
+              Text('@${peer.username}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 10)),
+            ]),
+          ],
+          const SizedBox(width: 9),
+          if (isIncoming) ...[
+            _callActionButton(Icons.call_end_rounded, const Color(0xffe94357), 'Rechazar', _rejectCapsuleCall),
+            const SizedBox(width: 6),
+            AnimatedBuilder(
+              animation: _callPulseCtrl,
+              builder: (_, child) => Transform.scale(
+                scale: 1 + _callPulseCtrl.value * .075,
+                child: child,
+              ),
+              child: _callActionButton(peer.video ? Icons.videocam_rounded : Icons.call_rounded,
+                const Color(0xff25b86a), 'Aceptar', _acceptCapsuleCall),
+            ),
+          ] else
+            _callActionButton(Icons.call_end_rounded, const Color(0xffe94357), 'Finalizar llamada', () async {
+              await PrivateCallService.instance.endCall();
+            }),
+        ]),
+      )),
+    );
+  }
+
+  Widget _callActionButton(IconData icon, Color color, String label, VoidCallback onTap) =>
+      Semantics(button: true, label: label, child: Material(
+        color: color,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 32, height: 32, child: Icon(icon, color: Colors.white, size: 17)),
+        ),
+      ));
 
   void _onSettingsChanged() {
     final song = PlayerController.instance.current;
@@ -661,11 +815,15 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
                       key: ValueKey('${widget.collapsed && !isExpanded}-${_panel}'),
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: widget.collapsed && !isExpanded ? [
-                        GestureDetector(onTap: () => setState(() => _menuOpen = !_menuOpen), child: _glass(radius: BorderRadius.circular(28), child: SizedBox(width: 58, height: 52, child: Icon(_menuOpen ? Icons.close_rounded : Icons.apps_rounded, color: Colors.white, size: 22)))),
+                        CallCapsuleController.instance.hasCall
+                            ? _callCapsule(compact: true)
+                            : GestureDetector(onTap: () => setState(() => _menuOpen = !_menuOpen), child: _glass(radius: BorderRadius.circular(28), child: SizedBox(width: 58, height: 52, child: Icon(_menuOpen ? Icons.close_rounded : Icons.apps_rounded, color: Colors.white, size: 22)))),
                       ] : [
                         Opacity(opacity: 1 - fusion, child: _navButton(Icons.arrow_back_rounded, 'Volver a Home', widget.onHome, size: 48)),
                         const SizedBox(width: 10),
-                        Opacity(opacity: 1 - fusion, child: isExpanded ? GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'player' ? 'Mini Player' : _panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) : _chatsCapsule()),
+                        Opacity(opacity: 1 - fusion, child: CallCapsuleController.instance.hasCall
+                          ? _callCapsule()
+                          : isExpanded ? GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'player' ? 'Mini Player' : _panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) : _chatsCapsule()),
                         const SizedBox(width: 10),
                         Transform.scale(scale: 1 + fusion * .24, child: _navButton(Icons.map_rounded, 'Mapa', _launchMapFusion, size: 48, heroTag: 'nali_chat_map_button')),
                       ],
