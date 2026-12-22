@@ -12,6 +12,7 @@ import 'package:nali/services/lyrics_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/pages/music_player.dart';
 import 'package:nali/services/settings_service.dart';
+import 'package:nali/services/native_cover_transition.dart';
 import 'package:nali/utils/nali_motion.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 
@@ -30,6 +31,7 @@ class ChatContextNav extends StatefulWidget {
 }
 
 class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProviderStateMixin {
+  final GlobalKey _nativeCoverKey = GlobalKey(debugLabel: 'nali-context-mini-player-cover');
   Duration get _motionDuration => SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.standardDuration;
 
   String _panel = 'chats'; // chats | player | weather | clock | lyra
@@ -148,7 +150,7 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
   Future<void> _openFullPlayer(Map<String, dynamic> song) async {
     if (NativePlayerBridge.instance.supported) {
       try {
-        final opened = await NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+        final opened = await NativeCoverTransition.open(context, originKey: _nativeCoverKey, song: song);
         if (opened == true || !mounted) return;
       } catch (error) {
         debugPrint('Native player open from contextual mini player: $error');
@@ -494,6 +496,7 @@ class _ChatContextNavState extends State<ChatContextNav> with SingleTickerProvid
           GestureDetector(
             onTap: () => _openFullPlayer(song),
             child: Hero(
+              key: _nativeCoverKey,
               tag: 'player_cover_${song['cover_url']?.toString() ?? 'none'}',
               child: Material(
                 color: Colors.transparent,
