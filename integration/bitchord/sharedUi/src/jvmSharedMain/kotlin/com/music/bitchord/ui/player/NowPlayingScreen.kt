@@ -132,6 +132,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -871,6 +872,8 @@ fun NowPlayingScreen(
      */
     /** Opens Nali theme carousel after a deliberate four-second artwork hold. */
     onArtworkLongPress: () -> Unit = {},
+    /** Reports the actual artwork rectangle so Android's cross-Activity cover handoff lands exactly on it. */
+    onArtworkBoundsChanged: (Rect) -> Unit = {},
     onLiveCanvasChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -2115,6 +2118,7 @@ fun NowPlayingScreen(
                             // cover sits flat in its bar.
                             shadowFraction = dockT,
                             modifier = artworkModifier
+                                .onGloballyPositioned { onArtworkBoundsChanged(it.boundsInWindow()) }
                                 .then(
                                     if (dock != null) {
                                         Modifier.onGloballyPositioned { dockFrame.landscapeArt = it }
@@ -3453,6 +3457,7 @@ fun NowPlayingScreen(
                                 // [PlayerArtwork.loaded] still flips the moment it does.
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .onGloballyPositioned { onArtworkBoundsChanged(it.boundsInWindow()) }
                                     .drawWithContent {
                                         val frame = still()
                                         if (frame == null) {
