@@ -305,6 +305,9 @@ fun BitChordNowPlayingHost(
         windowHeight = configuration.screenHeightDp.dp,
         menuOpen = { showMenu },
         onArtworkLongPress = { showThemeGallery = true },
+        onArtworkBoundsChanged = { bounds ->
+            (context as? BitChordPlayerActivity)?.updateSharedCoverBounds(bounds)
+        },
     )
     } else {
         NaliAlternatePlayerScreen(
