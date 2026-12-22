@@ -1088,11 +1088,28 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
 
   Future<void> _saveChatWallpaper(Uint8List bytes, String fileName) async {
     final uid = _db.auth.currentUser?.id;
-    if (uid == null) return;
-    final path = 'chat/${widget.conversationId}/style_${DateTime.now().microsecondsSinceEpoch}.jpg';
-    await _db.storage.from('social-media').uploadBinary(path, bytes,
-      fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true));
+    if (uid == null) throw StateError('Inicia sesión para personalizar este chat.');
+    final rawExtension = fileName.split('.').last.toLowerCase();
+    final extension = const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(rawExtension)
+        ? (rawExtension == 'jpeg' ? 'jpg' : rawExtension)
+        : 'jpg';
+    final contentType = switch (extension) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      _ => 'image/jpeg',
+    };
+    final path = 'chat/${widget.conversationId}/wallpaper_${DateTime.now().microsecondsSinceEpoch}.$extension';
+    await _db.storage.from('social-media').uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType, upsert: true),
+    );
     await _db.from('conversations').update({'wallpaper_url': path}).eq('id', widget.conversationId);
+    // Resolve the new Storage path immediately so the chat updates without
+    // leaving and reopening the conversation.
+    final signedUrl = await _db.storage.from('social-media').createSignedUrl(path, 60 * 60 * 24 * 14);
+    if (mounted) setState(() => _wallpaperUrl = signedUrl);
     await _syncSocialExtras();
   }
 
