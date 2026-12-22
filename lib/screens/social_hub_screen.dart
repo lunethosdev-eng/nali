@@ -21,6 +21,9 @@ import '../services/social_gif_service.dart';
 import '../services/ai_service.dart';
 import '../services/social_e2ee_service.dart';
 import '../services/private_call_service.dart';
+import '../services/call_capsule_controller.dart';
+import '../widgets/call_message_toast.dart';
+import '../widgets/call_active_mini_capsule.dart';
 import '../services/call_tone_service.dart';
 import 'private_call_screen.dart';
 import '../services/social_download_service.dart';
@@ -52,7 +55,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   Map<String, int> _activityStats = {'messages': 0, 'stories': 0, 'reactions': 0, 'friends': 0};
   String? _error;
   RealtimeChannel? _socialChannel;
-  RealtimeChannel? _incomingCallsChannel;
   String? get _uid => _db.auth.currentUser?.id;
   late Future<Map<String, dynamic>?> _currentProfileFuture;
 
@@ -65,7 +67,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     _loadAiPrivacyPreference();
     _loadAll();
     _subscribeSocial();
-    _subscribeIncomingPrivateCalls();
   }
 
   String get _aiPrivacyKey => 'nali_social_ai_read_messages_${_uid ?? 'guest'}';
@@ -81,53 +82,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     if (mounted) setState(() => _aiCanReadMessages = enabled);
   }
 
-  void _subscribeIncomingPrivateCalls() {
-    final uid = _uid;
-    if (uid == null) return;
-    _incomingCallsChannel = _db.channel('nali-global-incoming-calls-$uid')
-      .onPostgresChanges(
-        event: PostgresChangeEvent.insert,
-        schema: 'public', table: 'private_calls',
-        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'callee_id', value: uid),
-        callback: (payload) {
-          final row = payload.newRecord;
-          if (row['status'] == 'ringing' && mounted) unawaited(_handleIncomingPrivateCall(row));
-        },
-      ).subscribe();
-  }
-
-  Future<void> _handleIncomingPrivateCall(Map<String, dynamic> call) async {
-    if (!mounted || PrivateCallService.instance.callId != null) return;
-    final callerId = call['caller_id']?.toString();
-    if (callerId == null) return;
-    Map<String, dynamic>? profile;
-    try { profile = await _db.from('profiles').select('username,display_name,avatar_url').eq('id', callerId).maybeSingle(); } catch (_) {}
-    if (!mounted) return;
-    final name = (profile?['display_name'] ?? profile?['username'] ?? 'Usuario').toString();
-    final accepted = await showDialog<bool>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xff20222a),
-      title: Text(call['media_type'] == 'video' ? 'Videollamada entrante' : 'Llamada entrante', style: const TextStyle(color: Colors.white)),
-      content: Text('$name está llamando.', style: const TextStyle(color: Colors.white70)),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Rechazar', style: TextStyle(color: Colors.redAccent))),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aceptar')),
-      ],
-    ));
-    if (!mounted) return;
-    if (accepted == true) {
-      try {
-        await PrivateCallService.instance.answerIncoming(callId: call['id'].toString());
-        if (!mounted) return;
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateCallScreen(
-          peerName: name, peerAvatar: profile?['avatar_url']?.toString(), video: call['media_type'] == 'video',
-        )));
-      } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo responder: $e')));
-      }
-    } else {
-      try { await _db.from('private_calls').update({'status': 'rejected', 'ended_at': DateTime.now().toUtc().toIso8601String()}).eq('id', call['id'].toString()); } catch (_) {}
-    }
-  }
 
   void _subscribeSocial() {
     final uid = _uid;
@@ -143,7 +97,6 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   @override
   void dispose() {
     if (_socialChannel != null) _db.removeChannel(_socialChannel!);
-    if (_incomingCallsChannel != null) _db.removeChannel(_incomingCallsChannel!);
     _search.dispose();
     _inboxSearch.dispose();
     super.dispose();
@@ -1203,7 +1156,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
               const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
             ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
             Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
-          ])));
+          ]))));
       }));
     if(result!=true||!mounted)return;
     final userId=_db.auth.currentUser?.id;if(userId==null)return;
@@ -1410,10 +1363,24 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final members = await _db.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
       final peerId = members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
       if (peerId.isEmpty) throw StateError('No se encontró al otro participante.');
-      final profile = await _db.from('profiles').select('avatar_url').eq('id', peerId).maybeSingle();
+      final profile = await _db.from('profiles')
+          .select('username,display_name,avatar_url')
+          .eq('id', peerId).maybeSingle();
       await PrivateCallService.instance.startOutgoing(peerUserId: peerId, withVideo: video);
+      CallCapsuleController.instance.setActive(CallPeerPresentation(
+        callId: PrivateCallService.instance.callId ?? '',
+        userId: peerId,
+        displayName: _displayTitle,
+        username: (profile?['username'] ?? '').toString(),
+        avatarUrl: profile?['avatar_url']?.toString(),
+        video: video,
+      ));
       if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => PrivateCallScreen(peerName: _displayTitle, peerAvatar: profile?['avatar_url']?.toString(), video: video)));
+      await Navigator.push(context, privateCallRoute(
+        peerName: _displayTitle,
+        peerAvatar: profile?['avatar_url']?.toString(),
+        video: video,
+      ));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo iniciar la llamada: $e')));
     }
@@ -2161,7 +2128,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         if (kIsWeb) {
           // The browser recorder owns its Blob URL; path_provider is not implemented on Web.
           _recordPath = null;
-          await _recorder.start(const RecordConfig(encoder: AudioEncoder.opus, bitRate: 96000, sampleRate: 48000));
+          await _recorder.start(const RecordConfig(encoder: AudioEncoder.opus, bitRate: 96000, sampleRate: 48000), path: 'nali_voice_${DateTime.now().microsecondsSinceEpoch}.webm');
         } else {
           final directory = await getTemporaryDirectory();
           _recordPath = '${directory.path}/nali_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
@@ -2512,7 +2479,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           ),
         ],
       ),
-      body: Container(
+      body: Stack(children: [
+        Container(
         decoration: BoxDecoration(
           color: Color(_chatColor),
           image: _wallpaperUrl == null || _wallpaperUrl!.isEmpty ? null : DecorationImage(
@@ -2652,7 +2620,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           ),
         ),
       ]),
-      ),
+        ),
+        const CallActiveMiniCapsule(),
+        const CallMessageToastOverlay(),
+      ]),
     );
   }
 }
