@@ -130,6 +130,15 @@ class PrivateCallService extends ChangeNotifier {
     }
   }
 
+  Future<void> declineIncoming({required String callId}) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) throw StateError('Inicia sesión para rechazar la llamada.');
+    await _db.from('private_calls').update({
+      'status': 'rejected',
+      'ended_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', callId).eq('callee_id', uid).eq('status', 'ringing');
+  }
+
   Future<void> _prepareMedia(bool withVideo) async {
     final mic = await Permission.microphone.request();
     if (!mic.isGranted) throw StateError('Se necesita permiso de micrófono.');
