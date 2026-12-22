@@ -5,11 +5,49 @@ import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/private_call_service.dart';
+import '../services/call_capsule_controller.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/call_message_toast.dart';
 import '../services/settings_service.dart';
 import '../services/local_push_service.dart';
 import '../services/social_e2ee_service.dart';
 import '../services/call_tone_service.dart';
+
+String callPeerHeroTag(String callId) => 'nali-call-peer-$callId';
+
+Route<void> privateCallRoute({
+  required String peerName,
+  String? peerAvatar,
+  required bool video,
+}) => PageRouteBuilder<void>(
+  pageBuilder: (_, __, ___) => PrivateCallScreen(
+    peerName: peerName,
+    peerAvatar: peerAvatar,
+    video: video,
+  ),
+  transitionDuration: const Duration(milliseconds: 420),
+  reverseTransitionDuration: const Duration(milliseconds: 360),
+  transitionsBuilder: (context, animation, secondaryAnimation, child) {
+    final curve = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curve,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, .035),
+          end: Offset.zero,
+        ).animate(curve),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: .975, end: 1).animate(curve),
+          child: child,
+        ),
+      ),
+    );
+  },
+);
 
 /// Instagram-inspired 1:1 call surface. Push this screen after startOutgoing
 /// or answerIncoming; it deliberately contains no participant list/group UI.
@@ -90,9 +128,31 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
         child: Stack(children: [
           Positioned.fill(
             child: widget.video && _renderersReady && _call.remoteStream != null
-                ? RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+                ? Stack(children: [
+                    Positioned.fill(child: RTCVideoView(_remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+                    Positioned(
+                      top: 68,
+                      right: 18,
+                      child: Hero(
+                        tag: callPeerHeroTag(_call.callId ?? CallCapsuleController.instance.active?.callId ?? 'active-call'),
+                        child: CircleAvatar(
+                          radius: 19,
+                          backgroundColor: const Color(0xff252630),
+                          backgroundImage: widget.peerAvatar == null ? null : NetworkImage(widget.peerAvatar!),
+                          child: widget.peerAvatar == null ? const Icon(Icons.person, color: Colors.white70) : null,
+                        ),
+                      ),
+                    ),
+                  ])
                 : Container(color: const Color(0xFF17191F), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    CircleAvatar(radius: 54, backgroundImage: widget.peerAvatar == null ? null : NetworkImage(widget.peerAvatar!), child: widget.peerAvatar == null ? const Icon(Icons.person, size: 54) : null),
+                    Hero(
+                      tag: callPeerHeroTag(_call.callId ?? CallCapsuleController.instance.active?.callId ?? 'active-call'),
+                      child: CircleAvatar(
+                        radius: 54,
+                        backgroundImage: widget.peerAvatar == null ? null : NetworkImage(widget.peerAvatar!),
+                        child: widget.peerAvatar == null ? const Icon(Icons.person, size: 54) : null,
+                      ),
+                    ),
                     const SizedBox(height: 20), Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8), Text(_call.isConnected ? 'Conectado' : 'Llamando…', style: const TextStyle(color: Colors.white70)),
                   ]))),
@@ -100,6 +160,15 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
           if (widget.video && _renderersReady && _call.localStream != null)
             Positioned(right: 18, top: 54, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(18), child: RTCVideoView(_localRenderer, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))),
           Positioned(top: 12, left: 16, right: 16, child: GestureDetector(onTap: _call.isConnected ? null : () => CallToneService.instance.tapConnectyEasterEgg(), child: Text(widget.peerName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)))),
+          Positioned(
+            top: 2, left: 4,
+            child: IconButton(
+              tooltip: 'Minimizar llamada',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 30),
+              style: IconButton.styleFrom(backgroundColor: const Color(0x55292c34)),
+            ),
+          ),
           Positioned(top: 44, left: 16, child: _NetworkBadge(stats: _call.networkStats)),
           if (_bluetooth.isNotEmpty)
             Positioned(bottom: 104, left: 16, right: 16, child: Semantics(
@@ -121,6 +190,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
               }),
             ]),
           )),
+          const CallMessageToastOverlay(),
         ]),
       ),
     );
@@ -212,6 +282,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
   bool _working = false;
   String? _error;
   String _name = 'Llamada entrante';
+  String _username = 'usuario';
   String? _avatar;
   bool _video = false;
   String? _callerId;
@@ -255,7 +326,8 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
           .select('username,display_name,avatar_url')
           .eq('id', call['caller_id'].toString())
           .maybeSingle();
-      _name = (profile?['display_name'] ?? profile?['username'] ?? 'Usuario').toString();
+      _username = (profile?['username'] ?? 'usuario').toString();
+      _name = (profile?['display_name'] ?? _username).toString();
       _avatar = profile?['avatar_url']?.toString();
     } catch (e) {
       _error = e.toString();
@@ -340,9 +412,17 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
     setState(() => _working = true);
     try {
       await PrivateCallService.instance.answerIncoming(callId: widget.callId);
+      CallCapsuleController.instance.setActive(CallPeerPresentation(
+        callId: widget.callId,
+        userId: _callerId ?? '',
+        displayName: _name,
+        username: _username,
+        avatarUrl: _avatar,
+        video: _video,
+      ));
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => PrivateCallScreen(peerName: _name, peerAvatar: _avatar, video: _video),
+      Navigator.of(context).pushReplacement(privateCallRoute(
+        peerName: _name, peerAvatar: _avatar, video: _video,
       ));
     } catch (e) {
       if (mounted) setState(() { _working = false; _error = 'No se pudo responder: $e'; });
@@ -361,6 +441,7 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
         .eq('callee_id', _db.auth.currentUser!.id)
         .eq('status', 'ringing');
     } catch (_) {}
+    CallCapsuleController.instance.clearIncoming(widget.callId);
     if (mounted) Navigator.of(context).maybePop();
   }
 
@@ -377,12 +458,15 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
               padding: const EdgeInsets.symmetric(horizontal: 28),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const Spacer(),
-                CircleAvatar(
-                  radius: 66,
-                  backgroundColor: const Color(0xff252630),
-                  backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
-                  child: _avatar == null || _avatar!.isEmpty
-                      ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
+                Hero(
+                  tag: callPeerHeroTag(widget.callId),
+                  child: CircleAvatar(
+                    radius: 66,
+                    backgroundColor: const Color(0xff252630),
+                    backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
+                    child: _avatar == null || _avatar!.isEmpty
+                        ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 Text(_name, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700)),
