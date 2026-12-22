@@ -270,15 +270,6 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                               ))),
                             ],
                             const SizedBox(height: 18),
-                            // Theme chips (read-only)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _chip(Icons.palette_outlined, t('Tema', 'Theme'), theme),
-                                _chip(Icons.auto_awesome, t('Efecto', 'Effect'), effect),
-                              ],
-                            ),
                             const SizedBox(height: 28),
                             if (isOwner) LiquidGlass(
                               borderRadius: BorderRadius.circular(16),
