@@ -39,6 +39,8 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
 
   String _panel = 'chats'; // chats | player | weather | clock | lyra
   bool _menuOpen = false;
+  bool _playerExpanded = false;
+  bool _playerMenuOpen = false;
   bool _weatherLoading = false;
   ChatWeather? _weather;
   String? _weatherError;
@@ -420,6 +422,7 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
   }
 
   void _openPanel(String panel) {
+    if (panel == 'player') { setState(() { _playerExpanded = true; _playerMenuOpen = false; }); return; }
     HapticFeedback.selectionClick();
     setState(() {
       _panel = panel;
@@ -436,6 +439,8 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
     _lyraFocus.unfocus();
     setState(() {
       _panel = 'chats';
+      _playerExpanded = false;
+      _playerMenuOpen = false;
       _drag = Offset.zero;
       _menuOpen = false;
     });
@@ -490,7 +495,11 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
     }
     if (_pointerDirection == 'vertical' && delta.dy.abs() > 52) {
       if (delta.dy < 0) {
-        _openPanel('player'); // swipe up: real BitChord mini player
+        HapticFeedback.selectionClick();
+        setState(() { _playerExpanded = true; _playerMenuOpen = false; });
+      } else if (_playerExpanded) {
+        HapticFeedback.selectionClick();
+        setState(() { _playerExpanded = false; _playerMenuOpen = false; });
       } else {
         _openPanel('weather'); // swipe down: live weather
       }
@@ -586,6 +595,64 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
           : Hero(tag: heroTag, child: Icon(icon, color: Colors.white.withOpacity(.92), size: 21))),
     ),
   ));
+
+  Widget _playerCapsule() => AnimatedSize(
+    duration: _motionDuration,
+    curve: NaliMotion.settle,
+    child: AnimatedBuilder(
+      animation: PlayerController.instance,
+      builder: (context, _) {
+        final pc = PlayerController.instance;
+        final song = pc.current;
+        final cover = (song?['cover_url'] ?? song?['animated_cover_url'] ?? song?['artwork_url'])?.toString();
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _playerMenuOpen = !_playerMenuOpen),
+          child: _glass(
+            radius: BorderRadius.circular(27),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                if (cover != null && cover.isNotEmpty)
+                  ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(cover, width: 34, height: 34, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white70)))
+                else const Icon(Icons.music_note_rounded, color: Color(0xfffc3c44), size: 22),
+                const SizedBox(width: 9),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 128),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(song?['title']?.toString() ?? 'Mini Player', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    Text(song?['artist']?.toString() ?? 'Reproducción de Nali', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 10)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                  onPressed: song == null ? null : pc.toggle,
+                  icon: Icon(pc.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                  onPressed: song == null ? null : pc.playNextInQueue,
+                  icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 22),
+                ),
+                Icon(Icons.expand_less_rounded, color: Colors.white70, size: 19),
+              ]),
+              if (_playerMenuOpen) Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _menuItem(Icons.open_in_full_rounded, 'Abrir reproductor', () { setState(() => _playerMenuOpen = false); if (song != null) _openFullPlayer(song); }),
+                  const SizedBox(width: 4),
+                  _menuItem(Icons.keyboard_arrow_down_rounded, 'Contraer', () => setState(() { _playerExpanded = false; _playerMenuOpen = false; })),
+                ]),
+              ),
+            ]),
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _chatsCapsule() => Listener(
     onPointerDown: _pointerDown,
@@ -782,7 +849,7 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
       child: AnimatedContainer(
       duration: _motionDuration,
       curve: NaliMotion.entrance,
-      height: (isExpanded ? ((screenHeight * .48 - keyboard * .65).clamp(220.0, screenHeight * .58).toDouble() + 87) : (widget.collapsed ? 64.0 : 70.0)) + (_menuOpen ? 144 : 0),
+      height: (isExpanded ? ((screenHeight * .48 - keyboard * .65).clamp(220.0, screenHeight * .58).toDouble() + 87) : (_playerExpanded ? (_playerMenuOpen ? 124.0 : 76.0) : (widget.collapsed ? 64.0 : 70.0))) + (_menuOpen ? 144 : 0),
       child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
         if (isExpanded) Padding(padding: const EdgeInsets.only(bottom: 9), child: _expandedPanel(screenHeight)),
         if (widget.collapsed && !isExpanded) _compactMenu(),
@@ -823,7 +890,7 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
                         const SizedBox(width: 10),
                         Opacity(opacity: 1 - fusion, child: CallCapsuleController.instance.hasCall
                           ? _callCapsule()
-                          : isExpanded ? GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'player' ? 'Mini Player' : _panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) : _chatsCapsule()),
+                          : isExpanded ? GestureDetector(onTap: _closePanel, child: _glass(radius: BorderRadius.circular(28), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15), child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.forum_rounded, color: Color(0xfffc3c44), size: 18), const SizedBox(width: 8), Text(_panel == 'weather' ? 'Clima' : _panel == 'clock' ? 'Hora' : 'Lyra AI', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))])) ) : _playerExpanded ? _playerCapsule() : _chatsCapsule()),
                         const SizedBox(width: 10),
                         Transform.scale(scale: 1 + fusion * .24, child: _navButton(Icons.map_rounded, 'Mapa', _launchMapFusion, size: 48, heroTag: 'nali_chat_map_button')),
                       ],
