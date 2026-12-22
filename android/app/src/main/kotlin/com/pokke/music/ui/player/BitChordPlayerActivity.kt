@@ -11,6 +11,10 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.util.Rational
 import android.view.WindowManager
+import android.view.Window
+import android.widget.ImageView
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.roundToInt
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,6 +43,20 @@ import java.util.Locale
  */
 class BitChordPlayerActivity : ComponentActivity() {
     private var inCustomPip by mutableStateOf(false)
+    private var sharedCoverOverlay: ImageView? = null
+
+    /** Aligns the native transition target to the real artwork bounds measured by Compose. */
+    fun updateSharedCoverBounds(bounds: Rect) {
+        sharedCoverOverlay?.let { overlay ->
+            NativeCoverHandoff.updateTargetBounds(
+                overlay,
+                bounds.left.roundToInt(),
+                bounds.top.roundToInt(),
+                bounds.width.roundToInt(),
+                bounds.height.roundToInt(),
+            )
+        }
+    }
 
     private fun setLyraAppVisibility(foreground: Boolean) {
         val prefs = getSharedPreferences(com.pokke.music.player.LyraDynamicService.PREFS, MODE_PRIVATE)
@@ -94,6 +112,8 @@ class BitChordPlayerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Enable the Android shared-element pipeline before the Activity is created.
+        window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS)
         // Belt-and-suspenders: also mutate activity resources.
         forceEnglishResources()
         super.onCreate(savedInstanceState)
@@ -145,6 +165,11 @@ class BitChordPlayerActivity : ComponentActivity() {
                 }
                 }
             }
+        }
+        // The transition overlay sits above the unchanged Compose player and fades
+        // away once the shared-element motion has landed on the artwork.
+        if (intent.hasExtra(NativeCoverHandoff.EXTRA_COVER_URL)) {
+            sharedCoverOverlay = NativeCoverHandoff.installTarget(this)
         }
     }
 
