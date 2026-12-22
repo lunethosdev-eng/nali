@@ -67,6 +67,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
   final _remoteRenderer = RTCVideoRenderer();
   bool _renderersReady = false;
   bool _closing = false;
+  bool _hadCallSession = false;
   Timer? _audioTimer;
   String _bluetooth = '';
   Future<void> _checkBluetooth() async {
@@ -82,6 +83,7 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
   @override
   void initState() {
     super.initState();
+    _hadCallSession = _call.callId != null;
     _call.addListener(_refreshStreams);
     _initializeRenderers();
     _checkBluetooth();
@@ -89,8 +91,12 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
   }
 
   Future<void> _initializeRenderers() async {
-    await _localRenderer.initialize();
-    await _remoteRenderer.initialize();
+    try {
+      await _localRenderer.initialize();
+      await _remoteRenderer.initialize();
+    } catch (e) {
+      debugPrint('Nali call renderer initialization failed: $e');
+    }
     if (!mounted) return;
     _renderersReady = true;
     _refreshStreams();
@@ -98,7 +104,8 @@ class _PrivateCallScreenState extends State<PrivateCallScreen> {
 
   void _refreshStreams() {
     if (!mounted) return;
-    if (_call.callId == null && !_closing) {
+    if (_call.callId != null) _hadCallSession = true;
+    if (_hadCallSession && _call.callId == null && !_closing) {
       _closing = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).maybePop();
