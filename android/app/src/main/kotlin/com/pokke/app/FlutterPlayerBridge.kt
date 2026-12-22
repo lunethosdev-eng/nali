@@ -107,7 +107,7 @@ class FlutterPlayerBridge(private val activity: Activity, engine: FlutterEngine)
                     if (!enabled) com.pokke.music.player.PlaybackService.cancelCrossfade()
                     result.success(true)
                 }
-                "openNativePlayer" -> openNativePlayer(result)
+                "openNativePlayer" -> openNativePlayer(call, result)
                 "setPipEnabled" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     activity.getSharedPreferences("nali_player", android.content.Context.MODE_PRIVATE)
@@ -122,16 +122,16 @@ class FlutterPlayerBridge(private val activity: Activity, engine: FlutterEngine)
         }
     }
 
-    private fun openNativePlayer(result: MethodChannel.Result) {
+    private fun openNativePlayer(call: MethodCall, result: MethodChannel.Result) {
         try {
             if (activity.isFinishing || activity.isDestroyed) {
                 result.success(false)
                 return
             }
-            activity.startActivity(
-                android.content.Intent(activity, com.pokke.music.ui.player.BitChordPlayerActivity::class.java),
-            )
-            activity.overridePendingTransition(com.pokke.music.R.anim.player_enter_up, 0)
+            val intent = android.content.Intent(activity, com.pokke.music.ui.player.BitChordPlayerActivity::class.java)
+            val coverUrl = call.argument<String>("coverUrl")
+            val sourceRect = call.argument<Map<*, *>>("sourceRect")
+            com.pokke.music.ui.player.NativeCoverHandoff.launch(activity, intent, coverUrl, sourceRect)
             result.success(true)
         } catch (t: Throwable) {
             android.util.Log.e("NaliPlayer", "openNativePlayer failed", t)
