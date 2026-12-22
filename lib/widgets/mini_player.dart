@@ -7,6 +7,7 @@ import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/pages/music_player.dart';
 import 'package:nali/services/lyrics_service.dart';
+import 'package:nali/services/native_cover_transition.dart';
 
 /// Thin floating mini player above the bottom nav.
 ///
@@ -23,6 +24,7 @@ class MiniPlayer extends StatefulWidget {
 }
 
 class _MiniPlayerState extends State<MiniPlayer> {
+  final GlobalKey _nativeCoverKey = GlobalKey(debugLabel: 'nali-mini-player-cover');
   double _dragDx = 0;
   double _dragDy = 0;
   /// 0 = cover-only circle, 1 = play/pause+next, 2 = + previous, -1 = title+artist strip
@@ -124,7 +126,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
     // Prefer native BitChord player on Android. If it fails (resources), fall back.
     if (NativePlayerBridge.instance.supported) {
       try {
-        final ok = await NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+        final ok = await NativeCoverTransition.open(context, originKey: _nativeCoverKey, song: song);
         if (ok == true) return;
         debugPrint('Native player returned false — Flutter fallback');
       } catch (e) {
@@ -341,6 +343,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Hero(
+                                key: _nativeCoverKey,
                                 tag: 'player_cover_${song['cover_url']?.toString() ?? 'none'}',
                                 child: Material(
                                   color: Colors.transparent,
@@ -449,6 +452,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
     required String artist,
   }) {
     final coverWidget = Hero(
+      key: _nativeCoverKey,
       tag: 'player_cover_${PlayerController.instance.current?['cover_url']?.toString() ?? 'none'}',
       child: Material(
         color: Colors.transparent,
