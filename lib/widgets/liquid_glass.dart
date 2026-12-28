@@ -98,7 +98,7 @@ class LiquidGlass extends StatelessWidget {
                 gradient: RadialGradient(
                   center: const Alignment(-0.7, -1.2),
                   radius: 1.4,
-                  colors: [Colors.white.withOpacity(0.10), Colors.transparent],
+                  colors: [Colors.white.withOpacity(0.05), Colors.transparent],
                 ),
               )
             : null,
@@ -162,15 +162,15 @@ class _RimPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width > 0 ? width + 0.4 : 1.0
+      ..strokeWidth = 0.7
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Colors.white.withOpacity(0.55 * strength),
-          Colors.white.withOpacity(0.06),
-          Colors.white.withOpacity(0.04),
-          Colors.white.withOpacity(0.30 * strength),
+          Colors.white.withOpacity(0.24 * strength),
+          Colors.white.withOpacity(0.03),
+          Colors.white.withOpacity(0.02),
+          Colors.white.withOpacity(0.12 * strength),
         ],
         stops: const [0, 0.35, 0.65, 1],
       ).createShader(rect);
