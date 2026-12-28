@@ -461,10 +461,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               // including transparent glass margins. This prevents taps from
               // falling through to the page (or its mini-player) underneath.
               color: Colors.transparent,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {},
-                child: Listener(
+              // Listener observes the nav hit area without adding a competing
+              // no-op tap recognizer to the gesture arena.
+              child: Listener(
                   behavior: HitTestBehavior.opaque,
                   child: AnimatedSize(
             duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
@@ -711,7 +710,6 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               },
             ),
           ),
-            ),
           ),
         ),
         ),
