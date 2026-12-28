@@ -4,7 +4,8 @@ import 'package:nali/utils/nali_motion.dart';
 
 /// Gota que se estira entre pestañas: el frente corre y la cola la alcanza.
 class LiquidTabIndicator extends StatefulWidget {
-  const LiquidTabIndicator({super.key, required this.index, required this.count});
+  const LiquidTabIndicator({super.key, required this.index, required this.count, this.dragSlot});
+  final double? dragSlot;
   final int index;
   final int count;
 
@@ -21,8 +22,9 @@ class _LiquidTabIndicatorState extends State<LiquidTabIndicator>
   @override
   void didUpdateWidget(LiquidTabIndicator old) {
     super.didUpdateWidget(old);
-    if (old.index == widget.index) return;
-    _from = old.index.toDouble();
+    if (old.index == widget.index && old.dragSlot == widget.dragSlot) return;
+    if (widget.dragSlot != null) return;
+    _from = old.dragSlot ?? old.index.toDouble();
     if (SettingsService.instance.effectiveReduceAnimations) {
       _c.value = 1;
     } else {
@@ -47,7 +49,9 @@ class _LiquidTabIndicatorState extends State<LiquidTabIndicator>
           builder: (context, _) {
             final lead = NaliMotion.smooth.transform(_c.value);
             final tail = Curves.easeInOutCubic.transform(_c.value);
-            final to = widget.index.toDouble();
+            final to = widget.dragSlot ?? widget.index.toDouble();
+            if (widget.dragSlot != null) _from = to;
+            final lifted = widget.dragSlot != null;
             final forward = to >= _from;
             final l = _from + (to - _from) * (forward ? tail : lead);
             final r = _from + (to - _from) * (forward ? lead : tail);
@@ -59,10 +63,17 @@ class _LiquidTabIndicatorState extends State<LiquidTabIndicator>
                   width: ((r - l + 1) * slot - 12).clamp(8.0, box.maxWidth),
                   top: 5 + squash,
                   bottom: 5 + squash,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(40),
-                      color: Colors.white.withOpacity(0.11),
+                  child: AnimatedScale(
+                    scale: lifted ? 1.18 : 1,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutBack,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(40),
+                        color: Colors.white.withOpacity(lifted ? 0.07 : 0.11),
+                        border: Border.all(color: Colors.white.withOpacity(lifted ? 0.45 : 0)),
+                      ),
                     ),
                   ),
                 ),
