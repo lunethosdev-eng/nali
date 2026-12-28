@@ -137,6 +137,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
       appBar: CompactHeader(
         title: t('Buscar', 'Search'),
         collapsed: _collapsed,
@@ -145,8 +146,10 @@ class _SearchPageState extends State<SearchPage> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const CustomAppBackground(),
-          Column(
+          const Positioned.fill(child: CustomAppBackground()),
+          Padding(
+            padding: const EdgeInsets.only(top: 64),
+            child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
@@ -204,14 +207,32 @@ class _SearchPageState extends State<SearchPage> {
                 : _results.isEmpty && _artists.isEmpty && _users.isEmpty
                     ? Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text(
-                            t(
-                              'Busca en Supabase y en los proveedores que hayas activado en Settings.',
-                              'Search Supabase and the providers you enabled in Settings.',
-                            ),
-                            style: TextStyle(color: Colors.white.withOpacity(0.4), height: 1.4),
-                            textAlign: TextAlign.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 76,
+                                height: 76,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white.withOpacity(.055),
+                                  border: Border.all(color: Colors.white.withOpacity(.12)),
+                                  boxShadow: [BoxShadow(color: const Color(0xfffc3c44).withOpacity(.10), blurRadius: 28, spreadRadius: 2)],
+                                ),
+                                child: Icon(Icons.graphic_eq_rounded, size: 31, color: Colors.white.withOpacity(.72)),
+                              ),
+                              const SizedBox(height: 18),
+                              Text(t('Encuentra tu próximo sonido', 'Find your next sound'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 8),
+                              Text(
+                                t('Busca canciones, artistas y perfiles. Nali consultará Supabase y los proveedores que tengas activados.', 'Search songs, artists and profiles. Nali checks Supabase and the providers you have enabled.'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white.withOpacity(.48), height: 1.45, fontSize: 13),
+                              ),
+                            ],
                           ),
                         ),
                       )
@@ -318,6 +339,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ],
       ),
+          ),
         ],
       ),
     );
