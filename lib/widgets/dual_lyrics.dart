@@ -1,13 +1,15 @@
-
+import 'dart:async';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
-/// Spotify-style lyrics: original line + translation underneath.
-class DualLyrics extends StatelessWidget {
+/// Letras estilo Apple Music: sincronía LRC, seguimiento automático y toque para saltar.
+class DualLyrics extends StatefulWidget {
   final String original;
   final String? translation;
   final Duration position;
   final bool showTranslation;
-  final ScrollController? controller;
+  final ValueChanged<Duration>? onSeek;
 
   const DualLyrics({
     super.key,
@@ -15,115 +17,193 @@ class DualLyrics extends StatelessWidget {
     this.translation,
     required this.position,
     this.showTranslation = false,
-    this.controller,
+    this.onSeek,
   });
 
-  List<String> _lines(String raw) => raw
-      .split('\n')
-      .map((e) {
-        // strip [mm:ss.xx] timestamps for display pairs
-        return e.replaceFirst(RegExp(r'^\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]\s*'), '').trim();
-      })
-      .where((e) => e.isNotEmpty && !e.startsWith('·'))
-      .toList();
+  @override
+  State<DualLyrics> createState() => _DualLyricsState();
+}
 
-  /// Build pairs from translateLyrics format: original then "· translation"
-  List<({String orig, String? tr})> _pairs() {
-    final raw = showTranslation && translation != null && translation!.trim().isNotEmpty
-        ? translation!
-        : original;
-    final lines = raw.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-    final out = <({String orig, String? tr})>[];
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      // strip LRC time
-      line = line.replaceFirst(RegExp(r'^\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]\s*'), '');
-      if (line.startsWith('·')) {
-        if (out.isNotEmpty) {
-          final prev = out.removeLast();
-          out.add((orig: prev.orig, tr: line.replaceFirst(RegExp(r'^·\s*'), '')));
-        }
-        continue;
-      }
-      // next line may be · translation
-      String? tr;
-      if (i + 1 < lines.length && lines[i + 1].trim().startsWith('·')) {
-        tr = lines[i + 1].trim().replaceFirst(RegExp(r'^·\s*'), '');
-        i++;
-      }
-      if (line.isNotEmpty) out.add((orig: line, tr: tr));
+typedef _Line = ({Duration? time, String text, String? tr});
+
+class _DualLyricsState extends State<DualLyrics> {
+  static final _stamp = RegExp(r'^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]');
+  static final _allStamps = RegExp(r'\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]');
+
+  List<_Line> _lines = [];
+  List<GlobalKey> _keys = [];
+  int _active = -1;
+  bool _userScrolling = false;
+  Timer? _resume;
+
+  @override
+  void initState() {
+    super.initState();
+    _parse();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(DualLyrics old) {
+    super.didUpdateWidget(old);
+    final changed = old.original != widget.original ||
+        old.translation != widget.translation ||
+        old.showTranslation != widget.showTranslation;
+    if (changed) {
+      _parse();
+      _active = -1;
     }
-    // If translation is a full parallel block (same line count), zip with original
-    if (showTranslation &&
-        translation != null &&
-        out.every((e) => e.tr == null)) {
-      final o = _lines(original);
-      final trs = _lines(translation!);
-      if (o.isNotEmpty && trs.length >= (o.length * 0.6).floor()) {
-        return [
-          for (var i = 0; i < o.length; i++)
-            (orig: o[i], tr: i < trs.length ? trs[i] : null)
-        ];
-      }
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _resume?.cancel();
+    super.dispose();
+  }
+
+  String _clean(String s) => s.replaceAll(_allStamps, '').trim();
+
+  /// Traducciones: líneas "· texto" o, si no las hay, un bloque paralelo.
+  List<String> _translations() {
+    final all = (widget.translation ?? '').split('\n').map(_clean).where((e) => e.isNotEmpty).toList();
+    final marked = all.where((e) => e.startsWith('·')).map((e) => e.substring(1).trim()).toList();
+    return marked.isNotEmpty ? marked : all;
+  }
+
+  void _parse() {
+    final out = <_Line>[];
+    final tr = widget.showTranslation ? _translations() : const <String>[];
+    var n = 0;
+    for (final raw in widget.original.split('\n')) {
+      final line = raw.trim();
+      final text = _clean(line);
+      if (text.isEmpty || text.startsWith('·')) continue;
+      final m = _stamp.firstMatch(line);
+      final time = m == null
+          ? null
+          : Duration(
+              minutes: int.parse(m[1]!),
+              seconds: int.parse(m[2]!),
+              milliseconds: int.parse((m[3] ?? '0').padRight(3, '0')));
+      out.add((time: time, text: text, tr: n < tr.length ? tr[n] : null));
+      n++;
     }
-    return out;
+    _lines = out;
+    _keys = List.generate(out.length, (_) => GlobalKey());
+  }
+
+  void _sync() {
+    var next = -1;
+    for (var i = 0; i < _lines.length; i++) {
+      final time = _lines[i].time;
+      if (time != null && time <= widget.position) next = i;
+    }
+    if (next == _active) return;
+    _active = next;
+    _follow();
+  }
+
+  void _follow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _userScrolling || _active < 0) return;
+      final ctx = _keys[_active].currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(ctx,
+          alignment: .28,
+          duration: const Duration(milliseconds: 650),
+          curve: Curves.easeOutQuint);
+    });
+  }
+
+  bool _onScroll(UserScrollNotification n) {
+    if (n.direction != ScrollDirection.idle) {
+      _resume?.cancel();
+      setState(() => _userScrolling = true);
+    } else {
+      _resume?.cancel();
+      _resume = Timer(const Duration(seconds: 3), () {
+        if (!mounted) return;
+        setState(() => _userScrolling = false);
+        _follow();
+      });
+    }
+    return false;
+  }
+
+  Widget _line(int i) {
+    final l = _lines[i];
+    final synced = l.time != null;
+    final active = i == _active;
+    final sharp = !synced || active || _userScrolling;
+    final blur = sharp ? 0.0 : ((i - _active).abs() * .9).clamp(0.0, 3.5);
+    return GestureDetector(
+      key: _keys[i],
+      behavior: HitTestBehavior.opaque,
+      onTap: synced && widget.onSeek != null
+          ? () {
+              setState(() => _userScrolling = false);
+              widget.onSeek!(l.time!);
+            }
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: blur),
+          duration: const Duration(milliseconds: 400),
+          builder: (_, v, child) => v < .05
+              ? child!
+              : ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: v, sigmaY: v), child: child),
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 300),
+            opacity: active || !synced ? 1 : .4,
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 450),
+              curve: Curves.easeOutBack,
+              alignment: Alignment.centerLeft,
+              scale: active || !synced ? 1 : .9,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.text,
+                      style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800, height: 1.2)),
+                  if (l.tr != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(l.tr!, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final pairs = _pairs();
-    if (pairs.isEmpty) {
-      return Center(
-        child: Text(
-          'Sin letra',
-          style: TextStyle(color: Colors.white.withOpacity(0.4)),
-        ),
-      );
+    if (_lines.isEmpty) {
+      return const Center(child: Text('Sin letra', style: TextStyle(color: Colors.white54)));
     }
-    // rough active index by position (~2.2s/line when no LRC)
-    final approx = (position.inMilliseconds / 2200).floor().clamp(0, pairs.length - 1);
-
-    return ListView.builder(
-      controller: controller,
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 120),
-      itemCount: pairs.length,
-      itemBuilder: (ctx, i) {
-        final p = pairs[i];
-        final active = i == approx;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 18),
+    return NotificationListener<UserScrollNotification>(
+      onNotification: _onScroll,
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
+          stops: [0, .07, .86, 1],
+        ).createShader(r),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(28, 32, 28, 220),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 220),
-                style: TextStyle(
-                  color: active ? Colors.white : Colors.white.withOpacity(0.42),
-                  fontSize: active ? 24 : 18,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  height: 1.25,
-                ),
-                child: Text(p.orig),
-              ),
-              if (showTranslation && p.tr != null && p.tr!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    p.tr!,
-                    style: TextStyle(
-                      color: active
-                          ? Colors.white.withOpacity(0.72)
-                          : Colors.white.withOpacity(0.32),
-                      fontSize: active ? 15 : 13,
-                      height: 1.3,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ),
-            ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (var i = 0; i < _lines.length; i++) _line(i)],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
