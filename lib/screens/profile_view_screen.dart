@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/widgets/liquid_glass.dart';
@@ -26,6 +27,57 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
   bool _isFollowing = false;
   bool _isFriend = false;
   bool _socialBusy = false;
+  double _avatarRadius = 44;
+  bool _tallBanner = true;
+
+  Future<void> _loadStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _avatarRadius = prefs.getDouble('profile_avatar_radius') ?? 44;
+      _tallBanner = prefs.getBool('profile_tall_banner') ?? true;
+    });
+  }
+
+  void _openStyle() {
+    Future<void> save() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble('profile_avatar_radius', _avatarRadius);
+      await prefs.setBool('profile_tall_banner', _tallBanner);
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => StatefulBuilder(builder: (context, setSheet) {
+        void change(VoidCallback fn) {
+          setState(fn);
+          setSheet(() {});
+          save();
+        }
+
+        return SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SegmentedButton<double>(
+              segments: [
+                ButtonSegment(value: 44, label: Text(t('Círculo', 'Circle'))),
+                ButtonSegment(value: 28, label: Text(t('Suave', 'Soft'))),
+                ButtonSegment(value: 14, label: Text(t('Cuadrado', 'Square'))),
+              ],
+              selected: {_avatarRadius},
+              onSelectionChanged: (v) => change(() => _avatarRadius = v.first),
+            ),
+            SwitchListTile(
+              title: Text(t('Portada alta', 'Tall banner')),
+              value: _tallBanner,
+              onChanged: (v) => change(() => _tallBanner = v),
+            ),
+          ]),
+        ));
+      }),
+    );
+  }
   late final AnimationController _entryController = AnimationController(vsync: this, duration: const Duration(milliseconds: 620));
   late final Animation<double> _entryFade = CurvedAnimation(parent: _entryController, curve: Curves.easeOutCubic);
   late final Animation<Offset> _entrySlide = Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero).animate(CurvedAnimation(parent: _entryController, curve: Curves.easeOutQuart));
@@ -37,6 +89,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
   void initState() {
     super.initState();
     _entryController.forward();
+    _loadStyle();
     _load();
   }
 
@@ -189,7 +242,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
           icon: Icon(icon, size: 20),
         );
 
+    final tall = !isOwner || _tallBanner;
     final actions = <Widget>[
+      if (isOwner) FilledButton.tonal(onPressed: _openStyle, child: Text(t('Estilo', 'Style'))),
       if (isOwner) FilledButton(
         onPressed: _openEditor,
         style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
@@ -233,8 +288,8 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                 ]),
                 const SizedBox(height: 12),
                 // Portada flotante con el avatar montado encima
-                SizedBox(height: 210, child: Stack(alignment: Alignment.bottomCenter, children: [
-                  Positioned(left: 0, right: 0, top: 0, height: 164, child: ClipRRect(
+                SizedBox(height: tall ? 210 : 166, child: Stack(alignment: Alignment.bottomCenter, children: [
+                  Positioned(left: 0, right: 0, top: 0, height: tall ? 164 : 120, child: ClipRRect(
                     borderRadius: BorderRadius.circular(32),
                     child: banner != null && banner.isNotEmpty
                         ? Image.network(banner, fit: BoxFit.cover,
@@ -246,7 +301,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                     duration: const Duration(milliseconds: 650),
                     curve: Curves.elasticOut,
                     builder: (_, v, child) => Transform.scale(scale: v, child: child),
-                    child: _Avatar(avatar: avatar, effect: effect),
+                    child: _Avatar(avatar: avatar, effect: effect, radius: isOwner ? _avatarRadius : 44),
                   ),
                 ])),
                 const SizedBox(height: 14),
@@ -460,39 +515,28 @@ class _ProfileMetaPill extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.avatar, required this.effect});
+  const _Avatar({required this.avatar, required this.effect, required this.radius});
   final String? avatar;
   final String effect;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
-    Widget a = CircleAvatar(
-      radius: 44,
-      backgroundColor: Colors.white12,
-      backgroundImage: avatar != null && avatar!.isNotEmpty ? NetworkImage(avatar!) : null,
-      child: avatar == null || avatar!.isEmpty
-          ? const Icon(Icons.person, size: 40, color: Colors.white38)
-          : null,
+    final url = avatar ?? '';
+    final shape = BorderRadius.circular(radius);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutBack,
+      width: 92,
+      height: 92,
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        color: const Color(0xff24222a),
+        image: url.isEmpty ? null : DecorationImage(image: NetworkImage(url), fit: BoxFit.cover),
+        border: effect == 'glass' ? Border.all(color: Colors.white54, width: 2) : null,
+        boxShadow: effect == 'glow' ? const [BoxShadow(color: Color(0x66fc3c44), blurRadius: 16)] : null,
+      ),
+      child: url.isEmpty ? const Icon(Icons.person, size: 40, color: Colors.white38) : null,
     );
-    if (effect == 'glow') {
-      a = Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(color: const Color(0xfffc3c44).withOpacity(0.4), blurRadius: 16, spreadRadius: 1),
-          ],
-        ),
-        child: a,
-      );
-    } else if (effect == 'glass') {
-      a = Container(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withOpacity(0.45), width: 2),
-        ),
-        child: a,
-      );
-    }
-    return a;
   }
 }
