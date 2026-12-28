@@ -258,6 +258,9 @@ class SupabaseService {
     String? nameplateStyle,
     String? nameColor,
     String? nameFont,
+    String? nameplatePrimaryColor,
+    String? nameplateSecondaryColor,
+    String? nameplateImageUrl,
     String? profileCardOrder,
   }) async {
     if (currentUser == null) return;
@@ -291,6 +294,9 @@ class SupabaseService {
     if (nameplateStyle != null) data['nameplate_style'] = nameplateStyle;
     if (nameColor != null) data['name_color'] = nameColor;
     if (nameFont != null) data['name_font'] = nameFont;
+    if (nameplatePrimaryColor != null) data['nameplate_primary_color'] = nameplatePrimaryColor;
+    if (nameplateSecondaryColor != null) data['nameplate_secondary_color'] = nameplateSecondaryColor;
+    if (nameplateImageUrl != null) data['nameplate_image_url'] = nameplateImageUrl;
     if (profileCardOrder != null) data['profile_card_order'] = profileCardOrder;
 
     // Request the updated row so an RLS/no-row failure cannot look like success.
