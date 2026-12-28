@@ -454,9 +454,19 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               ],
             ),
           ),
-          bottomNavigationBar: Listener(
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedSize(
+          bottomNavigationBar: SizedBox(
+            width: double.infinity,
+            child: ColoredBox(
+              // The complete navigation footprint participates in hit testing,
+              // including transparent glass margins. This prevents taps from
+              // falling through to the page (or its mini-player) underneath.
+              color: Colors.transparent,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  child: AnimatedSize(
             duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
             curve: NaliMotion.entrance,
             child: AnimatedSwitcher(
@@ -606,9 +616,11 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                             Positioned(
                               left: searchX,
                               top: (barH - searchSize) / 2,
-                              child: Opacity(
-                                opacity: Curves.easeOut.transform(t),
-                                child: Transform.scale(
+                              child: IgnorePointer(
+                                ignoring: t < 0.55,
+                                child: Opacity(
+                                  opacity: Curves.easeOut.transform(t),
+                                  child: Transform.scale(
                                   scale: 0.72 + 0.28 * t,
                                   child: GestureDetector(
                                     onTap: () {
@@ -658,6 +670,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                     ),
                                   ),
                                 ),
+                                ),
                               ),
                             ),
 
@@ -700,6 +713,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
           ),
             ),
           ),
+        ),
+        ),
+        ),
         ),
         ),
         if (_headphoneDevice != null)
