@@ -1787,7 +1787,7 @@ fun NowPlayingScreen(
         // and blur run off the main thread, and the last cover's blur is held
         // on screen until this one is ready.
         prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
-            lyricsOpen || queueOpen || playerPrewarmStage >= 1,
+            lyricsOpen || queueOpen || playerPrewarmStage >= 1 || heroClipMounted != null,
     )
     // One movable Image node, not two backdrop call sites. Compose carries it
     // between the portrait and landscape players; only the cached bitmap
@@ -2381,7 +2381,11 @@ fun NowPlayingScreen(
                         !legacyMeshBackdrop &&
                         (tabletArtworkBackdrop || fullArtworkBlurImage != null) &&
                         (!spotifyCanvasPresentation || lyricsOpen || queueOpen) &&
-                        (!artworkMeshBackdrop || lyricsOpen || queueOpen)
+                        // A motion cover in the default theme must feather into the
+                        // same blurred sleeve beneath it. Keeping the mesh here made
+                        // the lower edge read as a separate colour panel instead of
+                        // one continuous cover-to-blur transition.
+                        (!artworkMeshBackdrop || lyricsOpen || queueOpen || heroClipMounted != null)
                     ) 1f else 0f,
                     animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
                     label = "fullArtworkBackdropCrossfade",
