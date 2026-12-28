@@ -130,6 +130,8 @@ class LiquidGlass extends StatelessWidget {
         borderRadius: radius,
         child: effectiveBlur <= 0
             ? glassSurface
+            : effectiveBlur < 0.5
+            ? glassSurface
             : BackdropFilter(
                 filter: ImageFilter.compose(
                   outer: const ColorFilter.matrix(_saturate),
