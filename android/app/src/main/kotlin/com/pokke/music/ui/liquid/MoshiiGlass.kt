@@ -1,6 +1,10 @@
 package com.pokke.music.ui.liquid
 
-import android.os.Build
+import com.pokke.music.ui.backdrop.Backdrop
+import com.pokke.music.ui.backdrop.drawBackdrop
+import com.pokke.music.ui.backdrop.effects.blur
+import com.pokke.music.ui.backdrop.effects.lens
+import com.pokke.music.ui.backdrop.effects.vibrancy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -33,6 +37,8 @@ fun MoshiiGlass(
     tint: Color = Color.White,
     borderWidth: Dp = 0.8.dp,
     elevation: Dp = 0.dp,
+    // Refracción real. Pasa un backdrop que NO contenga este mismo panel.
+    backdrop: Backdrop? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val radiusShape = shape
@@ -49,10 +55,23 @@ fun MoshiiGlass(
     }
 
     val op = opacity.coerceIn(0.02f, 0.5f)
+    val performance = LocalGlassPerformanceMode.current
+    val refraction = if (backdrop != null && GlassSafety.allowLens(performance)) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { radiusShape },
+            effects = {
+                vibrancy()
+                blur(GlassSafety.blurRadiusDp(performance).dp.toPx() * 0.4f)
+                lens(14.dp.toPx(), 26.dp.toPx())
+            }
+        )
+    } else Modifier
     Box(
         modifier
             .then(if (elevation > 0.dp) Modifier.shadow(elevation, radiusShape, ambientColor = Color.Black.copy(0.25f)) else Modifier)
             .clip(radiusShape)
+            .then(refraction)
             .background(
                 Brush.linearGradient(
                     colors = listOf(
@@ -62,8 +81,8 @@ fun MoshiiGlass(
                     )
                 )
             )
-            .background(Color(0xFF121218).copy(alpha = 0.45f))
-            .border(borderWidth, Color.White.copy(alpha = 0.22f), radiusShape)
+            .background(Color(0xFF121218).copy(alpha = if (refraction == Modifier) 0.45f else 0.25f))
+            .border(borderWidth, Color.White.copy(alpha = 0.12f), radiusShape)
     ) {
         // Specular highlight (top edge)
         Box(
