@@ -627,8 +627,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: Text(t('Blur', 'Blur'),
                             style: const TextStyle(color: Colors.white70)),
                         subtitle: Slider(
-                          value: s.glassBlur.clamp(8, 40),
-                          min: 8,
+                          value: s.glassBlur.clamp(0, 40),
+                          min: 0,
                           max: 40,
                           activeColor: const Color(0xfffc3c44),
                           onChanged: (v) {
