@@ -12,6 +12,24 @@ class NotificationService extends ChangeNotifier {
   NotificationService._();
 
   static const _prefsKey = 'pokke_notifications_v1';
+  static const _goneKey = 'nali_notifications_dismissed';
+
+  Future<void> _dismiss(Iterable<Map<String, dynamic>> list) async {
+    final p = await SharedPreferences.getInstance();
+    final gone = (p.getStringList(_goneKey) ?? []).toSet()
+      ..addAll(list.map((e) => e['id'].toString()));
+    await p.setStringList(_goneKey, gone.toList());
+    final songs = list.map((e) => e['song_id']?.toString() ?? '').where((s) => s.isNotEmpty).toSet();
+    if (songs.isNotEmpty) await _markSeen(songs);
+  }
+
+  Future<void> remove(String id) async {
+    final hit = items.where((e) => e['id'].toString() == id).toList();
+    items.removeWhere((e) => e['id'].toString() == id);
+    notifyListeners();
+    await _dismiss(hit);
+    await _save();
+  }
   static const _seenKey = 'pokke_seen_song_ids';
 
   /// id -> asset path
@@ -84,6 +102,8 @@ class NotificationService extends ChangeNotifier {
           }
         } catch (e) { debugPrint('Remote notifications: $e'); }
       }
+      final gone = ((await SharedPreferences.getInstance()).getStringList(_goneKey) ?? []).toSet();
+      items.removeWhere((e) => gone.contains(e['id'].toString()));
       _dedupeBySong();
       unread = items.where((e) => e['read'] != true).length;
       notifyListeners();
@@ -242,7 +262,7 @@ class NotificationService extends ChangeNotifier {
       final sid = e['song_id']?.toString();
       if (sid != null && sid.isNotEmpty) seenIds.add(sid);
     }
-    if (seenIds.isNotEmpty) await _markSeen(seenIds);
+    await _dismiss(items);
     items = [];
     await _save();
   }
