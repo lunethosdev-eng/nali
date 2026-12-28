@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/services/settings_service.dart';
+import 'package:nali/utils/nali_motion.dart';
+import 'package:nali/widgets/liquid_pressable.dart';
 
 class ContextMenuItem {
   final IconData icon;
@@ -26,8 +29,10 @@ Future<void> showPokkeContextMenu({
     builder: (ctx) {
       return TweenAnimationBuilder<double>(
         tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeOutBack,
+        duration: SettingsService.instance.effectiveReduceAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 600),
+        curve: NaliMotion.liquid,
         builder: (context, t, child) {
           final scale = 0.92 + 0.08 * t;
           final dy = 28 * (1 - t);
@@ -70,7 +75,9 @@ Future<void> showPokkeContextMenu({
                     final item = entry.value;
                     return TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: 1),
-                      duration: Duration(milliseconds: 280 + i * 40),
+                      duration: SettingsService.instance.effectiveReduceAnimations
+                          ? Duration.zero
+                          : Duration(milliseconds: 280 + i * 45),
                       curve: Curves.easeOutCubic,
                       builder: (context, t, child) => Opacity(
                         opacity: t,
@@ -79,7 +86,12 @@ Future<void> showPokkeContextMenu({
                           child: child,
                         ),
                       ),
-                      child: ListTile(
+                      child: LiquidPressable(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          item.onTap();
+                        },
+                        child: IgnorePointer(child: ListTile(
                         leading: Icon(
                           item.icon,
                           color: item.destructive
@@ -95,10 +107,7 @@ Future<void> showPokkeContextMenu({
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          item.onTap();
-                        },
+                      )),
                       ),
                     );
                   }),
