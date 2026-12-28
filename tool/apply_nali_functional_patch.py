@@ -618,6 +618,8 @@ def patch_youtube_stream_service(text):
     return text[:start] + new + "\n" + text[end + 5:]
 
 def patch_music_player(text):
+    # Repair a malformed generic declaration left by an earlier source patch.
+    text = text.replace("List> _queue = [];", "List<Map<String, dynamic>> _queue = [];")
     if "class _CanvasVideoBackground extends StatefulWidget" in text and "isPlaying: pc.isPlaying" in text:
         return text
     text = replace_once(
@@ -726,59 +728,118 @@ def patch_music_player(text):
 
     text = replace_once(
         text,
-        "        final cover = song?['cover_url'] ?? song?['animated_cover_url'];\n        final pos = pc.position;\n        final dur = pc.duration.inMilliseconds > 0 ? pc.duration : const Duration(seconds: 1);\n        final progress = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);",
+        "        final cover = song?['cover_url'] ?? song?['animated_cover_url'];\n        final pos = pc.position;\n        final dur = pc.duration.inMilliseconds > 0 ? pc.duration : const Duration(seconds: 1);\n        final rawProgress = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);\n        final progress = _isDraggingSlider ? _dragSliderValue : rawProgress;\n        final displayPos = _isDraggingSlider\n            ? Duration(milliseconds: (_dragSliderValue * dur.inMilliseconds).round())\n            : pos;\n        final remaining = dur - displayPos;",
         """        final cover = song?['cover_url'] ?? song?['animated_cover_url'];
         final canvas = _canvasArtwork(song);
         final canvasUrl = _canvasUrl(canvas, song,
             portrait: MediaQuery.of(context).size.height > MediaQuery.of(context).size.width);
         final canvasFallbackUrl = _canvasFallbackUrl(canvas, song);
         final pos = pc.position;
-        // Prefer the real decoder duration. Until it arrives, use catalog
-        // metadata; never invent a one-second track duration.
+        // Prefer decoder duration, then catalog metadata. Do not invent a
+        // one-second duration while the media session is still preparing.
         final metadataSeconds = _metadataDurationSeconds(song);
         final dur = pc.duration.inMilliseconds > 0
             ? pc.duration
             : Duration(seconds: metadataSeconds);
-        final progress = dur.inMilliseconds > 0
+        final rawProgress = dur.inMilliseconds > 0
             ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
-            : 0.0;""",
+            : 0.0;
+        final progress = _isDraggingSlider ? _dragSliderValue : rawProgress;
+        final displayPos = _isDraggingSlider && dur.inMilliseconds > 0
+            ? Duration(milliseconds: (_dragSliderValue * dur.inMilliseconds).round())
+            : pos;
+        final remaining = dur - displayPos;""",
         "MusicPlayer real duration fallback")
 
     text = replace_once(
         text,
-        """                        // Soft cover blur background
-                    if (cover != null)
-                      Image.network(
-                        cover.toString(),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox(),
-                      ),""",
-        """                        // BitChord Canvas: a muted looping video behind the
-                        // existing animated player UI. If no verified Canvas
-                        // artwork exists, retain the album-cover backdrop.
-                    if (canvasUrl != null)
-                      Positioned.fill(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 520),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          child: _CanvasVideoBackground(
-                            key: ValueKey(canvasUrl),
-                            url: canvasUrl,
-                            fallbackUrl: canvasFallbackUrl,
-                            fallback: cover == null
-                                ? const ColoredBox(color: Color(0xFF0A0A0C))
-                                : Image.network(cover.toString(), fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => const SizedBox()),
-                          ),
+        """                        // 1. Fondo dinámico con blur intenso estilo Apple Music
+                        Positioned.fill(
+                          child: cover != null
+                              ? Image.network(
+                                  cover.toString(),
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, __, ___) =>
+                                      const ColoredBox(color: Color(0xFF141416)),
+                                )
+                              : const ColoredBox(color: Color(0xFF141416)),
                         ),
-                      )
-                    else if (cover != null)
-                      Image.network(
-                        cover.toString(),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox(),
-                      ),""",
+                        Positioned.fill(
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 85, sigmaY: 85),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.black.withOpacity(0.18),
+                                    Colors.black.withOpacity(0.32),
+                                    Colors.black.withOpacity(0.62),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),""",
+        """                        // 1. Fondo unificado: Canvas/portada comparten el mismo
+                        // blur y degradado. El video no queda dentro de una caja aparte.
+                        Positioned.fill(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (canvasUrl != null)
+                                Positioned.fill(
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 520),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
+                                    child: _CanvasVideoBackground(
+                                      key: ValueKey(canvasUrl),
+                                      url: canvasUrl,
+                                      fallbackUrl: canvasFallbackUrl,
+                                      fallback: cover == null
+                                          ? const ColoredBox(color: Color(0xFF141416))
+                                          : Image.network(cover.toString(), fit: BoxFit.cover,
+                                              gaplessPlayback: true,
+                                              errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF141416))),
+                                    ),
+                                  ),
+                                )
+                              else if (cover != null)
+                                Positioned.fill(
+                                  child: Image.network(
+                                    cover.toString(),
+                                    fit: BoxFit.cover,
+                                    gaplessPlayback: true,
+                                    errorBuilder: (_, __, ___) =>
+                                        const ColoredBox(color: Color(0xFF141416)),
+                                  ),
+                                )
+                              else
+                                const ColoredBox(color: Color(0xFF141416)),
+                              Positioned.fill(
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(sigmaX: 85, sigmaY: 85),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.black.withOpacity(0.18),
+                                          Colors.black.withOpacity(0.32),
+                                          Colors.black.withOpacity(0.62),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),""",
         "MusicPlayer BitChord Canvas background host")
 
     if "class _CanvasVideoBackground extends StatefulWidget" not in text:
