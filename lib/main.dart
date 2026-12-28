@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/services/supabase_service.dart';
+import 'package:nali/theme/nali_expressive.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/provider_service.dart' show ProviderService;
 import 'package:nali/services/custom_provider_service.dart';
@@ -360,7 +361,7 @@ class _NaliAppState extends State<NaliApp> {
       builder: (context, _) => MaterialApp(
         navigatorKey: _naliNavigatorKey,
         title: 'Nali',
-        theme: ThemeData(
+        theme: naliExpressive(ThemeData(
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xfffc3c44),
             brightness: Brightness.light,
@@ -378,8 +379,8 @@ class _NaliAppState extends State<NaliApp> {
             backgroundColor: Colors.transparent,
             elevation: 0,
           ),
-        ),
-        darkTheme: ThemeData(
+        )),
+        darkTheme: naliExpressive(ThemeData(
           colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xfffc3c44),
             brightness: Brightness.dark,
@@ -397,7 +398,7 @@ class _NaliAppState extends State<NaliApp> {
             backgroundColor: Colors.transparent,
             elevation: 0,
           ),
-        ),
+        )),
         themeMode: switch (SettingsService.instance.themeModePreference) {
           'light' => ThemeMode.light,
           'system' => ThemeMode.system,
