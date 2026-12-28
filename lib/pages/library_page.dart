@@ -132,7 +132,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                       t('Tu colección', 'Your collection'),
                                       style: const TextStyle(
                                         color: Colors.white,
-                                        fontSize: 26,
+                                        fontSize: 34,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: -0.4,
                                       ),
@@ -167,10 +167,9 @@ class _LibraryPageState extends State<LibraryPage> {
                               sliver: SliverGrid(
                                 gridDelegate:
                                     const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 12,
-                                  crossAxisSpacing: 12,
-                                  childAspectRatio: 1.55,
+                                  crossAxisCount: 1,
+                                  mainAxisSpacing: 4,
+                                  mainAxisExtent: 72,
                                 ),
                                 delegate: SliverChildListDelegate([
                                   _primaryCard(
@@ -406,84 +405,37 @@ class _LibraryPageState extends State<LibraryPage> {
     required VoidCallback onTap,
     int? badge,
   }) {
-    return LiquidGlass(
-      borderRadius: BorderRadius.circular(18),
-      opacity: 0.18,
-      blur: 26,
-      borderWidth: 0.65,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: accent.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(icon, color: accent, size: 20),
-                    ),
-                    const Spacer(),
-                    if (badge != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xfffc3c44),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          badge > 9 ? '9+' : '$badge',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      )
-                    else
-                      Icon(
-                        Icons.arrow_outward_rounded,
-                        size: 16,
-                        color: Colors.white.withOpacity(0.35),
-                      ),
-                  ],
-                ),
-                const Spacer(),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withOpacity(0.42),
-                    fontSize: 11.5,
-                  ),
-                ),
-              ],
+    return Material(
+      color: Colors.white.withOpacity(.06),
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(color: accent.withOpacity(.18), borderRadius: BorderRadius.circular(14)),
+              child: Icon(icon, color: accent, size: 22),
             ),
-          ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                ],
+              ),
+            ),
+            if (badge != null) Badge(label: Text(badge > 9 ? '9+' : '$badge')),
+            const Icon(Icons.chevron_right_rounded, color: Colors.white30),
+          ]),
         ),
       ),
     );
