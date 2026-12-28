@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 import 'package:flutter/services.dart';
 import 'package:nali/screens/mix_editor_screen.dart';
 import 'package:nali/screens/playlist_detail_screen.dart';
@@ -97,7 +98,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
   bool _isDraggingSlider = false;
   double _dragSliderValue = 0.0;
   final GlobalKey _moreButtonKey = GlobalKey();
-  List> _queue = [];
+  List<Map<String, dynamic>> _queue = [];
   late AnimationController _lyricsAnim;
   double _karaokeFillMult = 1.2;
 
@@ -105,6 +106,97 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
 
   String _keyOf(Map<String, dynamic>? s) =>
       (s?['id'] ?? s?['title'] ?? '').toString();
+
+  int _metadataDurationSeconds(Map<String, dynamic>? song) {
+    if (song == null) return 0;
+    for (final key in const ['duration_seconds', 'durationSeconds', 'duration']) {
+      final value = song[key];
+      if (value is num && value > 0) return value.round();
+      if (value is String) {
+        final parts = value.trim().split(':').map((part) => int.tryParse(part)).toList();
+        if (parts.isNotEmpty && parts.every((part) => part != null)) {
+          final numbers = parts.cast<int>();
+          if (numbers.length == 2) return numbers[0] * 60 + numbers[1];
+          if (numbers.length == 3) return numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
+        }
+      }
+    }
+    return 0;
+  }
+
+  String _normalizeCanvasText(String value) {
+    const replacements = {
+      'á':'a','à':'a','ä':'a','â':'a','ã':'a','å':'a',
+      'é':'e','è':'e','ë':'e','ê':'e',
+      'í':'i','ì':'i','ï':'i','î':'i',
+      'ó':'o','ò':'o','ö':'o','ô':'o','õ':'o',
+      'ú':'u','ù':'u','ü':'u','û':'u',
+      'ç':'c','ñ':'n','ý':'y','ÿ':'y',
+    };
+    var normalized = value.toLowerCase();
+    replacements.forEach((from, to) => normalized = normalized.replaceAll(from, to));
+    return normalized.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  List<String> _canvasArtists(String raw) => raw
+      .split(RegExp(r'\s*,\s*|\s*&\s*|\s+×\s+|\s+x\s+|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b', caseSensitive: false))
+      .map(_normalizeCanvasText)
+      .where((value) => value.isNotEmpty)
+      .toList();
+
+  Map<String, dynamic>? _canvasArtwork(Map<String, dynamic>? song) {
+    if (song == null) return null;
+    final raw = song['canvas_artwork'] ?? song['canvasArtwork'] ?? song['canvas'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    final url = (song['canvas_video_url'] ?? song['canvas_url'] ??
+        song['motion_artwork_url'] ?? song['animated_artwork_video_url'] ?? '').toString();
+    if (!url.startsWith('https://')) return null;
+    return {
+      'url': url,
+      'fallbackUrl': song['canvas_fallback_url'] ?? song['canvas_fallback'],
+      'title': song['canvas_title'],
+      'artist': song['canvas_artist'],
+      'album': song['canvas_album'],
+    };
+  }
+
+  bool _canvasMatches(Map<String, dynamic> canvas, Map<String, dynamic>? song) {
+    if (song == null) return false;
+    final rawCanvasTitle = canvas['title'];
+    final title = (song['title'] ?? '').toString();
+    if (rawCanvasTitle != null && title.isNotEmpty &&
+        _normalizeCanvasText(rawCanvasTitle.toString()) != _normalizeCanvasText(title)) return false;
+
+    final rawCanvasArtist = canvas['artist'];
+    final artist = (song['artist'] ?? '').toString();
+    if (rawCanvasArtist != null && artist.isNotEmpty) {
+      final wanted = _canvasArtists(artist);
+      final found = _canvasArtists(rawCanvasArtist.toString());
+      if (wanted.isEmpty || found.isEmpty || !wanted.every(found.contains)) return false;
+    }
+
+    final canvasAlbum = (canvas['album'] ?? '').toString();
+    final album = (song['album'] ?? '').toString();
+    if (canvasAlbum.isNotEmpty && album.isNotEmpty &&
+        _normalizeCanvasText(canvasAlbum) != _normalizeCanvasText(album)) return false;
+    return true;
+  }
+
+  String? _canvasUrl(Map<String, dynamic>? canvas, Map<String, dynamic>? song,
+      {bool portrait = false}) {
+    if (canvas == null || !_canvasMatches(canvas, song)) return null;
+    final raw = (portrait
+        ? (canvas['portraitUrl'] ?? canvas['portrait_url'] ?? canvas['url'])
+        : canvas['url'])?.toString() ?? '';
+    return raw.startsWith('https://') ? raw : null;
+  }
+
+  String? _canvasFallbackUrl(Map<String, dynamic>? canvas, Map<String, dynamic>? song) {
+    if (canvas == null || !_canvasMatches(canvas, song)) return null;
+    final raw = (canvas['fallbackUrl'] ?? canvas['fallback_url'] ?? '').toString();
+    return raw.startsWith('https://') ? raw : null;
+  }
 
   void _syncFromController() {
     final pc = PlayerController.instance;
@@ -954,11 +1046,22 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
         final title = (song?['title'] ?? 'Unknown').toString();
         final artist = (song?['artist'] ?? 'Unknown').toString();
         final cover = song?['cover_url'] ?? song?['animated_cover_url'];
+        final canvas = _canvasArtwork(song);
+        final canvasUrl = _canvasUrl(canvas, song,
+            portrait: MediaQuery.of(context).size.height > MediaQuery.of(context).size.width);
+        final canvasFallbackUrl = _canvasFallbackUrl(canvas, song);
         final pos = pc.position;
-        final dur = pc.duration.inMilliseconds > 0 ? pc.duration : const Duration(seconds: 1);
-        final rawProgress = (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
+        // Prefer decoder duration, then catalog metadata. Do not invent a
+        // one-second duration while the media session is still preparing.
+        final metadataSeconds = _metadataDurationSeconds(song);
+        final dur = pc.duration.inMilliseconds > 0
+            ? pc.duration
+            : Duration(seconds: metadataSeconds);
+        final rawProgress = dur.inMilliseconds > 0
+            ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+            : 0.0;
         final progress = _isDraggingSlider ? _dragSliderValue : rawProgress;
-        final displayPos = _isDraggingSlider
+        final displayPos = _isDraggingSlider && dur.inMilliseconds > 0
             ? Duration(milliseconds: (_dragSliderValue * dur.inMilliseconds).round())
             : pos;
         final remaining = dur - displayPos;
@@ -1185,34 +1288,61 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                     body: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // 1. Fondo dinámico con blur intenso estilo Apple Music
+                        // 1. Fondo unificado: Canvas/portada comparten el mismo
+                        // blur y degradado. El video no queda dentro de una caja aparte.
                         Positioned.fill(
-                          child: cover != null
-                              ? Image.network(
-                                  cover.toString(),
-                                  fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                  errorBuilder: (_, __, ___) =>
-                                      const ColoredBox(color: Color(0xFF141416)),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (canvasUrl != null)
+                                Positioned.fill(
+                                  child: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 520),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
+                                    child: _CanvasVideoBackground(
+                                      key: ValueKey(canvasUrl),
+                                      url: canvasUrl,
+                                      fallbackUrl: canvasFallbackUrl,
+                                      fallback: cover == null
+                                          ? const ColoredBox(color: Color(0xFF141416))
+                                          : Image.network(cover.toString(), fit: BoxFit.cover,
+                                              gaplessPlayback: true,
+                                              errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF141416))),
+                                    ),
+                                  ),
                                 )
-                              : const ColoredBox(color: Color(0xFF141416)),
-                        ),
-                        Positioned.fill(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 85, sigmaY: 85),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withOpacity(0.18),
-                                    Colors.black.withOpacity(0.32),
-                                    Colors.black.withOpacity(0.62),
-                                  ],
+                              else if (cover != null)
+                                Positioned.fill(
+                                  child: Image.network(
+                                    cover.toString(),
+                                    fit: BoxFit.cover,
+                                    gaplessPlayback: true,
+                                    errorBuilder: (_, __, ___) =>
+                                        const ColoredBox(color: Color(0xFF141416)),
+                                  ),
+                                )
+                              else
+                                const ColoredBox(color: Color(0xFF141416)),
+                              Positioned.fill(
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(sigmaX: 85, sigmaY: 85),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.black.withOpacity(0.18),
+                                          Colors.black.withOpacity(0.32),
+                                          Colors.black.withOpacity(0.62),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ),
 
@@ -1519,6 +1649,109 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+
+/// Web-compatible Canvas host. video_player uses the browser's HTML video
+/// element on Web and Media3/AVPlayer on native platforms. The player UI above
+/// remains the existing animated Nali/BitChord-inspired layout.
+class _CanvasVideoBackground extends StatefulWidget {
+  const _CanvasVideoBackground({
+    super.key,
+    required this.url,
+    required this.fallback,
+    this.fallbackUrl,
+  });
+
+  final String url;
+  final String? fallbackUrl;
+  final Widget fallback;
+
+  @override
+  State<_CanvasVideoBackground> createState() => _CanvasVideoBackgroundState();
+}
+
+class _CanvasVideoBackgroundState extends State<_CanvasVideoBackground> {
+  VideoPlayerController? _controller;
+  int _loadToken = 0;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(widget.url);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CanvasVideoBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url || oldWidget.fallbackUrl != widget.fallbackUrl) {
+      _failed = false;
+      _load(widget.url);
+    }
+  }
+
+  Future<void> _load(String url, {bool fallbackAttempt = false}) async {
+    final token = ++_loadToken;
+    final next = VideoPlayerController.networkUrl(Uri.parse(url));
+    try {
+      await next.initialize();
+      await next.setLooping(true);
+      await next.setVolume(0);
+      await next.play();
+      if (!mounted || token != _loadToken) {
+        await next.dispose();
+        return;
+      }
+      final previous = _controller;
+      setState(() => _controller = next);
+      await previous?.dispose();
+    } catch (error) {
+      await next.dispose();
+      if (token != _loadToken) return;
+      final fallback = widget.fallbackUrl;
+      if (!fallbackAttempt && fallback != null && fallback.isNotEmpty && fallback != url) {
+        await _load(fallback, fallbackAttempt: true);
+      } else if (mounted) {
+        setState(() => _failed = true);
+        debugPrint('Canvas video unavailable: $error');
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (_failed || controller == null || !controller.value.isInitialized) {
+      return widget.fallback;
+    }
+    final size = controller.value.size;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.fallback,
+        AnimatedOpacity(
+          opacity: 1,
+          duration: const Duration(milliseconds: 420),
+          child: FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(controller),
+            ),
+          ),
         ),
       ],
     );
