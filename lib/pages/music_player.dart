@@ -1100,6 +1100,8 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                       ),
                     ),
                     SafeArea(
+                      child: Transform.translate(
+                      offset: Offset(0, 56 * (1 - tAnim)),
                       child: Opacity(
                         opacity: tAnim,
                         child: Column(
@@ -1187,6 +1189,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                           t('No se encontraron letras', 'No lyrics found'),
                                       translation: _translatedLyrics,
                                       position: displayPos,
+                                      onSeek: pc.seekTo,
                                       showTranslation: _showTranslation &&
                                           (_translatedLyrics?.isNotEmpty ?? false),
                                     ),
@@ -1253,7 +1256,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                             ),
                           ],
                         ),
-                      ),
+                      )),
                     ),
                   ],
                 ),
