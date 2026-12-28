@@ -1220,12 +1220,13 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                           HapticFeedback.lightImpact();
                                           pc.toggle();
                                         },
-                                        icon: Icon(
+                                        icon: AnimatedSwitcher(duration: const Duration(milliseconds: 220), transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child), child: Icon(
+ key: ValueKey(pc.isPlaying),
                                           pc.isPlaying
                                               ? Icons.pause_rounded
                                               : Icons.play_arrow_rounded,
                                           color: Colors.white,
-                                        ),
+                                        )),
                                       ),
                                       const SizedBox(width: 18),
                                       IconButton(
@@ -1395,7 +1396,15 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                           ),
                                           child: ClipRRect(
                                             borderRadius: BorderRadius.circular(14),
-                                            child: cover != null
+                                            child: AnimatedSwitcher(
+                                              duration: const Duration(milliseconds: 550),
+                                              switchInCurve: Curves.easeOutCubic,
+                                              transitionBuilder: (child, a) => FadeTransition(
+                                                  opacity: a,
+                                                  child: ScaleTransition(scale: Tween(begin: 1.12, end: 1.0).animate(a), child: child)),
+                                              child: SizedBox.expand(
+                                                key: ValueKey(cover),
+                                                child: cover != null
                                                 ? Image.network(
                                                     cover.toString(),
                                                     fit: BoxFit.cover,
@@ -1416,7 +1425,8 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                                       color: Colors.white24,
                                                       size: 72,
                                                     ),
-                                                  ),
+                                                  )),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1515,12 +1525,13 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                         HapticFeedback.mediumImpact();
                                         pc.toggle();
                                       },
-                                      icon: Icon(
+                                      icon: AnimatedSwitcher(duration: const Duration(milliseconds: 220), transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child), child: Icon(
+ key: ValueKey(pc.isPlaying),
                                         pc.isPlaying
                                             ? Icons.pause_rounded
                                             : Icons.play_arrow_rounded,
                                         color: Colors.white,
-                                      ),
+                                      )),
                                     ),
                                     IconButton(
                                       iconSize: 44,
