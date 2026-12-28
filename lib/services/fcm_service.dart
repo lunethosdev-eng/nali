@@ -10,6 +10,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:nali/services/local_push_service.dart';
 import 'package:nali/services/notification_service.dart';
 import 'package:nali/services/supabase_service.dart';
+import 'package:nali/services/social_e2ee_service.dart';
 import 'package:nali/screens/private_call_screen.dart';
 
 /// Handler de mensajes en background / terminated (top-level, obligatorio).
@@ -19,6 +20,22 @@ Future<void> naliFirebaseMessagingBackgroundHandler(RemoteMessage message) async
     await Firebase.initializeApp();
   } catch (_) {}
   debugPrint('FCM background: ${message.messageId} ${message.notification?.title}');
+  if (message.data['type']?.toString() == 'e2ee_sync_request') {
+    try {
+      try {
+        Supabase.instance.client;
+      } catch (_) {
+        await Supabase.initialize(
+          url: SupabaseService.kokoroUrl,
+          publishableKey: SupabaseService.kokoroAnonKey,
+        );
+      }
+      await SocialE2eeService.instance.syncKnownConversationKeys(requestPeers: false);
+    } catch (e) {
+      debugPrint('E2EE background key sync deferred: $e');
+    }
+    return;
+  }
   try {
     await LocalPushService.instance.init();
     if (message.data['type']?.toString() == 'private_call') {
@@ -199,6 +216,9 @@ class FcmService {
           'updated_at': DateTime.now().toUtc().toIso8601String(),
           'platform': defaultTargetPlatform.name,
         }, onConflict: 'user_id');
+        // Keep a private token per installation so background E2EE requests
+        // can wake every registered device, not just the last account token.
+        await SocialE2eeService.instance.updateCurrentDevicePushToken(t);
       }
     } catch (e) {
       debugPrint('FCM save token to user_push_tokens: $e');
@@ -206,6 +226,10 @@ class FcmService {
   }
 
   void _onForeground(RemoteMessage message) {
+    if (message.data['type']?.toString() == 'e2ee_sync_request') {
+      unawaited(SocialE2eeService.instance.syncKnownConversationKeys(requestPeers: false));
+      return;
+    }
     if (message.data['type']?.toString() == 'private_call') {
       final callId = message.data['call_id']?.toString() ?? '';
       if (callId.isNotEmpty) {
