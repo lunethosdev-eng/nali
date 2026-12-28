@@ -82,33 +82,54 @@ Future<T?> showLiquidDropMenu<T>({
       return const SizedBox.shrink();
     },
     transitionBuilder: (ctx, anim, secondary, child) {
-      final curved = CurvedAnimation(
-        parent: anim,
-        curve: NaliMotion.liquid,
-        reverseCurve: Curves.easeInCubic,
-      );
+      // Gota: nace del botón, se estira (ancho y alto a destiempo) y vuelve a él.
+      final closing = anim.status == AnimationStatus.reverse;
+      final v = anim.value;
+      final tw = closing
+          ? Curves.easeInOutCubic.transform(v)
+          : NaliMotion.liquid.transform((v * 1.25).clamp(0.0, 1.0));
+      final th = closing
+          ? Curves.easeInCubic.transform(v)
+          : NaliMotion.liquid.transform(v);
+      final from = topLeft & size;
+      final menuH = (items.length * 45.0 +
+              items.where((i) => i.dividerBefore).length * 12 +
+              16)
+          .clamp(0.0, screen.height - top - 16);
+      final w = from.width + (width - from.width) * tw;
+      final hh = from.height + (menuH - from.height) * th;
+      final right = from.right + (left + width - from.right) * tw;
+      final y = from.top + (top - from.top) * th;
       return Stack(
         children: [
           Positioned(
-            left: left,
-            top: top,
-            width: width,
-            child: FadeTransition(
-              // Opacidad aparte: el resorte pasa de 1.0 y la opacidad no puede.
-              opacity: CurvedAnimation(parent: anim, curve: const Interval(0, 0.3)),
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.3, end: 1.0).animate(curved),
-                alignment: Alignment.topRight,
-                child: LiquidGlass(
-                  blur: 40,
-                  opacity: 0.18,
-                  borderRadius: BorderRadius.circular(18),
-                  borderWidth: 0.9,
-                  enableSpecular: true,
-                  elevation: 20,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: _LiquidMenuList(items: items),
+            left: right - w,
+            top: y,
+            width: w,
+            height: hh,
+            child: Opacity(
+              opacity: (v * 8).clamp(0.0, 1.0),
+              child: LiquidGlass(
+                blur: 40,
+                opacity: 0.18,
+                borderRadius: BorderRadius.circular(
+                    (30 - 12 * th).clamp(14.0, 30.0)),
+                enableSpecular: true,
+                elevation: 20,
+                child: OverflowBox(
+                  alignment: Alignment.topRight,
+                  minWidth: width,
+                  maxWidth: width,
+                  minHeight: menuH,
+                  maxHeight: menuH,
+                  child: Opacity(
+                    opacity: ((v - 0.3) / 0.5).clamp(0.0, 1.0),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: SingleChildScrollView(
+                        child: _LiquidMenuList(items: items),
+                      ),
+                    ),
                   ),
                 ),
               ),
