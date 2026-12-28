@@ -336,6 +336,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
     List<dynamic> mangas = [];
     try { final decoded = mangaRaw is String ? jsonDecode(mangaRaw) : mangaRaw; if (decoded is List) mangas = decoded; } catch (_) {}
     final children = <Widget>[];
+    var visibleBlockIndex = 0;
     for (final block in blocks) {
       if (block['visible'] == false) continue;
       final id = block['id']?.toString();
@@ -362,7 +363,25 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
       if (child != null) {
         final span = (block['span'] as num?)?.toInt() ?? 2;
         final height = (block['height'] as num?)?.toDouble() ?? 120;
-        children.add(SizedBox(width: span == 2 ? availableWidth : (availableWidth - 10) / 2, height: height.clamp(80, 320).toDouble(), child: child));
+        final delayMs = (visibleBlockIndex * 65).clamp(0, 390).toInt();
+        visibleBlockIndex++;
+        children.add(TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: 1),
+          duration: Duration(milliseconds: 430 + delayMs),
+          curve: Curves.easeOutCubic,
+          builder: (context, value, animatedChild) => Opacity(
+            opacity: value,
+            child: Transform.translate(
+              offset: Offset(0, 13 * (1 - value)),
+              child: Transform.scale(scale: .985 + (.015 * value), child: animatedChild),
+            ),
+          ),
+          child: SizedBox(
+            width: span == 2 ? availableWidth : (availableWidth - 10) / 2,
+            height: height.clamp(80, 320).toDouble(),
+            child: child,
+          ),
+        ));
       }
     }
     return Wrap(spacing:10,runSpacing:10,children:children);
