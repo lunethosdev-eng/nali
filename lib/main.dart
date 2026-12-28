@@ -44,8 +44,6 @@ import 'package:nali/screens/profile_view_screen.dart' show ProfileViewScreen;
 import 'package:nali/screens/admin_screen.dart';
 import 'package:nali/screens/settings_screen.dart';
 import 'package:nali/screens/mix_editor_screen.dart';
-import 'package:nali/screens/player_layout_editor_screen.dart'
-    show PlayerLayoutEditorScreen;
 import 'package:nali/screens/playlists_screen.dart';
 import 'package:nali/screens/playlist_defaults_screen.dart';
 import 'package:nali/screens/wrap_screen.dart';
@@ -507,8 +505,6 @@ class _NaliAppState extends State<NaliApp> {
           '/admin': (context) => const AdminScreen(),
           '/settings': (context) => const SettingsScreen(),
           '/mix': (context) => const MixEditorScreen(),
-          '/player_editor': (context) =>
-              const PlayerLayoutEditorScreen(),
           '/playlists': (context) => const PlaylistsScreen(),
           '/playlist_defaults': (context) =>
               const PlaylistDefaultsScreen(),
