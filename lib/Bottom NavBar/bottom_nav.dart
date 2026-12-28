@@ -207,7 +207,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     return false;
   }
 
-  void _onLongPressStart(LongPressStartDetails d, BoxConstraints c) {
+  void _onDragStart(DragStartDetails d, BoxConstraints c) {
     if (_navCollapsed) return;
     HapticFeedback.mediumImpact();
     setState(() {
@@ -220,7 +220,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     _bubbleCtrl.forward(from: 0);
   }
 
-  void _onLongPressMove(LongPressMoveUpdateDetails d, BoxConstraints c) {
+  void _onDragMove(DragUpdateDetails d, BoxConstraints c) {
     if (_navCollapsed) return;
     final x = d.localPosition.dx.clamp(0.0, c.maxWidth);
     final idx = _indexFromX(x, c.maxWidth);
@@ -233,7 +233,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     });
   }
 
-  void _onLongPressEnd(LongPressEndDetails d) {
+  void _onDragEnd(DragEndDetails? d) {
     if (_hoverIndex != null && _hoverIndex != _selectedIndex) {
       setState(() => _selectedIndex = _hoverIndex!);
     }
@@ -559,11 +559,12 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                             width: mainW,
                             top: 0,
                             child: GestureDetector(
-                              onLongPressStart: (d) =>
-                                  _onLongPressStart(d, constraints),
-                              onLongPressMoveUpdate: (d) =>
-                                  _onLongPressMove(d, constraints),
-                              onLongPressEnd: _onLongPressEnd,
+                              onHorizontalDragStart: (d) =>
+                                  _onDragStart(d, constraints),
+                              onHorizontalDragUpdate: (d) =>
+                                  _onDragMove(d, constraints),
+                              onHorizontalDragEnd: _onDragEnd,
+                              onHorizontalDragCancel: () => _onDragEnd(null),
                               child: Transform(
                                 alignment: Alignment.center,
                                 transform: () {
@@ -596,6 +597,9 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                           index: _navCollapsed
                                               ? _collapsedMain.toList().indexOf(_selectedIndex)
                                               : _selectedIndex,
+                                          dragSlot: _isDragging && !_navCollapsed && constraints.maxWidth > 0
+                                              ? (_dragX / constraints.maxWidth * _dynamicLabels.length - .5).clamp(0.0, _dynamicLabels.length - 1.0)
+                                              : null,
                                           count: _navCollapsed
                                               ? _collapsedMain.length
                                               : _dynamicLabels.length,
@@ -687,35 +691,6 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                               ),
                             ),
 
-                          // ── Liquid bubble (full nav only) ───────────
-                          if (!_navCollapsed &&
-                              _isDragging &&
-                              _hoverIndex != null)
-                            Positioned(
-                              left: mainLeft +
-                                  (_dragX - 36).clamp(2.0, mainW - 76),
-                              top: 0,
-                              child: ScaleTransition(
-                                scale: _bubbleScale,
-                                child: CustomPaint(
-                                  size: const Size(72, 64),
-                                  painter: _LiquidBubblePainter(
-                                    velocity: _velocity,
-                                  ),
-                                  child: SizedBox(
-                                    width: 72,
-                                    height: 64,
-                                    child: Center(
-                                      child: Icon(
-                                        _dynamicIcons[_hoverIndex!],
-                                        size: 28,
-                                        color: const Color(0xfffc3c44),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     );
