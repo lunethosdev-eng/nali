@@ -60,7 +60,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   Future<void> setPerformanceProfile(String value) async {
-    if (!const {'low', 'balanced', 'high'}.contains(value)) return;
+    if (!const {'ultra_low', 'low', 'balanced', 'high', 'ultra'}.contains(value)) return;
     performanceProfile = value;
     _applyPerformanceBudget();
     await save();
