@@ -7,6 +7,7 @@ import 'package:nali/widgets/compact_header.dart';
 import 'package:nali/services/unified_search_service.dart';
 import 'package:nali/services/player_controller.dart';
 import 'package:nali/services/settings_service.dart';
+import 'package:nali/services/search_history.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/services/provider_service.dart';
 import 'package:nali/widgets/custom_app_background.dart';
@@ -39,6 +40,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(SearchHistory.instance.load());
     // Keep the complete search header visible briefly, then morph it into
     // the profile-avatar control. It stays compact until the page is left.
     _headerCollapseTimer = Timer(const Duration(seconds: 3), () {
@@ -61,6 +63,8 @@ class _SearchPageState extends State<SearchPage> {
   void _onChanged(String q) {
     _debounce?.cancel();
     if (q.trim().length < 2) {
+      _request++;
+      _searching = false;
       setState(() {
         _results = [];
         _artists = [];
@@ -72,8 +76,89 @@ class _SearchPageState extends State<SearchPage> {
     _debounce = Timer(const Duration(milliseconds: 800), () => _doSearch(q));
   }
 
+  int _request = 0;
+
+  void _submit(String q) {
+    _debounce?.cancel();
+    unawaited(SearchHistory.instance.add(q));
+    _doSearch(q);
+  }
+
+  void _useRecent(String q) {
+    _searchCtrl.text = q;
+    _searchCtrl.selection = TextSelection.collapsed(offset: q.length);
+    _focus.unfocus();
+    _submit(q);
+  }
+
+  void _reset() {
+    _debounce?.cancel();
+    _request++;
+    setState(() {
+      _results = [];
+      _artists = [];
+      _users = [];
+      _status = null;
+      _searching = false;
+    });
+  }
+
+  Widget _recents() {
+    return AnimatedBuilder(
+      animation: Listenable.merge([SearchHistory.instance, SettingsService.instance]),
+      builder: (context, _) {
+        final items = SearchHistory.instance.items;
+        if (items.isEmpty) return const SizedBox.shrink();
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutBack,
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(t('Recientes', 'Recent'),
+                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    ),
+                    TextButton(
+                      onPressed: SearchHistory.instance.clear,
+                      child: Text(t('Borrar todo', 'Clear all')),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final q in items)
+                      InputChip(
+                        key: ValueKey(q),
+                        label: Text(q, overflow: TextOverflow.ellipsis),
+                        labelStyle: const TextStyle(color: Colors.white),
+                        backgroundColor: const Color(0xff24222a),
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        deleteIconColor: Colors.white54,
+                        onPressed: () => _useRecent(q),
+                        onDeleted: () => SearchHistory.instance.remove(q),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _doSearch(String q) async {
     if (q.trim().isEmpty) return;
+    final request = ++_request;
     setState(() {
       _searching = true;
       _status = t('Buscando en tus proveedores…', 'Searching your providers…');
@@ -85,10 +170,10 @@ class _SearchPageState extends State<SearchPage> {
       final result = await UnifiedSearchService.instance.search(
         q,
         onStatus: (status) {
-          if (mounted) setState(() => _status = status);
+          if (mounted && request == _request) setState(() => _status = status);
         },
       );
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _results = result.all;
           _artists = result.artists;
@@ -99,7 +184,7 @@ class _SearchPageState extends State<SearchPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _results = [];
           _artists = [];
@@ -108,7 +193,7 @@ class _SearchPageState extends State<SearchPage> {
         });
       }
     }
-    if (mounted) setState(() => _searching = false);
+    if (mounted && request == _request) setState(() => _searching = false);
   }
 
   Future<void> _startPreview(Map<String, dynamic> song) async {
@@ -169,7 +254,7 @@ class _SearchPageState extends State<SearchPage> {
                   setState(() {});
                   _onChanged(v);
                 },
-                onSubmitted: _doSearch,
+                onSubmitted: _submit,
                 decoration: InputDecoration(
                   hintText: t('Canción, artista o link de YouTube…', 'Song, artist or YouTube link…'),
                   hintStyle: TextStyle(color: Colors.white.withOpacity(0.35)),
@@ -179,10 +264,7 @@ class _SearchPageState extends State<SearchPage> {
                           icon: const Icon(Icons.clear, color: Colors.white54, size: 20),
                           onPressed: () {
                             _searchCtrl.clear();
-                            setState(() {
-                              _results = [];
-                              _status = null;
-                            });
+                            _reset();
                           },
                         )
                       : null,
@@ -196,6 +278,11 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
             child: Align(alignment: Alignment.centerLeft, child: Text(_status!, style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12))),
           ),
+          if (_searchCtrl.text.isEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: SingleChildScrollView(child: _recents()),
+            ),
           Expanded(
             child: _searching && _results.isEmpty && _artists.isEmpty && _users.isEmpty
                 ? Center(
@@ -206,7 +293,7 @@ class _SearchPageState extends State<SearchPage> {
                   )
                 : _results.isEmpty && _artists.isEmpty && _users.isEmpty
                     ? Center(
-                        child: Padding(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.symmetric(horizontal: 34, vertical: 24),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
