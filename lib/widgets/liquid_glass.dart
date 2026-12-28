@@ -82,78 +82,33 @@ class LiquidGlass extends StatelessWidget {
       );
     }
 
-    final glassSurface = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        color: tint.withOpacity(effectiveOpacity),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            tint.withOpacity(effectiveOpacity * 1.4),
-            tint.withOpacity(effectiveOpacity * 0.6),
-            tint.withOpacity(effectiveOpacity * 0.9),
-          ],
-          stops: const [0.0, 0.5, 1.0],
+    // effectiveOpacity actúa como el control "transparente → tintado" de iOS 27.
+    final glassSurface = CustomPaint(
+      foregroundPainter: _RimPainter(radius, specularOn ? 1.0 : 0.55, borderWidth),
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          // Capa oscura para que el texto se lea sobre fondos claros.
+          color: Colors.black.withOpacity((0.08 + effectiveOpacity * 0.6).clamp(0.0, 0.4)),
         ),
-        border: borderWidth > 0
-            ? Border.all(
-                color: Colors.white.withOpacity(0.18),
-                width: borderWidth,
+        foregroundDecoration: specularOn
+            ? BoxDecoration(
+                borderRadius: radius,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.7, -1.2),
+                  radius: 1.4,
+                  colors: [Colors.white.withOpacity(0.10), Colors.transparent],
+                ),
               )
             : null,
-      ),
-      child: Stack(
-        children: [
-          if (specularOn)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        const Color(0xffff526b).withOpacity(.035),
-                        const Color(0xffffd166).withOpacity(.025),
-                        const Color(0xffa78bfa).withOpacity(.04),
-                        const Color(0xff67d7ff).withOpacity(.025),
-                      ],
-                      stops: const [0, .32, .68, 1],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (specularOn)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 1.5,
-              child: IgnorePointer(
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.only(
-                      topLeft: radius.topLeft,
-                      topRight: radius.topRight,
-                    ),
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.white.withOpacity(0.0),
-                        Colors.white.withOpacity(0.35),
-                        Colors.white.withOpacity(0.0),
-                      ],
-                      stops: const [0.1, 0.5, 0.9],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          child,
-        ],
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: tint.withOpacity(effectiveOpacity * 0.8),
+          ),
+          child: child,
+        ),
       ),
     );
 
@@ -164,8 +119,8 @@ class LiquidGlass extends StatelessWidget {
         boxShadow: elevation > 0
             ? [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.25),
-                  blurRadius: elevation * 2,
+                  color: Colors.black.withOpacity(0.28),
+                  blurRadius: elevation * 2.4,
                   offset: Offset(0, elevation / 2),
                 ),
               ]
@@ -176,15 +131,55 @@ class LiquidGlass extends StatelessWidget {
         child: effectiveBlur <= 0
             ? glassSurface
             : BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: effectiveBlur,
-                  sigmaY: effectiveBlur,
+                filter: ImageFilter.compose(
+                  outer: const ColorFilter.matrix(_saturate),
+                  inner: ImageFilter.blur(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
                 ),
                 child: glassSurface,
               ),
       ),
     );
   }
+
+  // Saturación 1.6: el color del fondo "vive" dentro del cristal.
+  static const List<double> _saturate = [
+    1.4724, -0.4291, -0.0433, 0, 0,
+    -0.1276, 1.1709, -0.0433, 0, 0,
+    -0.1276, -0.4291, 1.5567, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+}
+
+/// Borde de luz: brilla en dos esquinas opuestas y se apaga en los lados.
+class _RimPainter extends CustomPainter {
+  _RimPainter(this.radius, this.strength, this.width);
+  final BorderRadius radius;
+  final double strength;
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width > 0 ? width + 0.4 : 1.0
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withOpacity(0.55 * strength),
+          Colors.white.withOpacity(0.06),
+          Colors.white.withOpacity(0.04),
+          Colors.white.withOpacity(0.30 * strength),
+        ],
+        stops: const [0, 0.35, 0.65, 1],
+      ).createShader(rect);
+    canvas.drawRRect(radius.toRRect(rect).deflate(paint.strokeWidth / 2), paint);
+  }
+
+  @override
+  bool shouldRepaint(_RimPainter old) =>
+      old.radius != radius || old.strength != strength || old.width != width;
 }
 
 class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
