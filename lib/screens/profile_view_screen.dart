@@ -141,6 +141,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
     final username = (p['username'] ?? '').toString();
     final bio = (p['bio'] ?? '').toString();
     final avatar = p['avatar_url'] as String?;
+    final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
     final banner = p['banner_url'] as String?;
     final theme = (p['theme'] ?? SettingsService.instance.profileTheme ?? 'default').toString();
     final showListening = p['show_listening'] != false;
