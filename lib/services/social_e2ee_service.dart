@@ -24,7 +24,114 @@ class SocialE2eeService {
 
   String? get _uid => _db.auth.currentUser?.id;
 
-  Future<void> registerCurrentDevice() async { await _registerDevice(); }
+  Future<void> registerCurrentDevice() async {
+    await _registerDevice();
+    // Run from the Social Hub bootstrap, not from an individual conversation.
+    // A transient failure must never block the inbox or prevent normal chat use.
+    try { await syncKnownConversationKeys(); } catch (_) {}
+  }
+
+  /// Re-wraps already-known conversation epochs for this account's other devices.
+  /// This is deliberately best-effort: a device can only distribute epochs it
+  /// already possesses in secure storage, and never asks the server for plaintext.
+  Future<void> syncKnownConversationKeys() async {
+    final uid = _uid;
+    if (uid == null) return;
+    final local = await _registerDevice();
+    final localDeviceId = local['device_id'].toString();
+    final memberships = await _db
+        .from('conversation_members')
+        .select('conversation_id')
+        .eq('user_id', uid);
+    final conversationIds = memberships
+        .map((row) => row['conversation_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (conversationIds.isEmpty) return;
+
+    final devices = await _db
+        .from('user_devices')
+        .select('device_id,public_key')
+        .eq('user_id', uid)
+        .isFilter('revoked_at', null);
+    final recipients = devices.where((device) =>
+        device['device_id']?.toString() != localDeviceId &&
+        (device['public_key']?.toString().isNotEmpty ?? false)).toList();
+    if (recipients.isEmpty) return;
+
+    final senderPair = local['key_pair'] as SimpleKeyPair;
+    final senderPublic = local['public_key'] as String;
+    final signingPair = local['signing_pair'] as SimpleKeyPair;
+    for (final conversationId in conversationIds) {
+      try {
+        final conversation = await _db
+            .from('conversations')
+            .select('e2ee_key_version,e2ee_enabled,e2ee_rotation_pending')
+            .eq('id', conversationId)
+            .maybeSingle();
+        if (conversation == null || conversation['e2ee_enabled'] != true ||
+            conversation['e2ee_rotation_pending'] == true) continue;
+        final epoch = (conversation['e2ee_key_version'] as num?)?.toInt() ?? 0;
+        if (epoch <= 0) continue;
+        final cached = await _secure.read(
+          key: 'nali_e2ee_ck_${uid}_${conversationId}_$epoch',
+        );
+        if (cached == null) continue;
+        final rawKey = base64Decode(cached);
+        for (final recipient in recipients) {
+          final recipientDevice = recipient['device_id'].toString();
+          final existing = await _db
+              .from('conversation_key_envelopes')
+              .select('id')
+              .eq('conversation_id', conversationId)
+              .eq('epoch', epoch)
+              .eq('recipient_user_id', uid)
+              .eq('recipient_device_id', recipientDevice)
+              .maybeSingle();
+          if (existing != null) continue;
+          final salt = _randomBytes(32);
+          final wrappingKey = await _deriveWrappingKey(
+            localPair: senderPair,
+            remotePublicKey: recipient['public_key'].toString(),
+            salt: salt,
+          );
+          final nonce = _randomBytes(12);
+          final box = await _aead.encrypt(
+            rawKey,
+            secretKey: wrappingKey,
+            nonce: nonce,
+            aad: utf8.encode('$conversationId:$epoch:$uid:$recipientDevice'),
+          );
+          final row = <String, dynamic>{
+            'conversation_id': conversationId,
+            'epoch': epoch,
+            'recipient_user_id': uid,
+            'recipient_device_id': recipientDevice,
+            'sender_user_id': uid,
+            'sender_device_id': localDeviceId,
+            'sender_public_key': senderPublic,
+            'salt': base64Encode(salt),
+            'nonce': base64Encode(nonce),
+            'ciphertext': base64Encode(box.cipherText),
+            'mac': base64Encode(box.mac.bytes),
+          };
+          final signature = await Ed25519().sign(
+            utf8.encode(_envelopeSigningText(row)),
+            keyPair: signingPair,
+          );
+          row['signature'] = base64Encode(signature.bytes);
+          await _db.from('conversation_key_envelopes').upsert(
+            row,
+            onConflict: 'conversation_id,epoch,recipient_user_id,recipient_device_id',
+          );
+        }
+      } catch (_) {
+        // A single legacy or temporarily unavailable conversation must not
+        // prevent the remaining cached epochs from synchronizing.
+        continue;
+      }
+    }
+  }
   List<int> _randomBytes(int count) => List<int>.generate(count, (_) => Random.secure().nextInt(256));
 
   Future<String> _deviceId() async {
@@ -155,7 +262,21 @@ class SocialE2eeService {
       if (found != null) return;
     }
     if (conv['created_by']?.toString() != _uid) {
-      throw StateError('Este dispositivo aún no tiene la clave del chat. Pide a un integrante actual que abra el chat para sincronizar las claves.');
+      // A new device may arrive before another signed-in device has completed
+      // its background envelope pass. Retry once after registering this device;
+      // the existing device will publish the recipient-bound envelope as soon
+      // as it next runs the Social Hub bootstrap.
+      await syncKnownConversationKeys();
+      final synced = await _db
+          .from('conversation_key_envelopes')
+          .select('id')
+          .eq('conversation_id', conversationId)
+          .eq('epoch', epoch)
+          .eq('recipient_user_id', _uid!)
+          .eq('recipient_device_id', local['device_id'])
+          .maybeSingle();
+      if (synced != null) return;
+      throw StateError('Este dispositivo está esperando la sincronización segura de otro dispositivo de tu cuenta. Mantén Nali conectado; no necesitas abrir esta conversación en el otro dispositivo.');
     }
     await rotateConversationKey(conversationId);
   }
