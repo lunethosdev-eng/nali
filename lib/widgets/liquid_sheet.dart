@@ -1,6 +1,9 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/services/settings_service.dart';
+import 'package:nali/utils/nali_motion.dart';
+import 'package:nali/widgets/liquid_pressable.dart';
 
 /// Shows a Liquid Glass modal bottom sheet (no plain dark box).
 Future<T?> showLiquidSheet<T>({
@@ -72,14 +75,16 @@ Future<T?> showLiquidDropMenu<T>({
     barrierDismissible: true,
     barrierLabel: 'menu',
     barrierColor: Colors.black38,
-    transitionDuration: const Duration(milliseconds: 280),
+    transitionDuration: SettingsService.instance.effectiveReduceAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 480),
     pageBuilder: (ctx, anim, secondary) {
       return const SizedBox.shrink();
     },
     transitionBuilder: (ctx, anim, secondary, child) {
       final curved = CurvedAnimation(
         parent: anim,
-        curve: Curves.easeOutBack,
+        curve: NaliMotion.liquid,
         reverseCurve: Curves.easeInCubic,
       );
       return Stack(
@@ -89,9 +94,10 @@ Future<T?> showLiquidDropMenu<T>({
             top: top,
             width: width,
             child: FadeTransition(
-              opacity: curved,
+              // Opacidad aparte: el resorte pasa de 1.0 y la opacidad no puede.
+              opacity: CurvedAnimation(parent: anim, curve: const Interval(0, 0.3)),
               child: ScaleTransition(
-                scale: Tween<double>(begin: 0.72, end: 1.0).animate(curved),
+                scale: Tween<double>(begin: 0.3, end: 1.0).animate(curved),
                 alignment: Alignment.topRight,
                 child: LiquidGlass(
                   blur: 40,
@@ -150,7 +156,7 @@ class _LiquidMenuList extends StatelessWidget {
                 indent: 14,
                 endIndent: 14,
               ),
-            InkWell(
+            LiquidPressable(
               onTap: () {
                 Navigator.of(context).maybePop();
                 item.onTap();
