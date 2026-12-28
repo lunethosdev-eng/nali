@@ -27,3 +27,6 @@ verify_jwt = true
 
 [functions.internet-archive-catalog]
 verify_jwt = true
+
+[functions.nali-e2ee-sync-request]
+verify_jwt = true
