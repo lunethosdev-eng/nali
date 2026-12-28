@@ -34,7 +34,7 @@ class SocialE2eeService {
   /// Re-wraps already-known conversation epochs for this account's other devices.
   /// This is deliberately best-effort: a device can only distribute epochs it
   /// already possesses in secure storage, and never asks the server for plaintext.
-  Future<void> syncKnownConversationKeys() async {
+  Future<void> syncKnownConversationKeys({bool requestPeers = true}) async {
     final uid = _uid;
     if (uid == null) return;
     final local = await _registerDevice();
@@ -131,7 +131,68 @@ class SocialE2eeService {
         continue;
       }
     }
+
+    // If this device is missing an epoch, ask another registered device of the
+    // same account to wrap it for this device. The push contains no key material.
+    if (requestPeers) {
+      var missingEnvelope = false;
+      for (final conversationId in conversationIds) {
+        try {
+          final conversation = await _db
+              .from('conversations')
+              .select('e2ee_key_version,e2ee_enabled')
+              .eq('id', conversationId)
+              .maybeSingle();
+          if (conversation == null || conversation['e2ee_enabled'] != true) continue;
+          final epoch = (conversation['e2ee_key_version'] as num?)?.toInt() ?? 0;
+          if (epoch <= 0) continue;
+          final cached = await _secure.read(
+            key: 'nali_e2ee_ck_${uid}_${conversationId}_$epoch',
+          );
+          if (cached != null) continue;
+          final envelope = await _db
+              .from('conversation_key_envelopes')
+              .select('id')
+              .eq('conversation_id', conversationId)
+              .eq('epoch', epoch)
+              .eq('recipient_user_id', uid)
+              .eq('recipient_device_id', localDeviceId)
+              .maybeSingle();
+          if (envelope == null) {
+            missingEnvelope = true;
+            break;
+          }
+        } catch (_) {
+          // A temporary read failure should not stop other conversations.
+        }
+      }
+      if (missingEnvelope) {
+        try {
+          await _db.functions.invoke(
+            'nali-e2ee-sync-request',
+            body: {'requester_device_id': localDeviceId},
+          );
+        } catch (_) {
+          // Retry on the next app resume / auth refresh / conversation attempt.
+        }
+      }
+    }
   }
+
+  /// Stores this installation's FCM token separately from public device keys.
+  /// Push tokens are private routing data and must never be exposed by the
+  /// user_devices public-key SELECT policy.
+  Future<void> updateCurrentDevicePushToken(String token) async {
+    if (token.trim().isEmpty || _uid == null) return;
+    final local = await _registerDevice();
+    await _db.from('user_device_push_tokens').upsert({
+      'user_id': _uid,
+      'device_id': local['device_id'].toString(),
+      'fcm_token': token.trim(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,device_id');
+  }
+
   List<int> _randomBytes(int count) => List<int>.generate(count, (_) => Random.secure().nextInt(256));
 
   Future<String> _deviceId() async {
@@ -267,16 +328,22 @@ class SocialE2eeService {
       // the existing device will publish the recipient-bound envelope as soon
       // as it next runs the Social Hub bootstrap.
       await syncKnownConversationKeys();
-      final synced = await _db
-          .from('conversation_key_envelopes')
-          .select('id')
-          .eq('conversation_id', conversationId)
-          .eq('epoch', epoch)
-          .eq('recipient_user_id', _uid!)
-          .eq('recipient_device_id', local['device_id'])
-          .maybeSingle();
-      if (synced != null) return;
-      throw StateError('Este dispositivo está esperando la sincronización segura de otro dispositivo de tu cuenta. Mantén Nali conectado; no necesitas abrir esta conversación en el otro dispositivo.');
+      // The peer may be woken by FCM and need a few seconds to unwrap and
+      // publish the recipient-bound envelope. Wait briefly instead of showing
+      // the old manual instruction immediately.
+      for (var attempt = 0; attempt < 12; attempt++) {
+        final synced = await _db
+            .from('conversation_key_envelopes')
+            .select('id')
+            .eq('conversation_id', conversationId)
+            .eq('epoch', epoch)
+            .eq('recipient_user_id', _uid!)
+            .eq('recipient_device_id', local['device_id'])
+            .maybeSingle();
+        if (synced != null) return;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      throw StateError('La clave está pendiente de sincronización segura. Nali ya solicitó el envío en segundo plano; vuelve a intentarlo en unos momentos si el otro dispositivo no tiene conexión.');
     }
     await rotateConversationKey(conversationId);
   }
