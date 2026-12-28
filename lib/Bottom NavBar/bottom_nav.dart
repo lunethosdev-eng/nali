@@ -1,3 +1,4 @@
+import 'package:nali/widgets/liquid_tab_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -461,9 +462,10 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               // including transparent glass margins. This prevents taps from
               // falling through to the page (or its mini-player) underneath.
               color: Colors.transparent,
-              // Listener observes the nav hit area without adding a competing
-              // no-op tap recognizer to the gesture arena.
-              child: Listener(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {},
+                child: Listener(
                   behavior: HitTestBehavior.opaque,
                   child: AnimatedSize(
             duration: SettingsService.instance.effectiveReduceAnimations ? Duration.zero : NaliMotion.settleDuration,
@@ -588,7 +590,18 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                   elevation: 10,
                                   child: SizedBox(
                                     height: barH,
-                                    child: Row(
+                                    child: Stack(children: [
+                                      Positioned.fill(
+                                        child: LiquidTabIndicator(
+                                          index: _navCollapsed
+                                              ? _collapsedMain.toList().indexOf(_selectedIndex)
+                                              : _selectedIndex,
+                                          count: _navCollapsed
+                                              ? _collapsedMain.length
+                                              : _dynamicLabels.length,
+                                        ),
+                                      ),
+                                      Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceEvenly,
                                       children: _navCollapsed
@@ -604,6 +617,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                                   showLabel: showLabels),
                                             ),
                                     ),
+                                    ]),
                                   ),
                                 ),
                               ),
@@ -710,6 +724,7 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
               },
             ),
           ),
+            ),
           ),
         ),
         ),
