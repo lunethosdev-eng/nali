@@ -121,73 +121,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   '')
                               .toString()
                           : '';
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: LiquidGlass(
-                          blur: 18,
-                          opacity: read ? 0.05 : 0.14,
-                          borderRadius: BorderRadius.circular(16),
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            leading: _NotifCover(
-                              cover: cover,
-                              artist: (n['title'] ?? '').toString(),
-                              fallback: _fallbackCover(n),
-                            ),
-                            title: Text(
-                              n['title'] ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight:
-                                    read ? FontWeight.w500 : FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            subtitle: Text(
-                              n['body'] ?? '',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.55),
-                                height: 1.25,
-                              ),
-                            ),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (!read)
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    margin: const EdgeInsets.only(bottom: 6),
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xfffc3c44),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                Icon(
-                                  n['type'] == 'chat'
-                                      ? Icons.chat_bubble_outline_rounded
-                                      : Icons.album_outlined,
-                                  size: 16,
-                                  color: Colors.white38,
-                                ),
-                              ],
-                            ),
-                            onTap: () async {
-                              await NotificationService.instance
-                                  .markRead(n['id']?.toString() ?? '');
-                              if (song is Map<String, dynamic>) {
-                                await PlayerController.instance
-                                    .playSong(Map<String, dynamic>.from(song));
-                              }
-                            },
-                          ),
-                        ),
-                      );
+                      return Dismissible(
+                key: ValueKey(n['id']),
+                direction: DismissDirection.endToStart,
+                onDismissed: (_) => NotificationService.instance.remove('${n['id']}'),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () async {
+                    await NotificationService.instance.markRead('${n['id'] ?? ''}');
+                    if (song is Map<String, dynamic>) {
+                      await PlayerController.instance.playSong(Map<String, dynamic>.from(song));
+                    }
+                  },
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 300),
+                    opacity: read ? 0.55 : 1,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(children: [
+                        if (cover.isNotEmpty) ...[
+                          ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(cover, width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 56))),
+                          const SizedBox(width: 14),
+                        ],
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${n['title'] ?? ''}', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: read ? FontWeight.w500 : FontWeight.w700)),
+                          const SizedBox(height: 3),
+                          Text('${n['body'] ?? ''}', style: const TextStyle(color: Colors.white60, fontSize: 13, height: 1.3)),
+                        ])),
+                      ]),
+                    ),
+                  ),
+                ),
+              );
                     },
                   ),
                 ),
