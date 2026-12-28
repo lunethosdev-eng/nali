@@ -1,3 +1,4 @@
+import 'package:nali/services/search_history.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -1231,8 +1232,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     subtitle: Text(t('Se guarda únicamente en este dispositivo.', 'Saved only on this device.'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                     value: s.searchHistory,
                     onChanged: (value) async {
-                      s.searchHistory = value;
+                      setState(() => s.searchHistory = value);
+                      await s.setFlag('ui_search_history', value);
                       await s.save();
+                      if (!value) await SearchHistory.instance.clear();
                     },
                   ),
                 ])),
