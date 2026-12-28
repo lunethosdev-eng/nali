@@ -1846,12 +1846,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           const CustomAppBackground(scrimOpacity: 0.42),
           ListView(padding: EdgeInsets.fromLTRB(16, topInset + kToolbarHeight + 8, 16, 36), children: [
-        Text(t('Todo en su sitio.', 'Everything in its place.'), style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
+        Text(t('Todo en su sitio.', 'Everything in its place.'), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
         const SizedBox(height: 6),
         Text(t('Cada categoría abre sus propios controles.', 'Each category opens its own controls.'), style: const TextStyle(color: Colors.white54, fontSize: 13)),
         const SizedBox(height: 18),
         for (final item in items.where((item) => item.$1 != 'social' || s.flag('beta_social')))
-          _editorCard(
+          TweenAnimationBuilder<double>(
+            key: ValueKey(item.$1),
+            tween: Tween(begin: 0, end: 1),
+            duration: Duration(milliseconds: 300 + items.indexOf(item) * 40),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 24 * (1 - v)), child: child)),
+            child: _editorCard(
             icon: item.$2,
             color: item.$4,
             title: _categoryTitle(item.$1),
@@ -1890,7 +1896,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               );
             },
-          ),
+          )),
       ]),
         ],
       ),
