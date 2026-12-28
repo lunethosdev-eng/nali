@@ -156,7 +156,25 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
     final isOwner = SupabaseService.currentUser != null && (widget.userId == null || widget.userId == SupabaseService.currentUser?.id);
     final profileBackground = (p['profile_background_url'] ?? '').toString();
     final profileStyle = (p['profile_style_id'] ?? 'classic').toString();
-    final styleColors = profileStyle == 'retro_anime' ? const [Color(0xff20233b), Color(0xff5d385e)] : profileStyle == 'retro' ? const [Color(0xff2a211c), Color(0xff76533c)] : const [Color(0xff08090d), Color(0xff111827)];
+    final themeColors = <String, List<Color>>{
+      'default': const [Color(0xff08090d), Color(0xff171820)],
+      'sunset': const [Color(0xff2d1b0e), Color(0xfffc3c44)],
+      'ocean': const [Color(0xff0a1628), Color(0xff1b6ca8)],
+      'violet': const [Color(0xff1a0a2e), Color(0xff713b91)],
+      'mint': const [Color(0xff0a1f1a), Color(0xff238b69)],
+      'gold': const [Color(0xff1a1508), Color(0xff9c7b25)],
+      'rose': const [Color(0xff1a0a12), Color(0xffa52c62)],
+      'cyber': const [Color(0xff050510), Color(0xff087c91)],
+      'ember': const [Color(0xff1a0c05), Color(0xffa74712)],
+      'retro': const [Color(0xff241a16), Color(0xff8a5c3a)],
+      'retro_anime': const [Color(0xff171a2d), Color(0xff80506f)],
+    };
+    final profileThemeColors = themeColors[theme] ?? themeColors['default']!;
+    final styleColors = profileStyle == 'retro_anime'
+        ? const [Color(0xff20233b), Color(0xff5d385e)]
+        : profileStyle == 'retro'
+            ? const [Color(0xff2a211c), Color(0xff76533c)]
+            : profileThemeColors;
     final customBlocks = _buildCustomBlocks(p, bio, showListening, theme, MediaQuery.sizeOf(context).width - 40);
 
     return Scaffold(
@@ -164,7 +182,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
         extendBodyBehindAppBar: true,
         body: Stack(fit: StackFit.expand, children: [
           if (profileBackground.startsWith('http')) Image.network(profileBackground, fit: BoxFit.cover, errorBuilder: (_, __, ___) => DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: styleColors)))) else DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: styleColors))),
-          ColoredBox(color: Colors.black.withOpacity(profileBackground.startsWith('http') ? .48 : 0)),
+          ColoredBox(color: profileBackground.startsWith('http') ? profileThemeColors.first.withOpacity(.34) : Colors.transparent),
           _loading
             ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
             : FadeTransition(
@@ -205,18 +223,18 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                                     gradient: LinearGradient(
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
-                                      stops: const [0.0, 0.48, 0.78, 1.0],
+                                      stops: const [0.0, 0.56, 0.82, 1.0],
                                       colors: [
-                                        Colors.black.withOpacity(0.16),
+                                        Colors.black.withOpacity(0.12),
                                         Colors.transparent,
-                                        const Color(0xff08090d).withOpacity(0.72),
-                                        const Color(0xff08090d),
+                                        profileThemeColors.first.withOpacity(0.72),
+                                        profileThemeColors.first,
                                       ],
                                     ),
                                   ),
                                 ),
                                 Positioned(
-                                  left: 0, right: 0, bottom: 0, height: 112,
+                                  left: 0, right: 0, bottom: 0, height: 148,
                                   child: ClipRect(
                                     child: BackdropFilter(
                                       filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
@@ -226,9 +244,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                                             begin: Alignment.topCenter,
                                             end: Alignment.bottomCenter,
                                             colors: [
-                                              const Color(0xff08090d).withOpacity(0.0),
-                                              const Color(0xff08090d).withOpacity(0.78),
-                                              const Color(0xff08090d),
+                                              profileThemeColors.first.withOpacity(0.0),
+                                              profileThemeColors.first.withOpacity(0.72),
+                                              profileThemeColors.first,
                                             ],
                                             stops: const [0, .55, 1],
                                           ),
@@ -419,7 +437,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
       }
       if (child != null) {
         final span = (block['span'] as num?)?.toInt() ?? 2;
-        final height = (block['height'] as num?)?.toDouble() ?? 120;
+        final height = (block['height'] as num?)?.toDouble() ?? (id == 'listening' ? 158 : 120);
         final delayMs = (visibleBlockIndex * 65).clamp(0, 390).toInt();
         visibleBlockIndex++;
         children.add(TweenAnimationBuilder<double>(
@@ -468,7 +486,15 @@ class _ProfileNameplate extends StatelessWidget {
     try { if (primaryHex != null) customStart = Color(int.parse(primaryHex!.replaceFirst('#', '0xff'))); } catch (_) {}
     try { if (secondaryHex != null) customEnd = Color(int.parse(secondaryHex!.replaceFirst('#', '0xff'))); } catch (_) {}
     final hasCustomGradient = customStart != null && customEnd != null;
-    final family = switch (fontId) { 'serif' => 'serif', 'mono' => 'monospace', 'rounded' => null, 'display' => 'serif', _ => null };
+    final family = switch (fontId) {
+      'serif' => 'serif',
+      'mono' => 'monospace',
+      'rounded' => 'sans-serif-rounded',
+      'display' => 'serif',
+      _ => null,
+    };
+    final fontSize = fontId == 'display' ? 28.0 : 25.0;
+    final letterSpacing = switch (fontId) { 'mono' => 1.1, 'display' => .7, 'rounded' => -.25, _ => 0.0 };
     return Container(
       padding: EdgeInsets.symmetric(horizontal: hasPlate ? 12 : 0, vertical: hasPlate ? 6 : 0),
       decoration: BoxDecoration(
@@ -479,8 +505,8 @@ class _ProfileNameplate extends StatelessWidget {
         boxShadow: styleId == 'neon' ? [BoxShadow(color: colors.last.withOpacity(.28), blurRadius: 18)] : null,
       ),
       child: Text(name, style: TextStyle(
-        color: parsed, fontSize: 25, fontWeight: FontWeight.w800, fontFamily: family,
-        letterSpacing: fontId == 'display' ? .5 : 0,
+        color: parsed, fontSize: fontSize, fontWeight: FontWeight.w800, fontFamily: family,
+        letterSpacing: letterSpacing,
         shadows: hasPlate ? [const Shadow(color: Colors.black54, blurRadius: 8)] : null,
       )),
     );
