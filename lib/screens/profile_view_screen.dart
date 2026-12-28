@@ -18,7 +18,7 @@ class ProfileViewScreen extends StatefulWidget {
   State<ProfileViewScreen> createState() => _ProfileViewScreenState();
 }
 
-class _ProfileViewScreenState extends State<ProfileViewScreen> {
+class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _profile;
   bool _loading = true;
   List<Map<String, dynamic>> _publicPlaylists = [];
@@ -26,6 +26,9 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   bool _isFollowing = false;
   bool _isFriend = false;
   bool _socialBusy = false;
+  late final AnimationController _entryController = AnimationController(vsync: this, duration: const Duration(milliseconds: 620));
+  late final Animation<double> _entryFade = CurvedAnimation(parent: _entryController, curve: Curves.easeOutCubic);
+  late final Animation<Offset> _entrySlide = Tween<Offset>(begin: const Offset(0, .035), end: Offset.zero).animate(CurvedAnimation(parent: _entryController, curve: Curves.easeOutQuart));
 
   String t(String es, String en) =>
       SettingsService.instance.locale == 'en' ? en : es;
@@ -33,7 +36,14 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
   @override
   void initState() {
     super.initState();
+    _entryController.forward();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _entryController.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -133,7 +143,6 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     final avatar = p['avatar_url'] as String?;
     final banner = p['banner_url'] as String?;
     final theme = (p['theme'] ?? SettingsService.instance.profileTheme ?? 'default').toString();
-    final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
     final showListening = p['show_listening'] != false;
     final top = MediaQuery.paddingOf(context).top;
     final isOwner = SupabaseService.currentUser != null && (widget.userId == null || widget.userId == SupabaseService.currentUser?.id);
@@ -150,10 +159,14 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
           ColoredBox(color: Colors.black.withOpacity(profileBackground.startsWith('http') ? .48 : 0)),
           _loading
             ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
-            : RefreshIndicator(
-                color: const Color(0xfffc3c44),
-                onRefresh: _load,
-                child: CustomScrollView(
+            : FadeTransition(
+                opacity: _entryFade,
+                child: SlideTransition(
+                  position: _entrySlide,
+                  child: RefreshIndicator(
+                    color: const Color(0xfffc3c44),
+                    onRefresh: _load,
+                    child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     // Banner + avatar header
@@ -292,6 +305,8 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
                       ),
                     ),
                   ],
+                    ),
+                  ),
                 ),
               ),
         ]),
@@ -353,23 +368,7 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> {
     return Wrap(spacing:10,runSpacing:10,children:children);
   }
 
-  Widget _chip(IconData icon, String label, String value) {
-    return LiquidGlass(
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: Colors.white70),
-            const SizedBox(width: 6),
-            Text('$label · $value',
-                style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ],
-        ),
-      ),
-    );
-  }
+
 }
 
 class _Avatar extends StatelessWidget {
