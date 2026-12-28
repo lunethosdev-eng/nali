@@ -1,6 +1,7 @@
 // Vista de perfil (solo lectura). Editar abre ProfileEditScreen.
 
 import 'dart:convert';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
@@ -139,6 +140,12 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
     final p = _profile ?? {};
     final name = (p['display_name'] ?? t('Sin nombre', 'No name')).toString();
     final username = (p['username'] ?? '').toString();
+    final pronouns = (p['pronouns'] ?? '').toString();
+    final statusText = (p['status_text'] ?? '').toString();
+    final badges = (p['badges'] ?? '').toString();
+    final nameplateStyle = (p['nameplate_style'] ?? 'aurora').toString();
+    final nameColor = (p['name_color'] ?? '#F3F2FA').toString();
+    final nameFont = (p['name_font'] ?? 'default').toString();
     final bio = (p['bio'] ?? '').toString();
     final avatar = p['avatar_url'] as String?;
     final effect = (p['effect'] ?? SettingsService.instance.profileEffect ?? 'none').toString();
@@ -190,17 +197,47 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                                     )
                                   : null,
                             ),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withOpacity(0.25),
-                                    Colors.black.withOpacity(0.75),
-                                  ],
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      stops: const [0.0, 0.48, 0.78, 1.0],
+                                      colors: [
+                                        Colors.black.withOpacity(0.16),
+                                        Colors.transparent,
+                                        const Color(0xff08090d).withOpacity(0.72),
+                                        const Color(0xff08090d),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                Positioned(
+                                  left: 0, right: 0, bottom: 0, height: 112,
+                                  child: ClipRect(
+                                    child: BackdropFilter(
+                                      filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              const Color(0xff08090d).withOpacity(0.0),
+                                              const Color(0xff08090d).withOpacity(0.78),
+                                              const Color(0xff08090d),
+                                            ],
+                                            stops: const [0, .55, 1],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           Positioned(
@@ -240,15 +277,34 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(name,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.w800)),
+                            _ProfileNameplate(
+                              name: name,
+                              styleId: nameplateStyle,
+                              colorHex: nameColor,
+                              fontId: nameFont,
+                              imageUrl: p['nameplate_image_url']?.toString(),
+                              primaryHex: p['nameplate_primary_color']?.toString(),
+                              secondaryHex: p['nameplate_secondary_color']?.toString(),
+                            ),
                             if (username.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text('@$username',
                                   style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 14)),
+                            ],
+                            if (pronouns.isNotEmpty || statusText.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(spacing: 8, runSpacing: 6, children: [
+                                if (pronouns.isNotEmpty)
+                                  _ProfileMetaPill(icon: Icons.person_outline_rounded, text: pronouns),
+                                if (statusText.isNotEmpty)
+                                  _ProfileMetaPill(icon: Icons.circle, text: statusText),
+                              ]),
+                            ],
+                            if (badges.trim().isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(spacing: 6, runSpacing: 6, children: badges
+                                  .split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).take(8)
+                                  .map((v) => _ProfileMetaPill(icon: Icons.verified_rounded, text: v)).toList()),
                             ],
                             if (!isOwner && SupabaseService.currentUser != null) ...[
                               const SizedBox(height: 14),
@@ -389,6 +445,57 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
   }
 
 
+}
+
+class _ProfileNameplate extends StatelessWidget {
+  const _ProfileNameplate({required this.name, required this.styleId, required this.colorHex, required this.fontId, this.imageUrl, this.primaryHex, this.secondaryHex});
+  final String name, styleId, colorHex, fontId;
+  final String? imageUrl, primaryHex, secondaryHex;
+
+  @override
+  Widget build(BuildContext context) {
+    Color parsed;
+    try { parsed = Color(int.parse(colorHex.replaceFirst('#', '0xff'))); } catch (_) { parsed = Colors.white; }
+    final colors = switch (styleId) {
+      'aurora' => const [Color(0xff355c9a), Color(0xff7c4c9d), Color(0xff327e80)],
+      'neon' => const [Color(0xff172f65), Color(0xff6334a0)],
+      'royal' => const [Color(0xff6c4b20), Color(0xffb28b43)],
+      'cyber' => const [Color(0xff67213e), Color(0xff293b72)],
+      _ => const [Colors.transparent, Colors.transparent],
+    };
+    final hasPlate = styleId != 'minimal' && styleId != 'none';
+    Color? customStart, customEnd;
+    try { if (primaryHex != null) customStart = Color(int.parse(primaryHex!.replaceFirst('#', '0xff'))); } catch (_) {}
+    try { if (secondaryHex != null) customEnd = Color(int.parse(secondaryHex!.replaceFirst('#', '0xff'))); } catch (_) {}
+    final hasCustomGradient = customStart != null && customEnd != null;
+    final family = switch (fontId) { 'serif' => 'serif', 'mono' => 'monospace', 'rounded' => null, 'display' => 'serif', _ => null };
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: hasPlate ? 12 : 0, vertical: hasPlate ? 6 : 0),
+      decoration: BoxDecoration(
+        gradient: hasCustomGradient ? LinearGradient(colors: [customStart!, customEnd!]) : (hasPlate ? LinearGradient(colors: colors) : null),
+        image: imageUrl != null && imageUrl!.startsWith('http') ? DecorationImage(image: NetworkImage(imageUrl!), fit: BoxFit.cover) : null,
+        borderRadius: BorderRadius.circular(12),
+        border: hasPlate ? Border.all(color: Colors.white.withOpacity(.18)) : null,
+        boxShadow: styleId == 'neon' ? [BoxShadow(color: colors.last.withOpacity(.28), blurRadius: 18)] : null,
+      ),
+      child: Text(name, style: TextStyle(
+        color: parsed, fontSize: 25, fontWeight: FontWeight.w800, fontFamily: family,
+        letterSpacing: fontId == 'display' ? .5 : 0,
+        shadows: hasPlate ? [const Shadow(color: Colors.black54, blurRadius: 8)] : null,
+      )),
+    );
+  }
+}
+
+class _ProfileMetaPill extends StatelessWidget {
+  const _ProfileMetaPill({required this.icon, required this.text});
+  final IconData icon; final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(color: Colors.white.withOpacity(.07), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white.withOpacity(.09))),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 12, color: const Color(0xffd7a7c7)), const SizedBox(width: 5), Text(text, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600))]),
+  );
 }
 
 class _Avatar extends StatelessWidget {
