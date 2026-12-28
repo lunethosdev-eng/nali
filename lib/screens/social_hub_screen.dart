@@ -1088,28 +1088,19 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
 
   Future<void> _saveChatWallpaper(Uint8List bytes, String fileName) async {
     final uid = _db.auth.currentUser?.id;
-    if (uid == null) throw StateError('Inicia sesión para personalizar este chat.');
-    final rawExtension = fileName.split('.').last.toLowerCase();
-    final extension = const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(rawExtension)
-        ? (rawExtension == 'jpeg' ? 'jpg' : rawExtension)
-        : 'jpg';
-    final contentType = switch (extension) {
+    if (uid == null) return;
+    final ext = fileName.split('.').last.toLowerCase();
+    final safeExt = const {'jpg', 'jpeg', 'png', 'webp', 'gif'}.contains(ext) ? ext : 'jpg';
+    final mime = switch (safeExt) {
       'png' => 'image/png',
       'webp' => 'image/webp',
       'gif' => 'image/gif',
       _ => 'image/jpeg',
     };
-    final path = 'chat/${widget.conversationId}/wallpaper_${DateTime.now().microsecondsSinceEpoch}.$extension';
-    await _db.storage.from('social-media').uploadBinary(
-      path,
-      bytes,
-      fileOptions: FileOptions(contentType: contentType, upsert: true),
-    );
+    final path = 'chat/${widget.conversationId}/style_${DateTime.now().microsecondsSinceEpoch}.$safeExt';
+    await _db.storage.from('social-media').uploadBinary(path, bytes,
+      fileOptions: FileOptions(contentType: mime, upsert: true));
     await _db.from('conversations').update({'wallpaper_url': path}).eq('id', widget.conversationId);
-    // Resolve the new Storage path immediately so the chat updates without
-    // leaving and reopening the conversation.
-    final signedUrl = await _db.storage.from('social-media').createSignedUrl(path, 60 * 60 * 24 * 14);
-    if (mounted) setState(() => _wallpaperUrl = signedUrl);
     await _syncSocialExtras();
   }
 
@@ -1144,6 +1135,10 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     String fontFamily = 'default';
     String scope = 'chat';
     String? typingAsset;
+    Uint8List? pendingWallpaper;
+    String pendingWallpaperName = 'chat-background.jpg';
+    String? pendingWallpaperLabel;
+    int tab = 0;
     final uid = _db.auth.currentUser?.id;
     if (uid != null) {
       try {
@@ -1153,11 +1148,12 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       } catch (_) {}
     }
     final result = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-      backgroundColor: const Color(0xff171b20), barrierColor: Colors.black54,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
-      builder: (ctx) => StatefulBuilder(builder: (ctx, update) {
-        int tab = 0;
-        return StatefulBuilder(builder: (ctx, setLocal) => SafeArea(child: SizedBox(height: MediaQuery.of(ctx).size.height * .86,
+      backgroundColor: Colors.transparent, barrierColor: Colors.black54,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => SafeArea(child: Container(
+          height: MediaQuery.of(ctx).size.height * .78,
+          margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          decoration: BoxDecoration(color: const Color(0xff171b20), borderRadius: BorderRadius.circular(28), border: Border.all(color: Colors.white.withOpacity(.10))),
           child: Column(children: [
             const SizedBox(height: 10), Container(width: 38,height:4,decoration:BoxDecoration(color:Colors.white38,borderRadius:BorderRadius.circular(8))),
             const Padding(padding: EdgeInsets.all(16),child: Text('Personalizar',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w700))),
@@ -1165,18 +1161,22 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
             const Divider(height:1,color:Colors.white12),
             Expanded(child: SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,18,20,16),child: tab==0 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('Estilo del chat',style:TextStyle(color:Colors.white70)),const SizedBox(height:12),
-              OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery,imageQuality:88);if(picked!=null){final bytes=await picked.readAsBytes();if(bytes.length>12*1024*1024){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('La imagen supera 12 MB.')));}else{await _saveChatWallpaper(bytes,picked.name);}}},icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('Subir imagen')),
-              const SizedBox(height:12),Wrap(spacing:10,runSpacing:12,children:const [('Pradera pixel','assets/chat_styles/pradera_pixel.jpg','pradera_pixel'),('Sakura nocturna','assets/chat_styles/sakura_nocturna.jpg','sakura_nocturna'),('Luz de sakura','assets/chat_styles/luz_de_sakura.jpg','luz_de_sakura'),('Alas celestes','assets/chat_styles/alas_celestes.jpg','alas_celestes'),('Higanbana','assets/chat_styles/higanbana.jpg','higanbana'),('Tinta estelar','assets/chat_styles/tinta_estelar.jpg','tinta_estelar')].map((item)=>SizedBox(width:104,child:Builder(builder:(context)=>InkWell(onTap:()async{await _applyPresetChatWallpaper(item.$2,item.$3);},child:Column(children:[ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.asset(item.$2,width:104,height:132,fit:BoxFit.cover)),const SizedBox(height:5),Text(item.$1,style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)]))))).toList()),
+              OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery,imageQuality:88);if(picked!=null){final bytes=await picked.readAsBytes();if(bytes.length>12*1024*1024){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('La imagen supera 12 MB.')));}else{setLocal((){pendingWallpaper=bytes;pendingWallpaperName=picked.name;pendingWallpaperLabel='Imagen personalizada';});}}},icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('Subir imagen')),
+              if(pendingWallpaper!=null) Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[const Icon(Icons.check_circle_rounded,color:Color(0xfffc3c44),size:17),const SizedBox(width:7),Expanded(child:Text('Fondo seleccionado: $pendingWallpaperLabel',style:const TextStyle(color:Colors.white70,fontSize:12))),TextButton(onPressed:()=>setLocal(()=>pendingWallpaper=null),child:const Text('Quitar'))])),
+              const SizedBox(height:12),Wrap(spacing:10,runSpacing:12,children:const [('Pradera pixel','assets/chat_styles/pradera_pixel.jpg','pradera_pixel'),('Sakura nocturna','assets/chat_styles/sakura_nocturna.jpg','sakura_nocturna'),('Luz de sakura','assets/chat_styles/luz_de_sakura.jpg','luz_de_sakura'),('Alas celestes','assets/chat_styles/alas_celestes.jpg','alas_celestes'),('Higanbana','assets/chat_styles/higanbana.jpg','higanbana'),('Tinta estelar','assets/chat_styles/tinta_estelar.jpg','tinta_estelar')].map((item)=>SizedBox(width:104,child:Builder(builder:(context)=>InkWell(onTap:()async{try{final data=await rootBundle.load(item.$2);setLocal((){pendingWallpaper=data.buffer.asUint8List();pendingWallpaperName='${item.$3}.jpg';pendingWallpaperLabel=item.$1;});}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo cargar el fondo: $e')));}},child:Column(children:[ClipRRect(borderRadius:BorderRadius.circular(14),child:Stack(children:[Image.asset(item.$2,width:104,height:116,fit:BoxFit.cover),if(pendingWallpaperName=='${item.$3}.jpg'&&pendingWallpaper!=null)const Positioned(right:6,top:6,child:Icon(Icons.check_circle,color:Color(0xfffc3c44)))])),const SizedBox(height:5),Text(item.$1,style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)]))))).toList()),
               const SizedBox(height:20),const Text('Estilo de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[('rounded','Redondeada'),('pill','Cápsula'),('soft','Suave'),('outline','Contorno')].map((v)=>ChoiceChip(label:Text(v.$2),selected:bubbleStyle==v.$1,onSelected:(_)=>setLocal(()=>bubbleStyle=v.$1))).toList()),
               const Text('Color de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[0xff365a91,0xff704f68,0xff286e63,0xff5849a0,0xff454b55].map((c)=>IconButton(onPressed:()=>setLocal(()=>bubble=c),icon:CircleAvatar(backgroundColor:Color(c),child:bubble==c?const Icon(Icons.check,color:Colors.white):null))).toList()),
               const SizedBox(height:12),const Text('Tono de llamada entrante',style:TextStyle(color:Colors.white70)),DropdownButton<String>(isExpanded:true,value:incomingTone,dropdownColor:const Color(0xff252a31),items:const [('nokia-ringtone','Nokia'),('bells','Bells'),('miss','Miss'),('oshino','Oshino'),('pli','Pli'),('pulsi','Pulsi'),('turip','Turip'),('overtime-timer','Overtime Timer'),('heart-boom','Heart Boom')].map((v)=>DropdownMenuItem(value:v.$1,child:Text(v.$2,style:const TextStyle(color:Colors.white)))).toList(),onChanged:(v)=>setLocal(()=>incomingTone=v??incomingTone)),OutlinedButton.icon(onPressed:()=>CallToneService.instance.previewIncoming(incomingTone),icon:const Icon(Icons.play_arrow),label:const Text('Escuchar tono')),
               const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
             ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
             Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
-          ]))));
-      }));
+          ])))));
     if(result!=true||!mounted)return;
     final userId=_db.auth.currentUser?.id;if(userId==null)return;
+    if(pendingWallpaper!=null){
+      try{await _saveChatWallpaper(pendingWallpaper!,pendingWallpaperName);}
+      catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo aplicar el fondo: $e')));}
+    }
     try{
       if(scope=='global'){
         await _db.from('nali_user_chat_preferences').upsert({'user_id':userId,'bubble_style':bubbleStyle,'incoming_tone':incomingTone,'font_family':fontFamily,'updated_at':DateTime.now().toUtc().toIso8601String()});
