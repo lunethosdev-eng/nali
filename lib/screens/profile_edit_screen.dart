@@ -54,6 +54,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   String _nameplateStyle = 'aurora';
   String _nameColor = '#F3F2FA';
   String _nameFont = 'default';
+  String _nameplatePrimaryColor = '#355C9A';
+  String _nameplateSecondaryColor = '#7C4C9D';
   final _picker = ImagePicker();
 
   final _themes = <String, List<Color>>{
@@ -133,6 +135,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       _nameplateStyle = profile['nameplate_style']?.toString() ?? 'aurora';
       _nameColor = profile['name_color']?.toString() ?? '#F3F2FA';
       _nameFont = profile['name_font']?.toString() ?? 'default';
+      _nameplatePrimaryColor = profile['nameplate_primary_color']?.toString() ?? '#355C9A';
+      _nameplateSecondaryColor = profile['nameplate_secondary_color']?.toString() ?? '#7C4C9D';
       _theme = profile['theme']?.toString()
           ?? SettingsService.instance.profileTheme
           ?? 'default';
@@ -267,6 +271,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         nameplateStyle: _nameplateStyle,
         nameColor: _nameColor,
         nameFont: _nameFont,
+        nameplatePrimaryColor: _nameplatePrimaryColor,
+        nameplateSecondaryColor: _nameplateSecondaryColor,
       );
       SettingsService.instance.profileTheme = _theme;
       SettingsService.instance.profileEffect = _effect;
@@ -547,6 +553,24 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   ChoiceChip(label: Text(item.value), selected: _nameplateStyle == item.key, onSelected: (_) => setState(() => _nameplateStyle = item.key), selectedColor: const Color(0xfffc3c44), backgroundColor: Colors.white10, labelStyle: TextStyle(color: _nameplateStyle == item.key ? Colors.white : Colors.white70)),
               ]),
               const SizedBox(height: 12),
+              Text(t('Diseño de placa', 'Plate finish'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 10, children: [
+                for (final pair in <List<String>>[
+                  ['#355C9A', '#7C4C9D'], ['#244A45', '#76A99A'],
+                  ['#6C4B20', '#B28B43'], ['#67213E', '#293B72'],
+                  ['#343A46', '#858D9C'], ['#5A315F', '#C17D9C'],
+                ])
+                  GestureDetector(
+                    onTap: () => setState(() { _nameplatePrimaryColor = pair[0]; _nameplateSecondaryColor = pair[1]; }),
+                    child: Container(width: 38, height: 30, decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      gradient: LinearGradient(colors: [Color(int.parse(pair[0].substring(1), radix: 16) + 0xff000000), Color(int.parse(pair[1].substring(1), radix: 16) + 0xff000000)]),
+                      border: Border.all(color: _nameplatePrimaryColor == pair[0] && _nameplateSecondaryColor == pair[1] ? Colors.white : Colors.white24, width: 2),
+                    )),
+                  ),
+              ]),
+              const SizedBox(height: 12),
               Text(t('Color del nombre', 'Name color'), style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Wrap(spacing: 12, children: [
@@ -561,10 +585,10 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
               Align(alignment: Alignment.centerLeft, child: Container(
                 padding: EdgeInsets.symmetric(horizontal: _nameplateStyle == 'minimal' ? 0 : 12, vertical: _nameplateStyle == 'minimal' ? 0 : 7),
                 decoration: BoxDecoration(
-                  gradient: _nameplateStyle == 'minimal' ? null : LinearGradient(colors: switch (_nameplateStyle) { 'neon' => const [Color(0xff172f65), Color(0xff6334a0)], 'royal' => const [Color(0xff6c4b20), Color(0xffb28b43)], 'cyber' => const [Color(0xff67213e), Color(0xff293b72)], _ => const [Color(0xff355c9a), Color(0xff7c4c9d)] }),
+                  gradient: _nameplateStyle == 'minimal' ? null : LinearGradient(colors: [Color(int.parse(_nameplatePrimaryColor.substring(1), radix: 16) + 0xff000000), Color(int.parse(_nameplateSecondaryColor.substring(1), radix: 16) + 0xff000000)]),
                   borderRadius: BorderRadius.circular(12), border: _nameplateStyle == 'minimal' ? null : Border.all(color: Colors.white24),
                 ),
-                child: Text(_displayNameCtrl.text.trim().isEmpty ? 'Tu nombre' : _displayNameCtrl.text.trim(), style: TextStyle(color: Color(int.parse(_nameColor.substring(1), radix: 16) + 0xFF000000), fontSize: 22, fontWeight: FontWeight.w800, fontFamily: _nameFont == 'serif' || _nameFont == 'display' ? 'serif' : (_nameFont == 'mono' ? 'monospace' : null))),
+                child: Text(_displayNameCtrl.text.trim().isEmpty ? 'Tu nombre' : _displayNameCtrl.text.trim(), style: TextStyle(color: Color(int.parse(_nameColor.substring(1), radix: 16) + 0xFF000000), fontSize: 22, fontWeight: FontWeight.w800, fontFamily: _nameFont == 'serif' || _nameFont == 'display' ? 'serif' : (_nameFont == 'mono' ? 'monospace' : (_nameFont == 'rounded' ? 'sans-serif-rounded' : null)), letterSpacing: _nameFont == 'mono' ? 1.1 : (_nameFont == 'display' ? .7 : 0))),
               )),
               const SizedBox(height: 14),
               LiquidGlass(borderRadius: BorderRadius.circular(12), child: ListTile(leading: const Icon(Icons.dashboard_customize_rounded, color: Color(0xfffc3c44)), title: Text(t('Personalizar distribución', 'Customize layout'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Arrastra y redimensiona bloques con el dedo', 'Drag and resize blocks with your finger'), style: const TextStyle(color: Colors.white54, fontSize: 11)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () async { await Navigator.pushNamed(context, '/profile_layout'); })),
