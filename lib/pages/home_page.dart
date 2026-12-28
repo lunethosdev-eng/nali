@@ -30,6 +30,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _scrollCtrl = ScrollController();
+  final _spotCtrl = PageController(viewportFraction: 0.72);
   bool _collapsed = false;
   List<Map<String, dynamic>> _forYou = [];
   List<Map<String, dynamic>> _catalog = [];
@@ -188,49 +189,114 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _sectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Text(title,
-          style: const TextStyle(
-              fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
+  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+        child: Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: Colors.white)),
+      );
+
+  Widget _art(Map s, double size, double radius) {
+    final empty = Container(width: size, height: size, color: Colors.white10);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: s['cover_url'] == null
+          ? empty
+          : Image.network(s['cover_url'].toString(), width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => empty),
     );
   }
 
-  Widget _songCard(Map<String, dynamic> s, List<Map<String, dynamic>> list) {
-    final cover = s['cover_url'];
-    return GestureDetector(
-      onTap: () => _play(s, list),
-      child: SizedBox(
-        width: 140,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: cover != null
-                  ? Image.network(cover.toString(),
-                      width: 140, height: 140, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                          width: 140, height: 140, color: Colors.white12))
-                  : Container(width: 140, height: 140, color: Colors.white12),
+  Widget _meta(Map s, {double size = 14}) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${s['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: size, fontWeight: FontWeight.w600)),
+          Text('${s['artist'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white54, fontSize: size - 2)),
+        ],
+      );
+
+  // Acceso rápido: dos columnas compactas con lo último escuchado.
+  Widget _quickGrid() {
+    final list = _dedup(_recent).take(6).toList();
+    final w = (MediaQuery.sizeOf(context).width - 42) / 2;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final s in list)
+          GestureDetector(
+            onTap: () => _play(s, list),
+            child: Container(
+              width: w,
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.08), borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.all(6),
+              child: Row(children: [_art(s, 46, 10), const SizedBox(width: 8), Expanded(child: _meta(s, size: 13))]),
             ),
-            const SizedBox(height: 8),
-            Text(s['title'] ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.w600)),
-            Text(s['artist'] ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    color: Colors.white.withOpacity(0.5), fontSize: 12)),
-          ],
+          ),
+      ]),
+    );
+  }
+
+  // Mismo género o artista que lo reciente, sin repetir lo ya escuchado.
+  List<Map<String, dynamic>> _similar() {
+    final heard = _recent.map((s) => '${s['id'] ?? s['title']}').toSet();
+    final genres = _recent.map((s) => '${s['genre'] ?? ''}'.toLowerCase()).where((g) => g.isNotEmpty).toSet();
+    final artists = _recent.map((s) => '${s['artist'] ?? ''}'.toLowerCase()).toSet();
+    return _dedup([..._catalog, ..._discover].where((s) {
+      if (heard.contains('${s['id'] ?? s['title']}')) return false;
+      return genres.contains('${s['genre'] ?? ''}'.toLowerCase()) || artists.contains('${s['artist'] ?? ''}'.toLowerCase());
+    }).toList()).take(12).toList();
+  }
+
+  // Carrusel grande: la portada central crece al deslizar.
+  Widget _spotlight(List<Map<String, dynamic>> list) {
+    final size = MediaQuery.sizeOf(context).width * 0.68;
+    return SizedBox(
+      height: size + 52,
+      child: PageView.builder(
+        controller: _spotCtrl,
+        itemCount: list.length,
+        itemBuilder: (_, i) => AnimatedBuilder(
+          animation: _spotCtrl,
+          builder: (_, child) {
+            final page = _spotCtrl.position.haveDimensions ? _spotCtrl.page! : 0.0;
+            final d = (page - i).abs().clamp(0.0, 1.0);
+            return Transform.scale(scale: 1 - d * 0.12, child: Opacity(opacity: 1 - d * 0.45, child: child));
+          },
+          child: GestureDetector(
+            onTap: () => _play(list[i], list),
+            child: FittedBox(
+              child: SizedBox(width: size, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _art(list[i], size, 26),
+                const SizedBox(height: 10),
+                _meta(list[i], size: 16),
+              ])),
+            ),
+          ),
         ),
       ),
     );
   }
+
+  // Los números sí significan posición en el ranking.
+  Widget _ranking(List<Map<String, dynamic>> list) => Column(children: [
+        for (final (i, s) in list.take(5).indexed)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            onTap: () => _play(s, list),
+            leading: Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(width: 26, child: Text('${i + 1}', style: const TextStyle(color: Colors.white38, fontSize: 20, fontWeight: FontWeight.w800))),
+              _art(s, 50, 10),
+            ]),
+            title: _meta(s),
+          ),
+      ]);
+
+  Widget _songCard(Map<String, dynamic> s, List<Map<String, dynamic>> list) => GestureDetector(
+        onTap: () => _play(s, list),
+        child: SizedBox(width: 140, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _art(s, 140, 20),
+          const SizedBox(height: 8),
+          _meta(s),
+        ])),
+      );
 
   Widget _hList(List<Map<String, dynamic>> list) {
     if (list.isEmpty) return const SizedBox.shrink();
@@ -288,6 +354,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _scrollCtrl.dispose();
+    _spotCtrl.dispose();
     super.dispose();
   }
 
@@ -324,38 +391,26 @@ class _HomePageState extends State<HomePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (_recent.isNotEmpty) ...[
-                          if (DjService.instance.placement == 'home')
-                            _RadioHomeCard(),
-                          _sectionTitle(t('Escuchado recientemente', 'Recently played')),
-                          _hList(_recent),
-                          const SizedBox(height: 22),
+                          if (DjService.instance.placement == 'home') _RadioHomeCard(),
+                          _quickGrid(),
+                        ],
+                        if (_similar().isNotEmpty) ...[
+                          _sectionTitle(t('Porque escuchas a ${_recent.first['artist'] ?? ''}', 'Because you listen to ${_recent.first['artist'] ?? ''}')),
+                          _spotlight(_similar()),
                         ],
                         if (_forYou.isNotEmpty) ...[
                           _sectionTitle(t('Para ti', 'Made for you')),
                           _hList(_forYou),
-                          const SizedBox(height: 22),
                         ],
-                        if (_popular.isNotEmpty) ...[
-                          _sectionTitle(t('Más escuchadas', 'Most played')),
-                          _hList(_popular),
-                          const SizedBox(height: 22),
+                        if (_tops.isNotEmpty) ...[
+                          _sectionTitle(t('Tops globales', 'Global tops')),
+                          _ranking(_tops),
                         ],
-                        if (_trending.isNotEmpty) ...[
-                          _sectionTitle(t('Tendencias en Nali', 'Trending on Nali')),
-                          _hList(_trending),
-                          const SizedBox(height: 22),
+                        if (_discover.isNotEmpty || _catalog.isNotEmpty) ...[
+                          _sectionTitle(t('Explorar', 'Explore')),
+                          _hList(_dedup([..._discover, ..._catalog])),
                         ],
-                        if (_discover.isNotEmpty) ...[
-                          _sectionTitle(t('Descubre música', 'Discover music')),
-                          _hList(_discover),
-                          const SizedBox(height: 22),
-                        ],
-                        if (_catalog.isNotEmpty) ...[
-                          _sectionTitle(t('Catálogo de Nali', 'Nali catalog')),
-                          _hList(_catalog),
-                          const SizedBox(height: 22),
-                        ],
-                        if (_catalog.isEmpty && _discover.isEmpty && _forYou.isEmpty && _recent.isEmpty && _trending.isEmpty)
+                        if (_catalog.isEmpty && _discover.isEmpty && _recent.isEmpty)
                           _homeEmptyState(),
                         // Followed artists only
                         if (_tops.isNotEmpty) ...[
