@@ -30,4 +30,20 @@ class NaliMotion {
   static const Curve entrance = Curves.easeOutCubic;
   static const Curve settle = Curves.easeOutBack;
   static const Curve dismiss = Curves.easeInCubic;
+
+  static const Curve liquid = SpringCurve(bouncySpring, 0.6);
+  static const Curve smooth = SpringCurve(standardSpring, 0.5);
+}
+
+/// Convierte un resorte físico en una curva (puede sobrepasar 1.0).
+class SpringCurve extends Curve {
+  const SpringCurve(this.spring, this.seconds);
+  final SpringDescription spring;
+  final double seconds;
+
+  @override
+  double transformInternal(double t) {
+    final sim = SpringSimulation(spring, 0, 1, 0);
+    return sim.x(t * seconds) + t * (1 - sim.x(seconds));
+  }
 }
