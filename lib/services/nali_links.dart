@@ -100,7 +100,12 @@ class NaliSharedLink {
               ? segments.first
               : '';
       if (kind.isEmpty || id.isEmpty) return null;
-      return NaliSharedLink(kind: kind, id: id);
+      return NaliSharedLink(
+        kind: kind,
+        id: id,
+        start: int.tryParse(incoming.queryParameters['start'] ?? ''),
+        end: int.tryParse(incoming.queryParameters['end'] ?? ''),
+      );
     }
 
     final segments =
