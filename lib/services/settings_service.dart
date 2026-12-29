@@ -29,14 +29,25 @@ class SettingsService extends ChangeNotifier {
   /// Android system Picture-in-Picture; disabled by default.
   bool pictureInPictureEnabled = false;
 
+  /// Cada perfil recorta el desenfoque sin llegar a quitar el cristal.
   double get effectiveGlassBlur {
-    if (performanceProfile == 'ultra_low' || performanceProfile == 'low') return 0;
-    if (performanceProfile == 'balanced') return glassBlur.clamp(0, 18).toDouble();
-    if (performanceProfile == 'ultra') return glassBlur.clamp(0, 48).toDouble();
-    return glassBlur.clamp(0, 48).toDouble();
+    final limit = switch (performanceProfile) {
+      'ultra_low' => 6.0,
+      'low' => 10.0,
+      'high' => 30.0,
+      'ultra' => 44.0,
+      _ => 18.0,
+    };
+    return glassBlur.clamp(0, limit).toDouble();
   }
 
-  bool get effectiveReduceAnimations => reduceAnimations || performanceProfile == 'low' || performanceProfile == 'ultra_low';
+  /// Lente en los bordes del cristal (requiere Impeller).
+  bool get refractionEnabled =>
+      flag('ui_refraction', def: true) &&
+      performanceProfile != 'ultra_low' &&
+      performanceProfile != 'low';
+
+  bool get effectiveReduceAnimations => reduceAnimations || performanceProfile == 'ultra_low';
   bool get allowExpensiveEffects => performanceProfile == 'high' || performanceProfile == 'ultra';
 
   void _applyPerformanceBudget() {
@@ -168,6 +179,7 @@ class SettingsService extends ChangeNotifier {
 
   static const catalog = <Map<String, String>>[
     {'id': 'ui_liquid_glass', 'cat': 'appearance', 'es': 'Liquid Glass', 'en': 'Liquid Glass'},
+    {'id': 'ui_refraction', 'cat': 'appearance', 'es': 'Refracción del cristal', 'en': 'Glass refraction'},
     {'id': 'ui_amoled', 'cat': 'appearance', 'es': 'Tema AMOLED', 'en': 'AMOLED theme'},
     {'id': 'ui_reduce_anim', 'cat': 'appearance', 'es': 'Reducir animaciones', 'en': 'Reduce animations'},
     {'id': 'ui_mini_player', 'cat': 'appearance', 'es': 'Mini player', 'en': 'Mini player'},
@@ -197,7 +209,8 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    themeModePreference = p.getString('theme_mode') ?? 'dark';
+    // Las pantallas solo tienen diseño oscuro.
+    themeModePreference = 'dark';
     liquidGlassEnabled = p.getBool('lg_enabled') ?? true;
     glassOpacity = p.getDouble('lg_opacity') ?? 0.14;
     glassBlur = p.getDouble('lg_blur') ?? 18;
@@ -341,6 +354,7 @@ class SettingsService extends ChangeNotifier {
   bool _defaultFor(String id) {
     const on = {
       'ui_liquid_glass',
+      'ui_refraction',
       'ui_mini_player',
       'play_crossfade',
       'priv_history_local',
