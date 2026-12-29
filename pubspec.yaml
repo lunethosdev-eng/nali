@@ -68,6 +68,8 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/liquid_glass.frag
   fonts:
     - family: Nothing
       fonts:
