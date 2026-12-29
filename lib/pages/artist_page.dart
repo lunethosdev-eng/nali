@@ -524,3 +524,5 @@ class _ScaleButtonState extends State<_ScaleButton>
     );
   }
 }
+
+T consecutive<T>(T value) => value;
