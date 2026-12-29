@@ -17,6 +17,20 @@ class TopsService {
         DateTime.now().difference(_fetchedAt!) < const Duration(minutes: 15)) {
       return _cache.take(limit).toList();
     }
+    // Función agregada (nali_weekly_tops.sql): cuenta a todos los usuarios.
+    try {
+      final data = await SupabaseService.kokoro.rpc('weekly_tops');
+      final all = List<Map<String, dynamic>>.from(data as List);
+      if (all.isNotEmpty) {
+        _cache = all.where((r) => r['kind'] == 'song').toList();
+        artists = all.where((r) => r['kind'] == 'artist').toList();
+        await _addCatalog(_cache);
+        _fetchedAt = DateTime.now();
+        return _cache.take(limit).toList();
+      }
+    } catch (e) {
+      debugPrint('TopsService rpc: $e');
+    }
     try {
       final now = DateTime.now().toUtc();
       final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
@@ -29,22 +43,31 @@ class TopsService {
           .take(20)
           .toList();
 
-      final catalog = await SupabaseService.getSongs(limit: 500);
-      final byId = {for (final c in catalog) '${c['id']}': c};
-      for (final song in songs) {
-        final match = byId['${song['id']}'];
-        if (match != null) {
-          for (final e in match.entries) {
-            song.putIfAbsent(e.key, () => e.value);
-          }
-        }
-      }
+      await _addCatalog(songs);
       _cache = songs.take(50).toList();
       _fetchedAt = DateTime.now();
     } catch (e) {
       debugPrint('TopsService: $e');
     }
     return _cache.take(limit).toList();
+  }
+
+  Future<void> _addCatalog(List<Map<String, dynamic>> songs) async {
+    try {
+      final catalog = await SupabaseService.getSongs(limit: 500);
+      final byId = {for (final c in catalog) '${c['id']}': c};
+      for (final song in songs) {
+        song['id'] = '${song['id'] ?? song['song_id'] ?? ''}';
+        final match = byId[song['id']];
+        if (match != null) {
+          for (final e in match.entries) {
+            song.putIfAbsent(e.key, () => e.value);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('TopsService catalog: $e');
+    }
   }
 
   Future<List<Map<String, dynamic>>> _plays(DateTime from, DateTime to) async {
