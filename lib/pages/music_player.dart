@@ -1069,12 +1069,15 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
         _shuffleOn = pc.shuffleMode;
 
         // ── Vista de Letras estilo Apple Music ─────────────────────────────
+        Widget? lyricsLayer;
         if (_lyricsMode) {
-          return AnimatedBuilder(
+          lyricsLayer = AnimatedBuilder(
             animation: _lyricsAnim,
             builder: (context, _) {
               final tAnim = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_lyricsAnim.value);
-              return Scaffold(
+              return Opacity(
+                opacity: tAnim.clamp(0.0, 1.0),
+                child: Scaffold(
                 backgroundColor: Colors.transparent,
                 body: Stack(
                   fit: StackFit.expand,
@@ -1101,7 +1104,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                     ),
                     SafeArea(
                       child: Transform.translate(
-                      offset: Offset(0, 56 * (1 - tAnim)),
+                      offset: Offset(0, 28 * (1 - tAnim)),
                       child: Opacity(
                         opacity: tAnim,
                         child: Column(
@@ -1261,7 +1264,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                     ),
                   ],
                 ),
-              );
+              ));
             },
           );
         }
@@ -1272,7 +1275,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
         final contentFade = (1.0 - dragT * 0.85).clamp(0.15, 1.0);
         final scrimOpacity = (0.94 * (1.0 - Curves.easeIn.transform(dragT))).clamp(0.0, 0.94);
 
-        return Stack(
+        final Widget playerView = Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(
@@ -1478,7 +1481,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                                       ),
                                     ),
                                     GestureDetector(
-                                      key: _moreButtonKey,
+                                      key: _lyricsMode ? null : _moreButtonKey,
                                       onTap: _showMoreMenu,
                                       child: Container(
                                         width: 30,
@@ -1596,6 +1599,13 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                 ),
               ),
             ),
+          ],
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            playerView,
+            if (lyricsLayer != null) lyricsLayer,
           ],
         );
       },
