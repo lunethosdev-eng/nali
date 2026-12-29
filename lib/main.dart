@@ -194,6 +194,11 @@ class _NaliAppState extends State<NaliApp> {
   void _listenAuthChanges() {
     _authSubscription =
         SupabaseService.kokoro.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedIn) {
+        // Enlace abierto sin sesión: continuar después del login.
+        Future<void>.delayed(const Duration(seconds: 1), _finishBoot);
+      }
+
       if (data.event == AuthChangeEvent.signedIn ||
           data.event == AuthChangeEvent.tokenRefreshed) {
         unawaited(
@@ -271,6 +276,10 @@ class _NaliAppState extends State<NaliApp> {
     final link = NaliSharedLink.parse(uri);
     if (link == null || !_handledLinks.add(uri.toString())) return;
 
+    // Esperar a que _BootGate termine; si no, su pushReplacement
+    // reemplaza la pantalla que abre el enlace.
+    await _bootDone.future;
+
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final navigator = _naliNavigatorKey.currentState;
       if (navigator == null) return;
@@ -331,9 +340,14 @@ class _NaliAppState extends State<NaliApp> {
           return;
         }
 
+        if (link.kind == 'profile') {
+          navigator.push(MaterialPageRoute<void>(
+            builder: (_) => ProfileViewScreen(userId: link.id),
+          ));
+          return;
+        }
+
         final label = switch (link.kind) {
-          'profile' =>
-            'El perfil compartido todavía no tiene una pantalla pública Flutter conectada.',
           'artist' =>
             'El identificador de artista todavía no tiene un repositorio público conectado.',
           'album' =>
@@ -486,6 +500,15 @@ class _NaliAppState extends State<NaliApp> {
           return content;
         },
         initialRoute: '/boot',
+        // Un enlace compartido (#/song/ID) llega como ruta inicial y no existe
+        // en `routes`: sin esto la pantalla queda en negro. Siempre arrancamos
+        // en /boot y _handleIncomingUri abre el contenido después.
+        onGenerateInitialRoutes: (_) => [
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/boot'),
+            builder: (_) => const _BootGate(),
+          ),
+        ],
         routes: {
           '/boot': (context) => const _BootGate(),
           '/welcome': (context) => const WelcomeScreen(),
@@ -565,6 +588,12 @@ class SlideUpPageRoute<T> extends PageRouteBuilder<T> {
         );
 }
 
+final Completer<void> _bootDone = Completer<void>();
+
+void _finishBoot() {
+  if (!_bootDone.isCompleted) _bootDone.complete();
+}
+
 class _BootGate extends StatefulWidget {
   const _BootGate();
 
@@ -579,6 +608,11 @@ class _BootGateState extends State<_BootGate> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _go());
+  }
+
+  void _enter(BuildContext context, String route) {
+    Navigator.pushReplacementNamed(context, route);
+    if (route == '/firstpage') _finishBoot();
   }
 
   Future<void> _go() async {
@@ -622,11 +656,12 @@ class _BootGateState extends State<_BootGate> {
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _naliNavigatorKey.currentState?.pushNamed(pending);
+          if (SupabaseService.isLoggedIn) _finishBoot();
         });
         return;
       }
 
-      Navigator.pushReplacementNamed(
+      _enter(
         context,
         SupabaseService.isLoggedIn ? '/firstpage' : '/auth',
       );
@@ -635,7 +670,7 @@ class _BootGateState extends State<_BootGate> {
       if (!mounted) return;
       // Preferir entrar a welcome/auth antes que quedarse en error permanente.
       try {
-        Navigator.pushReplacementNamed(context, '/auth');
+        _enter(context, '/auth');
         return;
       } catch (_) {
         setState(() => _error = 'No se pudo iniciar Nali: $e');
