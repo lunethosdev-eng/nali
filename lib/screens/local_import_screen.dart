@@ -134,11 +134,17 @@ class _LocalImportScreenState extends State<LocalImportScreen> {
       builder: (context, _) {
         final tracks = LocalMusicService.instance.tracks;
         return Scaffold(
-          backgroundColor: const Color(0xFF0C0C0E),
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            title: Text(t('Música local', 'Local music')),
-            actions: [
+          backgroundColor: Colors.black,
+          body: CustomScrollView(
+            physics: const BouncingScrollPhysics(),
+            slivers: [
+              SliverAppBar.large(
+                backgroundColor: Colors.black,
+                surfaceTintColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                title: Text(t('Música local', 'Local music'),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                actions: [
               if (_selectMode) ...[
                 IconButton(
                   tooltip: t('Reproducir', 'Play'),
@@ -165,47 +171,32 @@ class _LocalImportScreenState extends State<LocalImportScreen> {
                   icon: const Icon(Icons.checklist_rtl),
                 ),
             ],
-          ),
-          body: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Row(
-                  children: [
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                sliver: SliverList.list(children: [
+                  Row(children: [
                     Expanded(
-                      child: _actionChip(
-                        Icons.audio_file_outlined,
-                        t('Elegir canciones', 'Pick songs'),
-                        _busy ? null : _pickFiles,
-                      ),
-                    ),
+                        child: _actionChip(Icons.add_rounded,
+                            t('Canciones', 'Songs'), _busy ? null : _pickFiles)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _actionChip(
-                        Icons.folder_open_outlined,
-                        t('Elegir carpeta', 'Pick folder'),
-                        _busy ? null : _pickFolder,
-                      ),
+                        child: _actionChip(Icons.folder_rounded,
+                            t('Carpeta', 'Folder'), _busy ? null : _pickFolder)),
+                  ]),
+                  if (_busy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(color: Color(0xfffc3c44)),
                     ),
-                  ],
-                ),
-              ),
-              if (_busy)
-                const LinearProgressIndicator(
-                  color: Color(0xfffc3c44),
-                  backgroundColor: Colors.white12,
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Row(
-                  children: [
-                    Text(
-                      t('${tracks.length} canciones', '${tracks.length} tracks'),
-                      style: TextStyle(
-                          color: Colors.white.withOpacity(0.5), fontSize: 13),
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(
+                      child: Text(
+                          t('${tracks.length} canciones', '${tracks.length} tracks'),
+                          style: const TextStyle(color: Colors.white54)),
                     ),
-                    const Spacer(),
-                    if (tracks.isNotEmpty)
+                    if (tracks.isNotEmpty) ...[
                       TextButton(
                         onPressed: () async {
                           final ok = await showDialog<bool>(
@@ -238,93 +229,105 @@ class _LocalImportScreenState extends State<LocalImportScreen> {
                         child: Text(t('Vaciar', 'Clear'),
                             style: const TextStyle(color: Colors.white38)),
                       ),
-                  ],
-                ),
+                      IconButton(
+                        tooltip: t('Aleatorio', 'Shuffle'),
+                        color: Colors.white,
+                        icon: const Icon(Icons.shuffle_rounded),
+                        onPressed: () => PlayerController.instance.playPlaylist(
+                            List<Map<String, dynamic>>.from(tracks)..shuffle()),
+                      ),
+                      IconButton.filled(
+                        style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xfffc3c44)),
+                        icon: const Icon(Icons.play_arrow_rounded,
+                            color: Colors.white),
+                        onPressed: () =>
+                            PlayerController.instance.playPlaylist(tracks),
+                      ),
+                    ],
+                  ]),
+                ]),
               ),
-              Expanded(
-                child: tracks.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child: Text(
-                            t(
-                              'Elige canciones o carpetas del almacenamiento. No se importan todas a la fuerza: tú decides cuáles.',
-                              'Pick songs or folders from storage. Nothing is bulk-forced — you choose what to import.',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                color: Colors.white.withOpacity(0.45),
-                                height: 1.4),
+              if (tracks.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.library_music_rounded,
+                          size: 72, color: Colors.white24),
+                      const SizedBox(height: 16),
+                      Text(t('Tu música, aquí', 'Your music, here'),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: tracks.length,
+                  itemBuilder: (context, i) {
+                    final track = tracks[i];
+                    final id = '${track['id'] ?? ''}';
+                    final selected = _selected.contains(id);
+                    return TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 420),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, child) => Opacity(
+                          opacity: v,
+                          child: Transform.translate(
+                              offset: Offset(0, 18 * (1 - v)), child: child)),
+                      child: ListTile(
+                        contentPadding:
+                            const EdgeInsets.only(left: 20, right: 8),
+                        selected: selected,
+                        leading: AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? const Color(0xfffc3c44)
+                                : const Color(0xFF1C1C1E),
+                            borderRadius:
+                                BorderRadius.circular(selected ? 24 : 10),
                           ),
+                          child: Icon(
+                              selected
+                                  ? Icons.check_rounded
+                                  : Icons.music_note_rounded,
+                              color: Colors.white70),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 40),
-                        itemCount: tracks.length,
-                        itemBuilder: (ctx, i) {
-                          final track = tracks[i];
-                          final id = (track['id'] ?? '').toString();
-                          final selected = _selected.contains(id);
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: LiquidGlass(
-                              blur: 16,
-                              opacity: 0.08,
-                              borderRadius: BorderRadius.circular(12),
-                              child: ListTile(
-                                onTap: () {
-                                  if (_selectMode) {
-                                    _toggleSelect(id);
-                                  } else {
-                                    PlayerController.instance.playSong(track);
-                                  }
-                                },
-                                onLongPress: () {
-                                  HapticFeedback.mediumImpact();
-                                  if (_selectMode) {
-                                    _toggleSelect(id);
-                                  } else {
-                                    _showItemMenu(track);
-                                  }
-                                },
-                                leading: _selectMode
-                                    ? Icon(
-                                        selected
-                                            ? Icons.check_circle
-                                            : Icons.circle_outlined,
-                                        color: selected
-                                            ? const Color(0xfffc3c44)
-                                            : Colors.white38,
-                                      )
-                                    : const Icon(Icons.music_note,
-                                        color: Colors.white54),
-                                title: Text(
-                                  track['title'] ?? '',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                subtitle: Text(
-                                  track['path'] ?? track['artist'] ?? '',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: Colors.white.withOpacity(0.4),
-                                      fontSize: 11),
-                                ),
-                                trailing: _selectMode
-                                    ? null
-                                    : IconButton(
-                                        icon: const Icon(Icons.more_vert,
-                                            color: Colors.white38),
-                                        onPressed: () => _showItemMenu(track),
-                                      ),
+                        title: Text('${track['title'] ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text('${track['artist'] ?? ''}',
+                            maxLines: 1,
+                            style: const TextStyle(color: Colors.white54)),
+                        trailing: _selectMode
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.more_horiz_rounded,
+                                    color: Colors.white38),
+                                onPressed: () => _showItemMenu(track),
                               ),
-                            ),
-                          );
+                        onTap: () => _selectMode
+                            ? _toggleSelect(id)
+                            : PlayerController.instance
+                                .playPlaylist(tracks, startIndex: i),
+                        onLongPress: () {
+                          HapticFeedback.mediumImpact();
+                          _selectMode ? _toggleSelect(id) : _showItemMenu(track);
                         },
                       ),
-              ),
+                    );
+                  },
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 140)),
             ],
           ),
         );
