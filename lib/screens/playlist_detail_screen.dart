@@ -1,3 +1,4 @@
+import 'package:nali/widgets/nali_prompt.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
@@ -193,25 +194,12 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       });
 
   Future<void> _rename() async {
-    final controller = TextEditingController(text: _name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xff1c1c1e),
-        title: Text(t('Nombre', 'Name'), style: const TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('Cancelar', 'Cancel'))),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: Text(t('Guardar', 'Save'))),
-        ],
-      ),
+    final name = await naliPrompt(
+      context,
+      title: t('Nombre', 'Name'),
+      initial: _name,
+      cancel: t('Cancelar', 'Cancel'),
+      save: t('Guardar', 'Save'),
     );
     if (name == null || name.isEmpty) return;
     await _guard(() => PlaylistStore.update(_playlist, {'name': name}));
