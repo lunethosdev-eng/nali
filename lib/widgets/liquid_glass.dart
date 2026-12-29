@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -108,7 +109,9 @@ class LiquidGlass extends StatelessWidget {
 
     // Con lente, un blur fuerte borraría la distorsión: se usa mucho menos.
     final refracts = s.refractionEnabled && LiquidGlassShader.available;
-    final blurSigma = refracts ? (sigma * 0.25).clamp(0.6, 6.0) : sigma;
+    final webLens = kIsWeb && s.refractionEnabled;
+    final blurSigma =
+        refracts || webLens ? (sigma * 0.25).clamp(0.6, 6.0) : sigma;
 
     ui.ImageFilter? filter;
     if (sigma >= 0.5) {
@@ -147,7 +150,25 @@ class LiquidGlass extends StatelessWidget {
                     maxHeight: profile == 'balanced' ? 96 : double.infinity,
                     child: surface,
                   )
-                : BackdropFilter(filter: filter, child: surface),
+                : webLens
+                    ? Stack(children: [
+                        // Web no admite shaders de fondo: lente por aumento.
+                        Positioned.fill(
+                          child: LayoutBuilder(
+                            builder: (_, c) => c.maxHeight > 120
+                                ? const SizedBox()
+                                : RawMagnifier(
+                                    size: c.biggest,
+                                    magnificationScale: 1.08,
+                                    decoration: MagnifierDecoration(
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: radius)),
+                                  ),
+                          ),
+                        ),
+                        BackdropFilter(filter: filter, child: surface),
+                      ])
+                    : BackdropFilter(filter: filter, child: surface),
       ),
     );
   }
@@ -161,6 +182,42 @@ class LiquidGlass extends StatelessWidget {
 }
 
 /// Carga del shader una sola vez. Llamar en main() antes de runApp.
+/// Gota transparente que refracta lo que tiene debajo.
+class LiquidLens extends StatelessWidget {
+  const LiquidLens({super.key, required this.size, required this.child});
+  final Size size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = size.shortestSide / 2;
+    final enabled = SettingsService.instance.refractionEnabled;
+    if (enabled && LiquidGlassShader.available) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(r),
+        child: _LensBackdrop(
+          base: ui.ImageFilter.blur(sigmaX: 0.2, sigmaY: 0.2),
+          radius: r,
+          chroma: 0.08,
+          maxHeight: double.infinity,
+          child: child,
+        ),
+      );
+    }
+    return Stack(fit: StackFit.expand, children: [
+      if (enabled)
+        RawMagnifier(
+          size: size,
+          magnificationScale: 1.14,
+          decoration: MagnifierDecoration(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(r))),
+        ),
+      child,
+    ]);
+  }
+}
+
 class LiquidGlassShader {
   static ui.FragmentProgram? _program;
 
