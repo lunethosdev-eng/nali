@@ -44,6 +44,24 @@ class SpotifyWebImportService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Guarda cambios (nombre, portada, orden) de una playlist local.
+  Future<bool> updateImported(String id, Map<String, dynamic> patch) async {
+    await load();
+    final i = imported.indexWhere(
+        (p) => '${p['id']}' == id || '${p['supabase_id']}' == id);
+    if (i < 0) return false;
+    imported[i] = {...imported[i], ...patch};
+    await _saveImported();
+    return true;
+  }
+
+  Future<void> removeImported(String id) async {
+    await load();
+    imported.removeWhere(
+        (p) => '${p['id']}' == id || '${p['supabase_id']}' == id);
+    await _saveImported();
+  }
+
   /// oEmbed: title + thumbnail for a public playlist URL (no track list).
   Future<Map<String, String>?> oEmbed(String playlistUrl) async {
     try {
