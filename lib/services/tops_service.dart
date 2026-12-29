@@ -7,81 +7,84 @@ class TopsService {
   static final instance = TopsService._();
 
   List<Map<String, dynamic>> _cache = [];
+  List<Map<String, dynamic>> artists = [];
   DateTime? _fetchedAt;
 
+  /// Ranking real: reproducciones de la última semana completa (lun-dom, UTC).
+  /// Si aún no hay datos, usa la semana en curso. Nunca datos estáticos.
   Future<List<Map<String, dynamic>>> topSongs({int limit = 20}) async {
-    if (_cache.isNotEmpty &&
-        _fetchedAt != null &&
-        DateTime.now().difference(_fetchedAt!) < const Duration(minutes: 8)) {
+    if (_fetchedAt != null &&
+        DateTime.now().difference(_fetchedAt!) < const Duration(minutes: 15)) {
       return _cache.take(limit).toList();
     }
     try {
-      // Prefer aggregated plays table if it exists.
-      try {
-        final plays = await SupabaseService.kokoro
-            .from('song_plays')
-            .select('song_id, title, artist')
-            .limit(400);
-        final counts = <String, Map<String, dynamic>>{};
-        for (final row in List<Map<String, dynamic>>.from(plays as List)) {
-          final id = (row['song_id'] ?? row['title'] ?? '').toString();
-          if (id.isEmpty) continue;
-          final entry = counts.putIfAbsent(id, () => {
-                'id': id,
+      final now = DateTime.now().toUtc();
+      final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
+      var rows = await _plays(monday.subtract(const Duration(days: 7)), monday);
+      if (rows.isEmpty) rows = await _plays(monday, now);
+
+      final songs = _rank(rows, (r) => '${r['title']}|${r['artist']}');
+      artists = _rank(rows, (r) => '${r['artist'] ?? ''}')
+          .where((a) => '${a['artist']}'.isNotEmpty)
+          .take(20)
+          .toList();
+
+      final catalog = await SupabaseService.getSongs(limit: 500);
+      final byId = {for (final c in catalog) '${c['id']}': c};
+      for (final song in songs) {
+        final match = byId['${song['id']}'];
+        if (match != null) {
+          for (final e in match.entries) {
+            song.putIfAbsent(e.key, () => e.value);
+          }
+        }
+      }
+      _cache = songs.take(50).toList();
+      _fetchedAt = DateTime.now();
+    } catch (e) {
+      debugPrint('TopsService: $e');
+    }
+    return _cache.take(limit).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _plays(DateTime from, DateTime to) async {
+    final all = <Map<String, dynamic>>[];
+    for (var page = 0; page < 20; page++) {
+      final data = await SupabaseService.kokoro
+          .from('song_plays')
+          .select('song_id, title, artist, user_id')
+          .gte('created_at', from.toIso8601String())
+          .lt('created_at', to.toIso8601String())
+          .order('created_at')
+          .range(page * 1000, page * 1000 + 999);
+      final chunk = List<Map<String, dynamic>>.from(data as List);
+      all.addAll(chunk);
+      if (chunk.length < 1000) break;
+    }
+    return all;
+  }
+
+  List<Map<String, dynamic>> _rank(List<Map<String, dynamic>> rows,
+      String Function(Map<String, dynamic>) keyOf) {
+    final out = <String, Map<String, dynamic>>{};
+    final listeners = <String, Set<String>>{};
+    for (final row in rows) {
+      final key = keyOf(row).toLowerCase();
+      final e = out.putIfAbsent(
+          key,
+          () => {
+                'id': '${row['song_id'] ?? ''}',
                 'title': row['title'] ?? 'Track',
                 'artist': row['artist'] ?? '',
                 'play_count': 0,
               });
-          entry['play_count'] = (entry['play_count'] as int) + 1;
-        }
-        final ranked = counts.values.toList()
-          ..sort((a, b) =>
-              (b['play_count'] as int).compareTo(a['play_count'] as int));
-        if (ranked.isNotEmpty) {
-          // Merge covers from catalog when possible.
-          final catalog = await SupabaseService.getSongs(limit: 120);
-          final byId = {
-            for (final s in catalog) (s['id'] ?? '').toString(): s,
-          };
-          final byTitle = {
-            for (final s in catalog)
-              '${s['title']}|${s['artist']}'.toLowerCase(): s,
-          };
-          for (final r in ranked) {
-            final match = byId[r['id']?.toString()] ??
-                byTitle['${r['title']}|${r['artist']}'.toLowerCase()];
-            if (match != null) {
-              r['cover_url'] = match['cover_url'];
-              r['audio_url'] = match['audio_url'];
-              r['provider'] = match['provider'] ?? match['source'] ?? 'supabase';
-              r.addAll(Map<String, dynamic>.from(match)
-                ..removeWhere((k, _) => r.containsKey(k) && r[k] != null));
-            }
-          }
-          _cache = ranked;
-          _fetchedAt = DateTime.now();
-          return ranked.take(limit).toList();
-        }
-      } catch (e) {
-        debugPrint('TopsService song_plays: $e');
-      }
-
-      final songs = await SupabaseService.getSongs(limit: 100);
-      songs.sort((a, b) {
-        final pa = (a['play_count'] is num)
-            ? (a['play_count'] as num).toInt()
-            : int.tryParse('${a['play_count'] ?? 0}') ?? 0;
-        final pb = (b['play_count'] is num)
-            ? (b['play_count'] as num).toInt()
-            : int.tryParse('${b['play_count'] ?? 0}') ?? 0;
-        return pb.compareTo(pa);
-      });
-      _cache = songs;
-      _fetchedAt = DateTime.now();
-      return songs.take(limit).toList();
-    } catch (e) {
-      debugPrint('TopsService: $e');
-      return const [];
+      e['play_count'] = (e['play_count'] as int) + 1;
+      final users = listeners.putIfAbsent(key, () => <String>{});
+      if (row['user_id'] != null) users.add('${row['user_id']}');
+      e['listeners'] = users.length;
     }
+    return out.values.toList()
+      ..sort((a, b) =>
+          (b['play_count'] as int).compareTo(a['play_count'] as int));
   }
 }
