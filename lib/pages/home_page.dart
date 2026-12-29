@@ -33,6 +33,7 @@ class _HomePageState extends State<HomePage> {
   final _spotCtrl = PageController(viewportFraction: 0.72);
   bool _collapsed = false;
   List<Map<String, dynamic>> _forYou = [];
+  static final Set<String> _shownForYou = <String>{};
   List<Map<String, dynamic>> _catalog = [];
   List<Map<String, dynamic>> _discover = [];
   List<Map<String, dynamic>> _trending = [];
@@ -112,7 +113,31 @@ class _HomePageState extends State<HomePage> {
           (song['artist'] ?? '').toString().toLowerCase().contains(artist.toLowerCase())));
       }
     }
-    forYou = _dedup(forYou);
+    // Variedad: otros artistas cada vez, fuentes externas y sin repetir.
+    final artists = List<String>.from(topArtists)..shuffle();
+    for (final artist in artists.take(2)) {
+      try {
+        final found = await UnifiedSearchService.instance
+            .search(artist, limitPerProvider: 8)
+            .timeout(const Duration(seconds: 8));
+        forYou.addAll(found.all);
+      } catch (_) {}
+    }
+    forYou = _dedup([...forYou, ..._discover])..shuffle();
+    String keyOf(Map<String, dynamic> s) =>
+        '${s['title']}|${s['artist']}'.toLowerCase();
+    final perArtist = <String, int>{};
+    final fresh = <Map<String, dynamic>>[];
+    final seen = <Map<String, dynamic>>[];
+    for (final song in forYou) {
+      final a = (song['artist'] ?? '').toString().toLowerCase();
+      if ((perArtist[a] ?? 0) >= 2) continue;
+      perArtist[a] = (perArtist[a] ?? 0) + 1;
+      (_shownForYou.contains(keyOf(song)) ? seen : fresh).add(song);
+    }
+    forYou = [...fresh, ...seen].take(20).toList();
+    if (_shownForYou.length > 120) _shownForYou.clear();
+    _shownForYou.addAll(forYou.map(keyOf));
 
     final allTimeCounts = <String, int>{};
     final dailyCounts = <String, int>{};
