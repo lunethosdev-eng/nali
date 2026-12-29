@@ -1,8 +1,10 @@
-import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nali/services/nali_links.dart';
-import 'package:nali/widgets/liquid_glass.dart';
+import 'package:nali/widgets/liquid_sheet.dart';
+import 'package:nali/services/playlist_store.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/services/spotify_web_import_service.dart';
@@ -102,216 +104,186 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
   Future<void> _create() async {
     final nameCtrl = TextEditingController();
     XFile? cover;
-    File? coverFile;
-    await showModalBottomSheet(
+    Uint8List? preview;
+    var saving = false;
+    await showLiquidSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: LiquidGlass(
-            blur: 28,
-            opacity: 0.14,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-            child: StatefulBuilder(
-              builder: (ctx, setModal) {
-                return Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(t('Nueva playlist', 'New playlist'),
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 14),
-                      GestureDetector(
-                        onTap: () async {
-                          final f = await ImagePicker().pickImage(source: ImageSource.gallery);
-                          if (f != null) {
-                            setModal(() {
-                              cover = f;
-                              coverFile = File(f.path);
-                            });
-                          }
-                        },
-                        child: Container(
-                          height: 96,
-                          width: 96,
-                          decoration: BoxDecoration(
-                            color: Colors.white12,
-                            borderRadius: BorderRadius.circular(12),
-                            image: coverFile != null
-                                ? DecorationImage(image: FileImage(coverFile!), fit: BoxFit.cover)
-                                : null,
-                          ),
-                          child: coverFile == null
-                              ? const Icon(Icons.add_photo_alternate, color: Colors.white38, size: 36)
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: nameCtrl,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: t('Nombre', 'Name'),
-                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
-                          filled: true,
-                          fillColor: Colors.white.withOpacity(0.06),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xfffc3c44),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: () async {
-                            final name = nameCtrl.text.trim();
-                            if (name.isEmpty) return;
-                            final uid = SupabaseService.currentUser?.id;
-                            if (uid == null) return;
-                            String? coverUrl;
-                            try {
-                              if (coverFile != null) {
-                                final path =
-                                    'playlist_covers/$uid/${DateTime.now().millisecondsSinceEpoch}.jpg';
-                                await SupabaseService.kokoro.storage.from('avatars').upload(path, coverFile!);
-                                coverUrl =
-                                    SupabaseService.kokoro.storage.from('avatars').getPublicUrl(path);
-                              }
-                              await SupabaseService.kokoro.from('playlists').insert({
-                                'user_id': uid,
-                                'name': name,
-                                if (coverUrl != null) 'cover_url': coverUrl,
-                              });
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              await _load();
-                            } catch (e) {
-                              if (ctx.mounted) {
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(content: Text('$e')),
-                                );
-                              }
-                            }
-                          },
-                          child: Text(t('Crear', 'Create'),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                );
+      maxHeightFactor: .7,
+      child: StatefulBuilder(builder: (ctx, setModal) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            GestureDetector(
+              onTap: () async {
+                final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 88);
+                if (f == null) return;
+                final bytes = await f.readAsBytes();
+                if (ctx.mounted) setModal(() { cover = f; preview = bytes; });
               },
+              child: Container(
+                width: 150, height: 150,
+                decoration: BoxDecoration(
+                  color: Colors.white10,
+                  borderRadius: BorderRadius.circular(16),
+                  image: preview == null ? null : DecorationImage(image: MemoryImage(preview!), fit: BoxFit.cover),
+                ),
+                child: preview == null ? const Icon(Icons.add_a_photo_outlined, color: Colors.white54, size: 36) : null,
+              ),
             ),
-          ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: nameCtrl,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600),
+              decoration: InputDecoration(
+                hintText: t('Nombre de la playlist', 'Playlist name'),
+                hintStyle: const TextStyle(color: Colors.white38),
+                border: InputBorder.none,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44), padding: const EdgeInsets.symmetric(vertical: 15)),
+                onPressed: saving ? null : () async {
+                  final name = nameCtrl.text.trim();
+                  final uid = SupabaseService.currentUser?.id;
+                  if (name.isEmpty) return;
+                  if (uid == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('Inicia sesión para crear playlists.', 'Sign in to create playlists.'))));
+                    Navigator.pop(ctx);
+                    return;
+                  }
+                  setModal(() => saving = true);
+                  try {
+                    final url = cover == null ? null : await PlaylistStore.uploadCover(cover!);
+                    await SupabaseService.kokoro.from('playlists').insert({
+                      'user_id': uid,
+                      'name': name,
+                      'is_public': SettingsService.instance.playlistDefaultPrivacy == 'public',
+                      if (url != null) 'cover_url': url,
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    await _load();
+                  } catch (e) {
+                    if (ctx.mounted) setModal(() => saving = false);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                  }
+                },
+                child: Text(t('Crear', 'Create'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ]),
         );
-      },
+      }),
+    );
+  }
+
+  void _options(Map<String, dynamic> pl) {
+    Future<void> run(Future<void> Function() action) async {
+      try {
+        await action();
+        await _load();
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+
+    showLiquidSheet<void>(
+      context: context,
+      child: Builder(builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.photo_outlined, color: Colors.white),
+          title: Text(t('Cambiar portada', 'Change cover'), style: const TextStyle(color: Colors.white)),
+          onTap: () { Navigator.pop(ctx); run(() async { await PlaylistStore.changeCover(pl); }); },
+        ),
+        ListTile(
+          leading: const Icon(Icons.ios_share, color: Colors.white),
+          title: Text(t('Compartir', 'Share'), style: const TextStyle(color: Colors.white)),
+          onTap: () {
+            Navigator.pop(ctx);
+            NaliLinks.share('${pl['name']}', NaliLinks.playlist('${pl['id']}'),
+                description: t('Escucha esta playlist en Nali', 'Listen to this playlist on Nali'));
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_outline, color: Color(0xfffc3c44)),
+          title: Text(t('Eliminar playlist', 'Delete playlist'), style: const TextStyle(color: Color(0xfffc3c44))),
+          onTap: () async {
+            Navigator.pop(ctx);
+            final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+              title: Text(t('¿Eliminar "${pl['name']}"?', 'Delete "${pl['name']}"?')),
+              content: Text(t('No se puede deshacer.', 'This cannot be undone.')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t('Cancelar', 'Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(d, true), child: Text(t('Eliminar', 'Delete'))),
+              ],
+            ));
+            if (ok != true) return;
+            run(() async {
+              if (SupabaseService.currentUser != null) {
+                await SupabaseService.kokoro.from('playlists').delete().eq('id', pl['id']);
+              }
+              await SpotifyWebImportService.instance.removeImported('${pl['id']}');
+            });
+          },
+        ),
+      ])),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = (width / 190).floor().clamp(2, 6);
+    final tile = (width - 40 - (columns - 1) * 14) / columns;
     return Scaffold(
-      backgroundColor: SettingsService.instance.amoled ? Colors.black : const Color(0xFF0C0C0E),
-      appBar: AppBar(
-        title: Text(t('Playlists', 'Playlists')),
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(onPressed: _create, icon: const Icon(Icons.add, color: Colors.white)),
+      backgroundColor: SettingsService.instance.amoled ? Colors.black : const Color(0xff0b0b0d),
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        slivers: [
+          SliverAppBar.large(
+            backgroundColor: const Color(0xff0b0b0d),
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            title: Text(t('Playlists', 'Playlists'), style: const TextStyle(fontWeight: FontWeight.w800)),
+            actions: [
+              IconButton(tooltip: t('Nueva', 'New'), onPressed: _create, icon: const Icon(Icons.add_rounded, color: Color(0xfffc3c44), size: 28)),
+            ],
+          ),
+          if (_loading)
+            const SliverFillRemaining(child: Center(child: CircularProgressIndicator(color: Color(0xfffc3c44))))
+          else if (_playlists.isEmpty)
+            SliverFillRemaining(
+              child: Center(child: FilledButton(onPressed: _create, child: Text(t('Crear tu primera playlist', 'Create your first playlist')))),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns, crossAxisSpacing: 14, mainAxisSpacing: 16, mainAxisExtent: tile + 46),
+                itemCount: _playlists.length,
+                itemBuilder: (_, i) {
+                  final pl = _playlists[i];
+                  return GestureDetector(
+                    onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => PlaylistDetailScreen(playlist: pl))).then((_) => _load()),
+                    onLongPress: () => _options(pl),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      playlistCover(pl['cover_url'], tile, radius: 12),
+                      const SizedBox(height: 7),
+                      Text('${pl['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 14.5)),
+                      Text(pl['is_public'] == true ? t('Pública', 'Public') : 'Playlist',
+                          style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+                    ]),
+                  );
+                },
+              ),
+            ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xfffc3c44)))
-          : _playlists.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(t('Crea tu primera playlist', 'Create your first playlist'),
-                          style: TextStyle(color: Colors.white.withOpacity(0.5))),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xfffc3c44)),
-                        onPressed: _create,
-                        child: Text(t('Crear playlist', 'Create playlist')),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _playlists.length,
-                  itemBuilder: (_, i) {
-                    final pl = _playlists[i];
-                    final cover = pl['cover_url'];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: LiquidGlass(
-                        blur: 14,
-                        opacity: 0.07,
-                        borderRadius: BorderRadius.circular(14),
-                        child: ListTile(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => PlaylistDetailScreen(playlist: pl),
-                              ),
-                            ).then((_) => _load());
-                          },
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: cover != null
-                                ? Image.network(
-                                    cover.toString(),
-                                    width: 52,
-                                    height: 52,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      width: 52,
-                                      height: 52,
-                                      color: Colors.white12,
-                                      child: const Icon(Icons.queue_music, color: Colors.white38),
-                                    ),
-                                  )
-                                : Container(
-                                    width: 52,
-                                    height: 52,
-                                    color: Colors.white12,
-                                    child: const Icon(Icons.queue_music, color: Colors.white38),
-                                  ),
-                          ),
-                          title: Text(pl['name'] ?? '',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.ios_share, color: Colors.white54, size: 20),
-                                onPressed: () {
-                                  final id = pl['id'] ?? '';
-                                  final name = pl['name'] ?? 'playlist';
-                                  if (id.toString().isNotEmpty) {
-                                    NaliLinks.share(name.toString(), NaliLinks.playlist(id.toString()),
-                                      description: t('Escucha esta playlist en Nali', 'Listen to this playlist on Nali'));
-                                  }
-                                },
-                              ),
-                              const Icon(Icons.chevron_right, color: Colors.white38),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
     );
   }
 }
