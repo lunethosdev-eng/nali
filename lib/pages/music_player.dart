@@ -249,7 +249,8 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
     super.initState();
     _lyricsAnim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 620),
+      reverseDuration: const Duration(milliseconds: 460),
     );
     _loadQueue();
     HeadphoneService.instance.start();
@@ -1076,7 +1077,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
             builder: (context, _) {
               final tAnim = const Cubic(0.22, 1.0, 0.36, 1.0).transform(_lyricsAnim.value);
               return Opacity(
-                opacity: tAnim.clamp(0.0, 1.0),
+                opacity: (tAnim * 1.6).clamp(0.0, 1.0),
                 child: Scaffold(
                 backgroundColor: Colors.transparent,
                 body: Stack(
@@ -1106,7 +1107,7 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                       child: Transform.translate(
                       offset: Offset(0, 28 * (1 - tAnim)),
                       child: Opacity(
-                        opacity: tAnim,
+                        opacity: (tAnim * 2.5).clamp(0.0, 1.0),
                         child: Column(
                           children: [
                             // Grabber
@@ -1126,13 +1127,27 @@ class _MusicPlayerState extends State<MusicPlayer> with TickerProviderStateMixin
                               padding: const EdgeInsets.fromLTRB(22, 4, 16, 12),
                               child: Row(
                                 children: [
-                                  ClipRRect(
+                                  // La portada grande viaja hasta la cabecera.
+                                  Builder(builder: (context) {
+                                    final w = MediaQuery.of(context).size.width;
+                                    final big = w * 0.82;
+                                    final k = 1 - tAnim;
+                                    return Transform.translate(
+                                      offset: Offset(((w - big) / 2 - 22) * k,
+                                          72 * k),
+                                      child: Transform.scale(
+                                        alignment: Alignment.topLeft,
+                                        scale: 1 + (big / 48 - 1) * k,
+                                        child: ClipRRect(
                                     borderRadius: BorderRadius.circular(8),
                                     child: cover != null
                                         ? Image.network(cover.toString(),
                                             width: 48, height: 48, fit: BoxFit.cover)
                                         : Container(width: 48, height: 48, color: Colors.white12),
                                   ),
+                                      ),
+                                    );
+                                  }),
                                   const SizedBox(width: 14),
                                   Expanded(
                                     child: Column(
