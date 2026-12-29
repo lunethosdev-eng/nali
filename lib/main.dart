@@ -369,7 +369,7 @@ class _NaliAppState extends State<NaliApp> {
             brightness: Brightness.light,
           ),
           fontFamily: SettingsService.instance.fontFamily,
-          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+          pageTransitionsTheme: PageTransitionsTheme(builders: {
             TargetPlatform.android: CupertinoPageTransitionsBuilder(),
             TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
             TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
@@ -388,7 +388,7 @@ class _NaliAppState extends State<NaliApp> {
             brightness: Brightness.dark,
           ),
           fontFamily: SettingsService.instance.fontFamily,
-          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+          pageTransitionsTheme: PageTransitionsTheme(builders: {
             TargetPlatform.android: CupertinoPageTransitionsBuilder(),
             TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
             TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
