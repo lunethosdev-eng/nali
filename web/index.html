@@ -68,11 +68,20 @@
       var m = location.hash.match(/^#\/(song|playlist|profile|artist|album|lyrics)\/([^\/?]+)(\?.*)?$/);
       if (!m || !/Android/i.test(navigator.userAgent)) return;
       var a = document.getElementById('nali-open-app');
-      a.href = 'intent://share/' + m[1] + '/' + m[2] + (m[3] || '') +
-        '#Intent;scheme=nali;package=com.pokke.app;S.browser_fallback_url=' +
-        encodeURIComponent(location.href) + ';end';
+      var path = m[1] + '/' + m[2] + (m[3] || '');
+      // En Chrome se usa intent://; en otros navegadores, el esquema nali://.
+      // Sin fallback ni package: ya estamos en la web y no hay que recargarla.
+      var ua = navigator.userAgent;
+      var chrome = /Chrome\//.test(ua) && !/; wv\)|Instagram|FBAN|FBAV|Line\//.test(ua);
+      a.href = chrome
+        ? 'intent://share/' + path + '#Intent;scheme=nali;end'
+        : 'nali://share/' + path;
       a.hidden = false;
-      a.onclick = function () { setTimeout(function () { a.hidden = true; }, 1500); };
+      a.onclick = function () {
+        setTimeout(function () {
+          if (!document.hidden) a.textContent = 'Si no abre, usa Chrome o instala la app';
+        }, 1800);
+      };
     })();
   </script>
   <div id="nali-loading" role="status" aria-live="polite">
