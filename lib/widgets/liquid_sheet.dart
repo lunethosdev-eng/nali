@@ -96,24 +96,50 @@ Future<T?> showLiquidDropMenu<T>({
               items.where((i) => i.dividerBefore).length * 12 +
               16)
           .clamp(0.0, screen.height - top - 16);
-      final w = from.width + (width - from.width) * tw;
-      final hh = from.height + (menuH - from.height) * th;
-      final right = from.right + (left + width - from.right) * tw;
-      final y = from.top + (top - from.top) * th;
-      return Stack(
+      var rect = Rect.fromLTWH(
+        from.right + (left + width - from.right) * tw -
+            (from.width + (width - from.width) * tw),
+        from.top + (top - from.top) * th,
+        from.width + (width - from.width) * tw,
+        from.height + (menuH - from.height) * th,
+      );
+      var radius = (30 - 12 * th).clamp(14.0, 30.0);
+      if (closing) {
+        // 1) el panel se junta en una gota bajo el botón; 2) el botón la absorbe.
+        final c = 1 - v;
+        final d = from.shortestSide * 0.82;
+        final drop = Rect.fromCenter(
+            center: from.center.translate(0, from.height * 0.95),
+            width: d,
+            height: d * 1.18);
+        final gather = Curves.easeInOutCubic.transform((c / 0.62).clamp(0.0, 1.0));
+        final sink = Curves.easeInCubic.transform(((c - 0.62) / 0.38).clamp(0.0, 1.0));
+        rect = Rect.lerp(
+            Rect.fromLTWH(left, top, width, menuH), drop, gather)!;
+        if (sink > 0) {
+          // Se estira como líquido mientras sube hacia el centro del botón.
+          final neck = 4 * sink * (1 - sink);
+          rect = Rect.fromCenter(
+            center: Offset.lerp(drop.center, from.center, sink)!,
+            width: d * (1 - 0.55 * sink - 0.18 * neck),
+            height: d * (1.18 - 0.75 * sink + 0.45 * neck),
+          );
+        }
+        radius = 18 + (rect.shortestSide / 2 - 18) * gather;
+      }
+      final menu = Stack(
         children: [
           Positioned(
-            left: right - w,
-            top: y,
-            width: w,
-            height: hh,
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
             child: Opacity(
-              opacity: (v * 8).clamp(0.0, 1.0),
+              opacity: (v * (closing ? 14 : 8)).clamp(0.0, 1.0),
               child: LiquidGlass(
                 blur: 40,
                 opacity: 0.18,
-                borderRadius: BorderRadius.circular(
-                    (30 - 12 * th).clamp(14.0, 30.0)),
+                borderRadius: BorderRadius.circular(radius),
                 enableSpecular: true,
                 elevation: 20,
                 child: OverflowBox(
@@ -123,7 +149,8 @@ Future<T?> showLiquidDropMenu<T>({
                   minHeight: menuH,
                   maxHeight: menuH,
                   child: Opacity(
-                    opacity: ((v - 0.3) / 0.5).clamp(0.0, 1.0),
+                    opacity: (closing ? (v - 0.65) / 0.35 : (v - 0.3) / 0.5)
+                        .clamp(0.0, 1.0),
                     child: Material(
                       color: Colors.transparent,
                       child: SingleChildScrollView(
@@ -137,8 +164,28 @@ Future<T?> showLiquidDropMenu<T>({
           ),
         ],
       );
+      // El hueco con forma de botón hace que la gota pase "por debajo".
+      return ClipPath(
+        clipper: closing ? _UnderButtonClipper(from) : null,
+        child: menu,
+      );
     },
   );
+}
+
+class _UnderButtonClipper extends CustomClipper<Path> {
+  _UnderButtonClipper(this.button);
+  final Rect button;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addOval(Rect.fromCircle(
+        center: button.center, radius: button.shortestSide / 2));
+
+  @override
+  bool shouldReclip(_UnderButtonClipper old) => old.button != button;
 }
 
 class LiquidMenuItem {
