@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/services/supabase_service.dart';
@@ -191,38 +192,44 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
       bottom: false,
       child: Align(
         alignment: compactAvatar ? Alignment.topRight : Alignment.topCenter,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 520),
-          curve: Curves.easeInOutCubic,
-          width: compactAvatar ? 48 : double.infinity,
-          height: collapsed ? collapsedHeight : expandedHeight,
-          margin: EdgeInsets.fromLTRB(
-            compactAvatar ? 12 : 12,
-            4,
-            12,
-            0,
-          ),
-          padding: EdgeInsets.symmetric(horizontal: compactAvatar ? 0 : 4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(compactAvatar ? 28 : 20),
-          ),
-          child: LiquidGlass(
-            blur: compactAvatar ? 24 : 22,
-            opacity: compactAvatar ? 0.17 : 0.09,
-            borderRadius: BorderRadius.circular(compactAvatar ? 28 : 18),
-            borderWidth: compactAvatar ? 0.8 : 0.55,
-            enableSpecular: true,
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 320),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: compactAvatar
-                  ? Center(
-                      key: const ValueKey('avatar-only'),
-                      child: _avatar(context, compact: true),
-                    )
-                  : Row(
-                      key: const ValueKey('expanded-header'),
+        // Un único valor continuo: ancho, forma y contenido avanzan juntos.
+        child: LayoutBuilder(
+          builder: (context, box) => TweenAnimationBuilder<double>(
+            tween: Tween(end: compactAvatar ? 1.0 : 0.0),
+            duration: const Duration(milliseconds: 560),
+            curve: Curves.easeInOutCubic,
+            builder: (context, t, _) {
+              final full = box.maxWidth - 24;
+              final drop = math.sin(math.pi * t); // deformación de gota
+              final radius = BorderRadius.circular(18 + 10 * t);
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 560),
+                curve: Curves.easeInOutCubic,
+                width: full + (48 - full) * t,
+                height: (collapsed ? collapsedHeight : expandedHeight) +
+                    5 * drop,
+                margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                child: LiquidGlass(
+                  blur: 22 + 2 * t,
+                  opacity: 0.09 + 0.08 * t,
+                  borderRadius: radius,
+                  borderWidth: 0.55 + 0.25 * t,
+                  enableSpecular: true,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(
+                        ignoring: t > 0.5,
+                        child: Opacity(
+                          opacity: (1 - t * 1.8).clamp(0.0, 1.0),
+                          child: OverflowBox(
+                            alignment: Alignment.centerRight,
+                            minWidth: full,
+                            maxWidth: full,
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              child: Row(
                       children: [
                         const SizedBox(width: 10),
                         Expanded(
@@ -285,7 +292,23 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
                         _avatar(context),
                       ],
                     ),
-            ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IgnorePointer(
+                        ignoring: t <= 0.5,
+                        child: Opacity(
+                          opacity: ((t - 0.35) / 0.45).clamp(0.0, 1.0),
+                          child: Center(
+                              child: _avatar(context, compact: true)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
