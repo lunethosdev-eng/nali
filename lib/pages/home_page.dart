@@ -19,6 +19,7 @@ import 'package:nali/services/custom_provider_service.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/services/artist_image_service.dart';
 import 'package:nali/services/tops_service.dart';
+import 'package:nali/widgets/weekly_top.dart';
 import 'package:nali/widgets/custom_app_background.dart';
 
 class HomePage extends StatefulWidget {
@@ -429,7 +430,7 @@ class _HomePageState extends State<HomePage> {
                         ],
                         if (_tops.isNotEmpty) ...[
                           _sectionTitle(t('Tops globales', 'Global tops')),
-                          _ranking(_tops),
+                          WeeklyTop(songs: _tops),
                         ],
                         if (_discover.isNotEmpty || _catalog.isNotEmpty) ...[
                           _sectionTitle(t('Explorar', 'Explore')),
@@ -440,7 +441,7 @@ class _HomePageState extends State<HomePage> {
                         // Followed artists only
                         if (_tops.isNotEmpty) ...[
                           _sectionTitle(t('Tops globales', 'Global tops')),
-                          _hList(_tops),
+                          WeeklyTop(songs: _tops),
                           const SizedBox(height: 22),
                         ],
                         _sectionTitle(t('Artistas que sigues', 'Artists you follow')),
