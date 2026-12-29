@@ -106,10 +106,14 @@ class LiquidGlass extends StatelessWidget {
       ),
     );
 
+    // Con lente, un blur fuerte borraría la distorsión: se usa mucho menos.
+    final refracts = s.refractionEnabled && LiquidGlassShader.available;
+    final blurSigma = refracts ? (sigma * 0.25).clamp(0.6, 6.0) : sigma;
+
     ui.ImageFilter? filter;
     if (sigma >= 0.5) {
       final blurFilter = ui.ImageFilter.blur(
-          sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror);
+          sigmaX: blurSigma, sigmaY: blurSigma, tileMode: TileMode.mirror);
       filter = lite
           ? blurFilter
           : ui.ImageFilter.compose(
@@ -134,7 +138,7 @@ class LiquidGlass extends StatelessWidget {
         borderRadius: radius,
         child: filter == null
             ? surface
-            : s.refractionEnabled && LiquidGlassShader.available
+            : refracts
                 ? _LensBackdrop(
                     base: filter,
                     radius: radius.topLeft.x,
@@ -265,8 +269,8 @@ class _RenderLens extends RenderProxyBox {
         size.width * c.dpr,
         size.height * c.dpr,
         c.radius * c.dpr,
-        18 * c.dpr,
-        14 * c.dpr,
+        26 * c.dpr,
+        24 * c.dpr,
         c.chroma,
       ];
       // Los índices 0 y 1 (uSize) los pone el motor.
