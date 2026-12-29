@@ -73,14 +73,14 @@ class _ArtistPageState extends State<ArtistPage> {
         final filtered = yt.where((track) => (track['artist'] ?? '').toString().toLowerCase().contains(_name.toLowerCase()) || _name.toLowerCase().contains((track['artist'] ?? '').toString().toLowerCase())).toList();
         _songs = [..._songs, ...filtered];
       } catch (_) {}
-      if (_songs.isEmpty) {
+      try {
       final songs = await SupabaseService.ukiyo
           .from('songs')
           .select()
           .ilike('artist', _name)
           .order('created_at', ascending: false)
-          .limit(80);
-      _songs = List<Map<String, dynamic>>.from(songs);
+          .limit(500);
+      _songs = [..._songs, ...List<Map<String, dynamic>>.from(songs)];
       if (_songs.isEmpty && _name.isNotEmpty) {
         final all = await SupabaseService.ukiyo
             .from('songs')
@@ -93,7 +93,7 @@ class _ArtistPageState extends State<ArtistPage> {
                 (s['artist'] ?? '').toString().toLowerCase().contains(q))
             .toList();
       }
-      }
+      } catch (_) {}
       final seenTracks = <String>{};
       _songs = _songs.where((track) { final key = '${track['title'] ?? ''}|${track['artist'] ?? ''}'.toLowerCase().trim(); return key.isNotEmpty && seenTracks.add(key); }).toList();
       if ((_imageUrl == null || _imageUrl!.isEmpty) && _songs.isNotEmpty) {
@@ -160,8 +160,9 @@ class _ArtistPageState extends State<ArtistPage> {
 
   @override
   Widget build(BuildContext context) {
+    final image = _imageUrl ?? '';
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0C),
+      backgroundColor: Colors.black,
       body: _loading
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xfffc3c44)))
@@ -169,26 +170,12 @@ class _ArtistPageState extends State<ArtistPage> {
               physics: const BouncingScrollPhysics(),
               slivers: [
                 SliverAppBar(
-                  expandedHeight: 340,
+                  expandedHeight: 360,
                   pinned: true,
                   stretch: true,
-                  backgroundColor: Colors.transparent,
+                  backgroundColor: Colors.black,
                   surfaceTintColor: Colors.transparent,
-                  scrolledUnderElevation: 0,
-                  elevation: 0,
-                  leading: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: LiquidGlass(
-                      borderRadius: BorderRadius.circular(20),
-                      blur: 18,
-                      opacity: 0.18,
-                      child: IconButton(
-                        icon: const Icon(Icons.arrow_back_rounded,
-                            color: Colors.white, size: 20),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ),
-                  ),
+                  leading: const BackButton(color: Colors.white),
                   actions: [
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -234,199 +221,169 @@ class _ArtistPageState extends State<ArtistPage> {
                     ),
                   ],
                   flexibleSpace: FlexibleSpaceBar(
-                    stretchModes: const [
-                      StretchMode.zoomBackground,
-                      StretchMode.blurBackground,
-                    ],
-                    background: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (_imageUrl != null)
-                          Image.network(
-                            _imageUrl!,
+                    titlePadding: const EdgeInsetsDirectional.only(
+                        start: 56, end: 56, bottom: 14),
+                    title: Text(_name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800)),
+                    background: Stack(fit: StackFit.expand, children: [
+                      if (image.startsWith('http'))
+                        Image.network(image,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                Container(color: const Color(0xFF1A1A1E)),
-                          )
-                        else
-                          Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  Color(0xFF2A1520),
-                                  Color(0xFF0A0A0C)
-                                ],
-                              ),
-                            ),
-                          ),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              stops: const [0.0, 0.35, 0.7, 1.0],
-                              colors: [
-                                Colors.black.withOpacity(0.15),
-                                Colors.black.withOpacity(0.35),
-                                const Color(0xFF0A0A0C).withOpacity(0.92),
-                                const Color(0xFF0A0A0C),
-                              ],
-                            ),
+                            errorBuilder: (_, __, ___) => const SizedBox()),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.center,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Colors.black],
                           ),
                         ),
-                        Positioned(
-                          left: -40,
-                          bottom: 40,
-                          child: Container(
-                            width: 180,
-                            height: 180,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: RadialGradient(
-                                colors: [
-                                  const Color(0xfffc3c44).withOpacity(0.28),
-                                  Colors.transparent,
-                                ],
-                              ),
+                      ),
+                    ]),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(
+                            '${_songs.length} ${t('canciones', 'songs')}',
+                            style: const TextStyle(color: Colors.white54)),
+                      ),
+                      OutlinedButton(
+                        onPressed: _toggleFollow,
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white),
+                        child: Text(_following
+                            ? t('Siguiendo', 'Following')
+                            : t('Seguir', 'Follow')),
+                      ),
+                      const SizedBox(width: 12),
+                      IconButton.filled(
+                        onPressed: _songs.isEmpty ? null : _playAll,
+                        iconSize: 30,
+                        style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xfffc3c44)),
+                        icon: const Icon(Icons.play_arrow_rounded,
+                            color: Colors.white),
+                      ),
+                    ]),
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: _songs.length,
+                  itemBuilder: (context, i) {
+                    final s = _songs[i];
+                    final cover = '${s['cover_url'] ?? ''}';
+                    return TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 360),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, child) => Opacity(
+                          opacity: v,
+                          child: Transform.translate(
+                              offset: Offset(0, 14 * (1 - v)), child: child)),
+                      child: ListTile(
+                        contentPadding:
+                            const EdgeInsets.only(left: 20, right: 8),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: cover.startsWith('http')
+                              ? Image.network(cover,
+                                  width: 48, height: 48, fit: BoxFit.cover)
+                              : const Icon(Icons.music_note_rounded,
+                                  size: 48, color: Colors.white24),
+                        ),
+                        title: Text('${s['title'] ?? ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white)),
+                        subtitle: Text('${s['artist'] ?? _name}',
+                            maxLines: 1,
+                            style: const TextStyle(color: Colors.white54)),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.more_horiz_rounded,
+                              color: Colors.white54),
+                          onPressed: () => _songMenu(s, i),
+                        ),
+                        onTap: () => _playSong(i),
+                        onLongPress: () => _songMenu(s, i),
+                      ),
+                    );
+                  },
+                ),
+                if (_artistAlbums.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(t('Álbumes oficiales', 'Official albums'),
+                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 164,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _artistAlbums.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                final album = _artistAlbums[index];
+                                final cover = (album['cover_url'] ?? album['image_url'] ?? '').toString();
+                                final title = (album['title'] ?? album['name'] ?? 'Album').toString();
+                                final year = (album['release_date'] ?? '').toString();
+                                return SizedBox(
+                                  width: 116,
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(13),
+                                      child: SizedBox(width: 116, height: 116,
+                                        child: cover.startsWith('http')
+                                          ? Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xff222226), child: Icon(Icons.album_rounded, color: Colors.white54)))
+                                          : const ColoredBox(color: Color(0xff222226), child: Icon(Icons.album_rounded, color: Colors.white54))),
+                                    ),
+                                    const SizedBox(height: 7),
+                                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                                    Text(year.length >= 4 ? year.substring(0, 4) : t('Álbum', 'Album'),
+                                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                                  ]),
+                                );
+                              },
                             ),
                           ),
-                        ),
-                        Positioned(
-                          left: 20,
-                          right: 20,
-                          bottom: 20,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 96,
-                                height: 96,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withOpacity(0.35),
-                                    width: 2.5,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.45),
-                                      blurRadius: 24,
-                                      offset: const Offset(0, 10),
-                                    ),
-                                  ],
-                                ),
-                                child: ClipOval(
-                                  child: _imageUrl != null
-                                      ? Image.network(
-                                          _imageUrl!,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) =>
-                                              const ColoredBox(
-                                            color: Color(0xFF2A2A2E),
-                                            child: Icon(Icons.person_rounded,
-                                                color: Colors.white38,
-                                                size: 40),
-                                          ),
-                                        )
-                                      : const ColoredBox(
-                                          color: Color(0xFF2A2A2E),
-                                          child: Icon(Icons.person_rounded,
-                                              color: Colors.white38,
-                                              size: 40),
-                                        ),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                _name,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.6,
-                                  height: 1.05,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  GestureDetector(
-                                    onTap: _toggleFollow,
-                                    child: AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 280),
-                                      curve: Curves.easeOutCubic,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 16, vertical: 8),
-                                      decoration: BoxDecoration(
-                                        color: _following
-                                            ? Colors.white.withOpacity(0.12)
-                                            : const Color(0xfffc3c44),
-                                        borderRadius:
-                                            BorderRadius.circular(22),
-                                        border: _following
-                                            ? Border.all(
-                                                color: Colors.white24)
-                                            : null,
-                                      ),
-                                      child: Text(
-                                        _following
-                                            ? t('Siguiendo', 'Following')
-                                            : t('Seguir', 'Follow'),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    '${_songs.length} ${t('canciones', 'songs')}',
-                                    style: TextStyle(
-                                      color: Colors.white.withOpacity(0.55),
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (_songs.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: _playAll,
-                                      child: Container(
-                                        width: 52,
-                                        height: 52,
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.white
-                                                  .withOpacity(0.25),
-                                              blurRadius: 18,
-                                            ),
-                                          ],
-                                        ),
-                                        child: const Icon(
-                                          Icons.play_arrow_rounded,
-                                          color: Colors.black,
-                                          size: 32,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
+                    ),
+                  ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                    child: Text(
+                      t('Canciones', 'Songs'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
                     ),
                   ),
                 ),
 
+                if (_relatedArtists.isNotEmpty) SliverToBoxAdapter(
+                  child: Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('Artistas similares', 'Similar artists'), style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    SizedBox(height: 112, child: ListView.separated(scrollDirection: Axis.horizontal, itemCount: _relatedArtists.length, separatorBuilder: (_, __) => const SizedBox(width: 12), itemBuilder: (ctx, i) { final a = _relatedArtists[i]; final image = a['image_url']?.toString() ?? ''; return GestureDetector(onTap: () => Navigator.pushNamed(context, '/artist', arguments: {'name': a['name'], 'id': a['id'], 'provider': 'deezer', 'image_url': image, 'fans': a['fans'], 'album_count': a['album_count']}), child: SizedBox(width: 76, child: Column(children: [ClipOval(child: image.startsWith('http') ? Image.network(image, width: 66, height: 66, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 33, child: Icon(Icons.person))) : const CircleAvatar(radius: 33, child: Icon(Icons.person))), const SizedBox(height: 6), Text(a['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11))]))); }))
+                  ])),
+                ),
                 if (_bio != null && _bio!.isNotEmpty)
                   consecutive(
                     SliverToBoxAdapter(
@@ -523,226 +480,12 @@ class _ArtistPageState extends State<ArtistPage> {
                     ),
                   ),
 
-                if (_relatedArtists.isNotEmpty) SliverToBoxAdapter(
-                  child: Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 4), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(t('Artistas similares', 'Similar artists'), style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 10),
-                    SizedBox(height: 112, child: ListView.separated(scrollDirection: Axis.horizontal, itemCount: _relatedArtists.length, separatorBuilder: (_, __) => const SizedBox(width: 12), itemBuilder: (ctx, i) { final a = _relatedArtists[i]; final image = a['image_url']?.toString() ?? ''; return GestureDetector(onTap: () => Navigator.pushNamed(context, '/artist', arguments: {'name': a['name'], 'id': a['id'], 'provider': 'deezer', 'image_url': image, 'fans': a['fans'], 'album_count': a['album_count']}), child: SizedBox(width: 76, child: Column(children: [ClipOval(child: image.startsWith('http') ? Image.network(image, width: 66, height: 66, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const CircleAvatar(radius: 33, child: Icon(Icons.person))) : const CircleAvatar(radius: 33, child: Icon(Icons.person))), const SizedBox(height: 6), Text(a['name']?.toString() ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11))]))); }))
-                  ])),
-                ),
-                if (_artistAlbums.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(t('Álbumes oficiales', 'Official albums'),
-                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            height: 164,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: _artistAlbums.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 12),
-                              itemBuilder: (context, index) {
-                                final album = _artistAlbums[index];
-                                final cover = (album['cover_url'] ?? album['image_url'] ?? '').toString();
-                                final title = (album['title'] ?? album['name'] ?? 'Album').toString();
-                                final year = (album['release_date'] ?? '').toString();
-                                return SizedBox(
-                                  width: 116,
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(13),
-                                      child: SizedBox(width: 116, height: 116,
-                                        child: cover.startsWith('http')
-                                          ? Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xff222226), child: Icon(Icons.album_rounded, color: Colors.white54)))
-                                          : const ColoredBox(color: Color(0xff222226), child: Icon(Icons.album_rounded, color: Colors.white54))),
-                                    ),
-                                    const SizedBox(height: 7),
-                                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
-                                    Text(year.length >= 4 ? year.substring(0, 4) : t('Álbum', 'Album'),
-                                      style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                                  ]),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                    child: Text(
-                      t('Canciones', 'Songs'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ),
-                ),
-
-                if (_songs.isEmpty)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Text(
-                        'Sin canciones de este artista',
-                        style: TextStyle(color: Colors.white54),
-                      ),
-                    ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 40),
-                    sliver: consecutive(
-                      consecutive(
-                        SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (ctx, i) {
-                              final s = _songs[i];
-                              final cover = (s['cover_url'] ??
-                                      s['animated_cover_url'] ??
-                                      '')
-                                  .toString();
-                              final title =
-                                  (s['title'] ?? 'Track').toString();
-                              final album =
-                                  (s['album'] ?? s['type'] ?? 'Single')
-                                      .toString();
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
-                                    onTap: () => _playSong(i),
-                                    onLongPress: () => _songMenu(s, i),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 8),
-                                      child: Row(
-                                        children: [
-                                          SizedBox(
-                                            width: 26,
-                                            child: Text(
-                                              '${i + 1}',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                color: Colors.white
-                                                    .withOpacity(0.35),
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            child: SizedBox(
-                                              width: 52,
-                                              height: 52,
-                                              child: cover.isNotEmpty
-                                                  ? Image.network(
-                                                      cover,
-                                                      fit: BoxFit.cover,
-                                                      errorBuilder: (_, __,
-                                                              ___) =>
-                                                          const ColoredBox(
-                                                        color: Color(
-                                                            0xFF222226),
-                                                        child: Icon(
-                                                            Icons
-                                                                .music_note_rounded,
-                                                            color: Colors
-                                                                .white24,
-                                                            size: 22),
-                                                      ),
-                                                    )
-                                                  : const ColoredBox(
-                                                      color:
-                                                          Color(0xFF222226),
-                                                      child: Icon(
-                                                          Icons
-                                                              .music_note_rounded,
-                                                          color:
-                                                              Colors.white24,
-                                                          size: 22),
-                                                    ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  title,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight:
-                                                        FontWeight.w600,
-                                                    fontSize: 15,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 3),
-                                                Text(
-                                                  album,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: Colors.white
-                                                        .withOpacity(0.45),
-                                                    fontSize: 12.5,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          IconButton(
-                                            icon: Icon(
-                                              Icons.more_horiz_rounded,
-                                              color: Colors.white
-                                                  .withOpacity(0.4),
-                                            ),
-                                            onPressed: () =>
-                                                _songMenu(s, i),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                            childCount: _songs.length,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 140)),
               ],
             ),
     );
   }
 }
-
-T consecutive<T>(T value) => value;
-
 
 class _ScaleButton extends StatefulWidget {
   const _ScaleButton({required this.child, required this.onTap});
