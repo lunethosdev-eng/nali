@@ -12,6 +12,7 @@ import '../services/settings_service.dart';
 import '../services/local_push_service.dart';
 import '../services/social_e2ee_service.dart';
 import '../services/call_tone_service.dart';
+import 'package:nali/screens/chat/call_style.dart';
 
 String callPeerHeroTag(String callId) => 'nali-call-peer-$callId';
 
@@ -283,7 +284,7 @@ class IncomingPrivateCallScreen extends StatefulWidget {
   State<IncomingPrivateCallScreen> createState() => _IncomingPrivateCallScreenState();
 }
 
-class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> with SingleTickerProviderStateMixin {
+class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> {
   final _db = Supabase.instance.client;
   bool _loading = true;
   bool _working = false;
@@ -293,13 +294,12 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
   String? _avatar;
   bool _video = false;
   String? _callerId;
-  late final AnimationController _acceptBounce;
+  CallStyle _style = CallStyle();
 
   @override
   void initState() {
     super.initState();
-    _acceptBounce = AnimationController(vsync: this, duration: const Duration(milliseconds: 720))
-      ..repeat(reverse: true);
+    CallStyle.load().then((v) { if (mounted) setState(() => _style = v); });
     _loadCall();
   }
 
@@ -453,99 +453,34 @@ class _IncomingPrivateCallScreenState extends State<IncomingPrivateCallScreen> w
   }
 
   @override
-  void dispose() { _acceptBounce.dispose(); super.dispose(); }
-
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xff090a0e),
-      body: SafeArea(child: Center(child: _loading
-          ? const CircularProgressIndicator(color: Colors.white)
-          : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Spacer(),
-                Hero(
-                  tag: callPeerHeroTag(widget.callId),
-                  child: CircleAvatar(
-                    radius: 66,
-                    backgroundColor: const Color(0xff252630),
-                    backgroundImage: _avatar == null || _avatar!.isEmpty ? null : NetworkImage(_avatar!),
-                    child: _avatar == null || _avatar!.isEmpty
-                        ? const Icon(Icons.person_outline, size: 64, color: Colors.white70) : null,
+      backgroundColor: const Color(0xff101012),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: Colors.white))
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+                      const SizedBox(height: 18),
+                      FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
+                    ]),
                   ),
+                )
+              : IncomingCallView(
+                  style: _style,
+                  name: _name,
+                  status: _working ? 'Conectando…' : (_video ? 'Videollamada entrante' : 'Llamada de voz entrante'),
+                  avatar: _avatar,
+                  heroTag: callPeerHeroTag(widget.callId),
+                  video: _video,
+                  onAccept: _answer,
+                  onDecline: _decline,
+                  onRemind: _remindMe,
+                  onMessage: _quickMessage,
                 ),
-                const SizedBox(height: 24),
-                Text(_name, style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 9),
-                Text(_error ?? (_video ? 'Videollamada entrante' : 'Llamada de voz entrante'),
-                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 15)),
-                const Spacer(),
-                if (_error == null) ...[
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    _IncomingUtility(icon: Icons.alarm_rounded, label: 'Recordarme', onTap: _remindMe),
-                    _IncomingUtility(icon: Icons.message_outlined, label: 'Mensaje', onTap: _quickMessage),
-                  ]),
-                  const SizedBox(height: 34),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    _IncomingAction(icon: Icons.call_end_rounded, label: 'Rechazar', color: const Color(0xffe94357), onTap: _decline),
-                    AnimatedBuilder(
-                      animation: _acceptBounce,
-                      builder: (_, child) => Transform.scale(
-                        scale: 1 + (_acceptBounce.value * .055), child: child,
-                      ),
-                      child: _IncomingAction(icon: _video ? Icons.videocam_rounded : Icons.call_rounded,
-                        label: 'Aceptar', color: const Color(0xff26b86a), onTap: _answer),
-                    ),
-                  ]),
-                ] else FilledButton(onPressed: () => Navigator.of(context).maybePop(), child: const Text('Cerrar')),
-                const SizedBox(height: 54),
-              ]),
-            ))),
     );
   }
-}
-
-
-class _IncomingUtility extends StatelessWidget {
-  const _IncomingUtility({required this.icon, required this.label, required this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => InkWell(
-    borderRadius: BorderRadius.circular(18),
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      child: Column(children: [
-        Icon(icon, color: Colors.white, size: 25),
-        const SizedBox(height: 7),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-      ]),
-    ),
-  );
-}
-
-class _IncomingAction extends StatelessWidget {
-  const _IncomingAction({required this.icon, required this.label, required this.color, required this.onTap});
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Column(children: [
-    Material(
-      color: color,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(width: 70, height: 70, child: Icon(icon, color: Colors.white, size: 30)),
-      ),
-    ),
-    const SizedBox(height: 10),
-    Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-  ]);
 }
