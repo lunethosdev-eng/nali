@@ -1,10 +1,10 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:nali/services/settings_service.dart';
 
-/// Liquid Glass (versión original limpia).
-/// Sin cromático externo: blur + tint + specular opcional.
-/// El borde solo se pinta si [borderWidth] > 0 (por defecto 0).
+/// Liquid Glass estilo iOS 27: difusión, saturación, refracción en el borde,
+/// filo oscuro y brillo especular. Cada perfil de rendimiento quita capas.
 class LiquidGlass extends StatelessWidget {
   final Widget child;
   final double blur;
@@ -54,72 +54,76 @@ class LiquidGlass extends StatelessWidget {
     bool enabled,
     BorderRadius radius,
   ) {
-    final tint = tintColor ?? Colors.white;
-    final effectiveBlur = enabled
-        ? (s.flag('ui_blur_heavy', def: false)
-                ? s.effectiveGlassBlur * 1.4
-                : s.effectiveGlassBlur)
-            .clamp(0.0, 48.0)
-            .toDouble()
-        : 0.0;
-    final effectiveOpacity = enabled
-        ? s.glassOpacity.clamp(0.02, 0.5).toDouble()
-        : opacity * 0.35;
-    final specularOn = enabled &&
-        s.allowExpensiveEffects &&
-        enableSpecular &&
-        s.flag('ui_specular', def: true);
-
     if (!enabled) {
       return Container(
         margin: margin,
         padding: padding,
         decoration: BoxDecoration(
           borderRadius: radius,
-          color: const Color(0xFF1A1A1E).withOpacity(0.92),
+          color: const Color(0xFF1C1C1E).withOpacity(0.94),
         ),
         child: child,
       );
     }
 
-    // effectiveOpacity actúa como el control "transparente → tintado" de iOS 27.
-    final glassSurface = CustomPaint(
-      foregroundPainter: _RimPainter(radius, specularOn ? 1.0 : 0.55, borderWidth),
-      child: Container(
-        padding: padding,
+    final profile = s.performanceProfile;
+    final ultraLow = profile == 'ultra_low';
+    final lite = ultraLow || profile == 'low';
+    // 0 = cristal claro, 1 = tintado (como el control de iOS 27).
+    final tintAmount = ((s.glassOpacity - 0.04) / 0.36).clamp(0.0, 1.0);
+    final tint = tintColor ?? Colors.white;
+    final sigma = s.effectiveGlassBlur;
+    // Con menos blur hace falta un poco más de base para que se lea el texto.
+    final shade = (0.10 + tintAmount * 0.34 + (ultraLow ? 0.22 : lite ? 0.10 : 0.0))
+        .clamp(0.0, 0.72);
+
+    final surface = CustomPaint(
+      foregroundPainter: _RimPainter(
+        radius,
+        enableSpecular && s.flag('ui_specular', def: true) ? 1.0 : 0.6,
+        borderWidth,
+        !lite,
+      ),
+      child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          // Capa oscura para que el texto se lea sobre fondos claros.
-          color: Colors.black.withOpacity((0.08 + effectiveOpacity * 0.6).clamp(0.0, 0.4)),
+          color: const Color(0xFF101012).withOpacity(shade),
         ),
-        foregroundDecoration: specularOn
-            ? BoxDecoration(
-                borderRadius: radius,
-                gradient: RadialGradient(
-                  center: const Alignment(-0.7, -1.2),
-                  radius: 1.4,
-                  colors: [Colors.white.withOpacity(0.05), Colors.transparent],
-                ),
-              )
-            : null,
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: radius,
-            color: tint.withOpacity(effectiveOpacity * 0.8),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                tint.withOpacity(0.05 + tintAmount * 0.08),
+                tint.withOpacity(0.015 + tintAmount * 0.06),
+              ],
+            ),
           ),
-          child: child,
+          child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
         ),
       ),
     );
+
+    ui.ImageFilter? filter;
+    if (sigma >= 0.5) {
+      final blurFilter = ui.ImageFilter.blur(
+          sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror);
+      filter = lite
+          ? blurFilter
+          : ui.ImageFilter.compose(
+              outer: const ColorFilter.matrix(_saturate), inner: blurFilter);
+    }
 
     return Container(
       margin: margin,
       decoration: BoxDecoration(
         borderRadius: radius,
-        boxShadow: elevation > 0
+        boxShadow: elevation > 0 && !ultraLow
             ? [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.28),
+                  color: Colors.black.withOpacity(0.26),
                   blurRadius: elevation * 2.4,
                   offset: Offset(0, elevation / 2),
                 ),
@@ -128,22 +132,22 @@ class LiquidGlass extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: effectiveBlur <= 0
-            ? glassSurface
-            : effectiveBlur < 0.5
-            ? glassSurface
-            : BackdropFilter(
-                filter: ImageFilter.compose(
-                  outer: const ColorFilter.matrix(_saturate),
-                  inner: ImageFilter.blur(sigmaX: effectiveBlur, sigmaY: effectiveBlur),
-                ),
-                child: glassSurface,
-              ),
+        child: filter == null
+            ? surface
+            : s.refractionEnabled && LiquidGlassShader.available
+                ? _LensBackdrop(
+                    base: filter,
+                    radius: radius.topLeft.x,
+                    chroma: profile == 'ultra' ? 0.12 : 0.0,
+                    // En Equilibrado solo refractan barras, botones y menús bajos.
+                    maxHeight: profile == 'balanced' ? 96 : double.infinity,
+                    child: surface,
+                  )
+                : BackdropFilter(filter: filter, child: surface),
       ),
     );
   }
 
-  // Saturación 1.6: el color del fondo "vive" dentro del cristal.
   static const List<double> _saturate = [
     1.4724, -0.4291, -0.0433, 0, 0,
     -0.1276, 1.1709, -0.0433, 0, 0,
@@ -152,36 +156,196 @@ class LiquidGlass extends StatelessWidget {
   ];
 }
 
-/// Borde de luz: brilla en dos esquinas opuestas y se apaga en los lados.
+/// Carga del shader una sola vez. Llamar en main() antes de runApp.
+class LiquidGlassShader {
+  static ui.FragmentProgram? _program;
+
+  static Future<void> load() async {
+    try {
+      _program =
+          await ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag');
+    } catch (e) {
+      debugPrint('liquid glass shader: $e');
+    }
+  }
+
+  /// Solo Impeller admite shaders como filtro de fondo.
+  static bool get available =>
+      _program != null && ui.ImageFilter.isShaderFilterSupported;
+}
+
+class _LensBackdrop extends StatefulWidget {
+  const _LensBackdrop({
+    required this.base,
+    required this.radius,
+    required this.chroma,
+    required this.maxHeight,
+    required this.child,
+  });
+  final ui.ImageFilter base;
+  final double radius, chroma, maxHeight;
+  final Widget child;
+
+  @override
+  State<_LensBackdrop> createState() => _LensBackdropState();
+}
+
+class _LensBackdropState extends State<_LensBackdrop> {
+  late final ui.FragmentShader _shader =
+      LiquidGlassShader._program!.fragmentShader();
+
+  @override
+  void dispose() {
+    _shader.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _LensRender(
+        shader: _shader,
+        base: widget.base,
+        radius: widget.radius,
+        chroma: widget.chroma,
+        maxHeight: widget.maxHeight,
+        dpr: MediaQuery.devicePixelRatioOf(context),
+        child: widget.child,
+      );
+}
+
+class _LensRender extends SingleChildRenderObjectWidget {
+  const _LensRender({
+    required this.shader,
+    required this.base,
+    required this.radius,
+    required this.chroma,
+    required this.maxHeight,
+    required this.dpr,
+    required super.child,
+  });
+  final ui.FragmentShader shader;
+  final ui.ImageFilter base;
+  final double radius, chroma, maxHeight, dpr;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLens(this);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLens renderObject) {
+    renderObject.config = this;
+  }
+}
+
+class _RenderLens extends RenderProxyBox {
+  _RenderLens(this._config);
+
+  _LensRender _config;
+  set config(_LensRender value) {
+    _config = value;
+    markNeedsPaint();
+  }
+
+  final LayerHandle<BackdropFilterLayer> _backdrop =
+      LayerHandle<BackdropFilterLayer>();
+  Offset _lastOrigin = Offset.zero;
+  bool _checking = false;
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final c = _config;
+    var filter = c.base;
+    _lastOrigin = localToGlobal(Offset.zero);
+    if (size.height <= c.maxHeight) {
+      final values = <double>[
+        _lastOrigin.dx * c.dpr,
+        _lastOrigin.dy * c.dpr,
+        size.width * c.dpr,
+        size.height * c.dpr,
+        c.radius * c.dpr,
+        18 * c.dpr,
+        14 * c.dpr,
+        c.chroma,
+      ];
+      // Los índices 0 y 1 (uSize) los pone el motor.
+      for (var i = 0; i < values.length; i++) {
+        c.shader.setFloat(i + 2, values[i]);
+      }
+      filter = ui.ImageFilter.compose(
+          outer: ui.ImageFilter.shader(c.shader), inner: c.base);
+    }
+    final layer = _backdrop.layer ??= BackdropFilterLayer();
+    layer.filter = filter;
+    context.pushLayer(layer, super.paint, offset);
+    _watchPosition();
+  }
+
+  // Si una transición mueve el cristal sin repintarlo, se reajusta la lente.
+  void _watchPosition() {
+    if (_checking) return;
+    _checking = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checking = false;
+      if (!attached) return;
+      if ((localToGlobal(Offset.zero) - _lastOrigin).distance > 0.5) {
+        markNeedsPaint();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _backdrop.layer = null;
+    super.dispose();
+  }
+}
+
+/// Borde de cristal: filo interior oscuro + brillo en dos esquinas opuestas.
 class _RimPainter extends CustomPainter {
-  _RimPainter(this.radius, this.strength, this.width);
+  _RimPainter(this.radius, this.strength, this.width, this.detailed);
   final BorderRadius radius;
   final double strength;
   final double width;
+  final bool detailed;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    final rr = radius.toRRect(rect);
+    if (detailed) {
+      canvas.drawRRect(
+        rr.deflate(1.6),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = Colors.black.withOpacity(0.16),
+      );
+    }
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7
+      ..strokeWidth = width > 0 ? width : 1.0
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Colors.white.withOpacity(0.24 * strength),
-          Colors.white.withOpacity(0.03),
-          Colors.white.withOpacity(0.02),
-          Colors.white.withOpacity(0.12 * strength),
+          Colors.white.withOpacity(0.48 * strength),
+          Colors.white.withOpacity(0.07),
+          Colors.white.withOpacity(0.05),
+          Colors.white.withOpacity(0.28 * strength),
         ],
-        stops: const [0, 0.35, 0.65, 1],
+        stops: const [0, 0.32, 0.68, 1],
       ).createShader(rect);
-    canvas.drawRRect(radius.toRRect(rect).deflate(paint.strokeWidth / 2), paint);
+    canvas.drawRRect(rr.deflate(paint.strokeWidth / 2), paint);
   }
 
   @override
   bool shouldRepaint(_RimPainter old) =>
-      old.radius != radius || old.strength != strength || old.width != width;
+      old.radius != radius ||
+      old.strength != strength ||
+      old.width != width ||
+      old.detailed != detailed;
 }
 
 class LiquidGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
