@@ -60,17 +60,29 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
             Positioned(
               top: topPad,
               right: 12,
-              child: FadeTransition(
-                opacity: curved,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0.08, -0.12),
-                    end: Offset.zero,
-                  ).animate(curved),
-                  child: ScaleTransition(
-                    alignment: Alignment.topRight,
-                    scale: Tween<double>(begin: 0.18, end: 1.0).animate(curved),
-                    child: Material(
+              child: AnimatedBuilder(
+                animation: animation,
+                builder: (_, child) {
+                  // Gota: ancho y alto a destiempo; al cerrar la absorbe el avatar.
+                  final v = animation.value;
+                  final x = Curves.easeOutCubic.transform((v * 1.3).clamp(0.0, 1.0));
+                  final y = Curves.easeInOutCubic.transform(v);
+                  return Opacity(
+                    opacity: (v * 3).clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, -44 * (1 - y)),
+                      child: Transform(
+                        alignment: Alignment.topRight,
+                        transform: Matrix4.diagonal3Values(
+                            0.14 + 0.86 * x,
+                            0.08 + 0.92 * y + 0.1 * math.sin(math.pi * v),
+                            1),
+                        child: child,
+                      ),
+                    ),
+                  );
+                },
+                child: Material(
                       color: Colors.transparent,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -146,8 +158,6 @@ class CompactHeader extends StatelessWidget implements PreferredSizeWidget {
                         ],
                       ),
                     ),
-                  ),
-                ),
               ),
             ),
           ],
