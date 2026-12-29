@@ -207,11 +207,18 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
     return false;
   }
 
+  double _rawX = 0;
+  double _barWidth = 1;
+  bool _released = false;
+
   void _onDragStart(DragStartDetails d, BoxConstraints c) {
     if (_navCollapsed) return;
     HapticFeedback.mediumImpact();
+    _barWidth = c.maxWidth;
     setState(() {
       _isDragging = true;
+      _released = false;
+      _rawX = d.localPosition.dx;
       _dragX = d.localPosition.dx;
       _prevX = d.localPosition.dx;
       _velocity = 0;
@@ -229,14 +236,20 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
       _velocity = (x - _prevX).clamp(-22.0, 22.0);
       _prevX = x;
       _dragX = x;
+      _rawX = d.localPosition.dx;
       _hoverIndex = idx;
     });
   }
 
   void _onDragEnd(DragEndDetails? d) {
-    if (_hoverIndex != null && _hoverIndex != _selectedIndex) {
-      setState(() => _selectedIndex = _hoverIndex!);
-    }
+    // Aplastada contra un borde: no cambia de pestaña, vuelve donde estaba.
+    final slot = _barWidth / _dynamicLabels.length;
+    final slammed = _rawX < slot * 0.27 || _rawX > _barWidth - slot * 0.27;
+    setState(() {
+      _released = true;
+      if (!slammed && _hoverIndex != null) _selectedIndex = _hoverIndex!;
+      if (slammed) _hoverIndex = null;
+    });
     _bubbleCtrl.reverse().then((_) {
       if (mounted) {
         setState(() {
@@ -581,7 +594,8 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                     ..setEntry(0, 0, stretchX)
                                     ..setEntry(0, 1, skew);
                                 }(),
-                                child: LiquidGlass(
+                                child: Stack(clipBehavior: Clip.none, children: [
+                                  LiquidGlass(
                                   blur: 34,
                                   opacity: 0.14,
                                   borderRadius:
@@ -592,19 +606,6 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                   child: SizedBox(
                                     height: barH,
                                     child: Stack(children: [
-                                      Positioned.fill(
-                                        child: LiquidTabIndicator(
-                                          index: _navCollapsed
-                                              ? _collapsedMain.toList().indexOf(_selectedIndex)
-                                              : _selectedIndex,
-                                          dragSlot: _isDragging && !_navCollapsed && constraints.maxWidth > 0
-                                              ? (_dragX / constraints.maxWidth * _dynamicLabels.length - .5).clamp(0.0, _dynamicLabels.length - 1.0)
-                                              : null,
-                                          count: _navCollapsed
-                                              ? _collapsedMain.length
-                                              : _dynamicLabels.length,
-                                        ),
-                                      ),
                                       Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceEvenly,
@@ -624,6 +625,23 @@ class _FirstPageState extends State<FirstPage> with TickerProviderStateMixin {
                                     ]),
                                   ),
                                 ),
+                                  // Encima de los iconos y fuera del recorte.
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: LiquidTabIndicator(
+                                        index: _navCollapsed
+                                            ? _collapsedMain.toList().indexOf(_selectedIndex)
+                                            : _selectedIndex,
+                                        count: _navCollapsed
+                                            ? _collapsedMain.length
+                                            : _dynamicLabels.length,
+                                        dragX: _isDragging && !_released && !_navCollapsed
+                                            ? _rawX
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                ]),
                               ),
                             ),
                           ),
