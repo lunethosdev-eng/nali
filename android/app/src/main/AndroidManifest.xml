@@ -67,8 +67,11 @@
                 <data android:scheme="io.supabase.pokke" android:host="login-callback"/>
                 <data android:scheme="io.supabase.nali" android:host="login-callback"/>
                 <data android:scheme="nali" android:host="login-callback"/>
+                <data android:scheme="nali" android:host="share"/>
                 <data android:scheme="pokke" android:host="login-callback"/>
             </intent-filter>
+            <!-- Los enlaces los maneja app_links, no el router de Flutter. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <!-- Official Nali Web content links. Verification requires the
                  assetlinks.json file at the domain root (see docs/SHARING.md). -->
             <intent-filter android:autoVerify="true">
