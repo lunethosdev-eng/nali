@@ -106,42 +106,86 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
     XFile? cover;
     Uint8List? preview;
     var saving = false;
+    var public = SettingsService.instance.playlistDefaultPrivacy == 'public';
     await showLiquidSheet<void>(
       context: context,
-      maxHeightFactor: .7,
+      maxHeightFactor: .85,
       child: StatefulBuilder(builder: (ctx, setModal) {
         return SingleChildScrollView(
           padding: const EdgeInsets.all(22),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            GestureDetector(
-              onTap: () async {
+            Text(t('Nueva playlist', 'New playlist'),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 18),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.6, end: 1),
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.elasticOut,
+              builder: (_, v, child) => Transform.scale(scale: v, child: child),
+              child: GestureDetector(
+                onTap: () async {
                 final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 88);
                 if (f == null) return;
                 final bytes = await f.readAsBytes();
                 if (ctx.mounted) setModal(() { cover = f; preview = bytes; });
               },
-              child: Container(
-                width: 150, height: 150,
-                decoration: BoxDecoration(
-                  color: Colors.white10,
-                  borderRadius: BorderRadius.circular(16),
-                  image: preview == null ? null : DecorationImage(image: MemoryImage(preview!), fit: BoxFit.cover),
+              child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOutBack,
+                  width: preview == null ? 180 : 200,
+                  height: preview == null ? 180 : 200,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xfffc3c44), Color(0xff6a2cff)]),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x66fc3c44),
+                          blurRadius: 36,
+                          offset: Offset(0, 14))
+                    ],
+                    image: preview == null
+                        ? null
+                        : DecorationImage(
+                            image: MemoryImage(preview!), fit: BoxFit.cover),
+                  ),
+                  child: preview == null
+                      ? const Icon(Icons.add_photo_alternate_rounded,
+                          color: Colors.white, size: 52)
+                      : null,
                 ),
-                child: preview == null ? const Icon(Icons.add_a_photo_outlined, color: Colors.white54, size: 36) : null,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             TextField(
               controller: nameCtrl,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700),
               decoration: InputDecoration(
                 hintText: t('Nombre de la playlist', 'Playlist name'),
                 hintStyle: const TextStyle(color: Colors.white38),
-                border: InputBorder.none,
+                filled: true,
+                fillColor: Colors.white10,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none),
               ),
             ),
-            const SizedBox(height: 14),
+            SwitchListTile(
+              value: public,
+              activeColor: const Color(0xfffc3c44),
+              title: Text(t('Playlist pública', 'Public playlist'),
+                  style: const TextStyle(color: Colors.white)),
+              onChanged: (v) => setModal(() => public = v),
+            ),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -161,7 +205,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                     await SupabaseService.kokoro.from('playlists').insert({
                       'user_id': uid,
                       'name': name,
-                      'is_public': SettingsService.instance.playlistDefaultPrivacy == 'public',
+                      'is_public': public,
                       if (url != null) 'cover_url': url,
                     });
                     if (ctx.mounted) Navigator.pop(ctx);
