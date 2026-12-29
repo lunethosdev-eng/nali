@@ -31,6 +31,12 @@ import '../services/social_gif_community_service.dart';
 import '../widgets/social_story_editor.dart';
 import 'private_friends_map_screen.dart';
 import 'social_friend_profile_screen.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
+import 'package:nali/widgets/chat/nali_chat_ui.dart';
+import 'package:nali/screens/chat/chat_media_screen.dart';
+import 'package:nali/screens/chat/chat_appearance_screen.dart';
+import 'package:nali/screens/chat/call_style.dart';
+import 'package:nali/widgets/liquid_glass.dart';
 
 /// Flutter entry point for Nali's existing friends, messaging and stories tables.
 /// All reads/writes are user-scoped and rely on the project's RLS policies.
@@ -290,7 +296,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff101417),
+    backgroundColor: Colors.black,
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: _loadAll,
@@ -316,6 +322,12 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                         },
                       ),
                     ),
+                    if (_friends.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Nuevo grupo',
+                        onPressed: _createGroupChat,
+                        icon: const Icon(Icons.group_add_outlined, color: Colors.white70, size: 23),
+                      ),
                     IconButton(
                       tooltip: 'Agregar amistad',
                       onPressed: _showAddFriendDialog,
@@ -339,15 +351,16 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
                   onSubmitted: (_) => _lyraFromSearch(),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    hintText: 'Busca o pregunta a Lyra AI',
+                    hintText: 'Buscar',
                     hintStyle: const TextStyle(color: Colors.white54),
                     prefixIcon: const Icon(Icons.search_rounded, color: Colors.white70),
                     suffixIcon: IconButton(onPressed: _lyraFromSearch, tooltip: 'Lyra AI',
-                      icon: const Icon(Icons.auto_awesome_rounded, color: Color(0xffc9baff))),
+                      icon: const Icon(Icons.auto_awesome_outlined, color: Colors.white54)),
                     filled: true,
-                    fillColor: const Color(0xff1b1d24),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                    fillColor: const Color(0xff1c1c1e),
+                    isDense: true,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
                   ),
                 ),
               ),
@@ -439,43 +452,26 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
               const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))),
             if (_chats.isEmpty && !_busy)
               const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.fromLTRB(24, 28, 24, 48), child: Center(child: Text('Tus conversaciones aparecerán aquí.', style: TextStyle(color: Colors.white54))))),
-            SliverList(
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final c = _chats[index];
-                  final last = c['last_message'] as Map?;
-                  final subtitle = (last?['body'] ?? 'Empieza una conversación').toString();
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
-                    leading: CircleAvatar(
-                      radius: 27,
-                      backgroundColor: const Color(0xff292b35),
-                      backgroundImage: (c['avatar_url'] is String && (c['avatar_url'] as String).isNotEmpty) ? NetworkImage(c['avatar_url']) : null,
-                      child: c['avatar_url'] == null ? Icon(c['is_group'] == true ? Icons.groups_2_outlined : Icons.person_outline_rounded, color: Colors.white70) : null,
-                    ),
-                    title: Text((c['title'] ?? (c['is_group'] == true ? 'Grupo' : 'Conversación')).toString(),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                    subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white30),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _SocialChatScreen(
-                      conversationId: c['id'].toString(),
-                      title: (c['title'] ?? (c['is_group'] == true ? 'Grupo' : 'Chat')).toString(),
-                    ))).then((_) => _loadAll()),
-                  );
-                },
-                childCount: _chats.length,
-              ),
+            SliverList.builder(
+              itemCount: _chats.length,
+              itemBuilder: (context, index) {
+                final c = _chats[index];
+                final last = c['last_message'] as Map?;
+                final group = c['is_group'] == true;
+                return NaliInboxTile(
+                  title: (c['title'] ?? (group ? 'Grupo' : 'Conversación')).toString(),
+                  subtitle: (last?['body'] ?? 'Empieza una conversación').toString(),
+                  time: chatTime(last?['created_at']),
+                  avatarUrl: c['avatar_url']?.toString(),
+                  group: group,
+                  onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => _SocialChatScreen(
+                    conversationId: c['id'].toString(),
+                    title: (c['title'] ?? (group ? 'Grupo' : 'Chat')).toString(),
+                  ))).then((_) => _loadAll()),
+                );
+              },
             ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 36),
-                child: OutlinedButton.icon(
-                  onPressed: _friends.isEmpty ? null : _createGroupChat,
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('Crear conversación grupal'),
-                ),
-              ),
-            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 110)),
           ],
         ),
       ),
@@ -485,12 +481,9 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
   Widget _storyBubble({required String label, required VoidCallback onTap, bool isMine = false, bool isThought = false, bool isMap = false, String? imageUrl, String? expiresAt}) {
     final expiry = expiresAt == null ? null : DateTime.tryParse(expiresAt)?.toLocal();
     final remaining = expiry?.difference(DateTime.now());
-    final ringColors = remaining != null && remaining.inHours < 2
-        ? const [Color(0xffef4444), Color(0xffff7043)]
-        : remaining != null && remaining.inHours < 6
-          ? const [Color(0xffffb52e), Color(0xffff783b)]
-          : isThought ? const [Color(0xff75b8ff), Color(0xff9d83ff), Color(0xffd6a3e7)]
-          : const [Color(0xff8b35d9), Color(0xffe83d83), Color(0xffffa33b), Color(0xffffcf56)];
+    final ring = remaining != null && remaining.inHours < 2
+        ? const Color(0xffff453a)
+        : isThought ? const Color(0xff8e8e93) : chatBlue;
     return SizedBox(
       width: 82,
       child: InkWell(
@@ -503,9 +496,7 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: isMine && remaining == null ? [Colors.white30, Colors.white12] : ringColors,
-              ),
+              color: isMap || (isMine && remaining == null) ? Colors.white24 : ring,
             ),
             child: Container(
               decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xff20222a)),
@@ -934,8 +925,13 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   String? _peerAvatar;
   String? _peerId;
   Map<String, dynamic>? _reply;
-  int _chatColor = 0xff101417;
-  int _bubbleColor = 0xff365a91;
+  int _chatColor = 0xff000000;
+  int _bubbleColor = 0xff3478f6;
+  ChatLocalStyle _local = ChatLocalStyle();
+  final ValueNotifier<String?> _activeVoice = ValueNotifier<String?>(null);
+  final Set<String> _seenMessages = {};
+  final Map<String, String> _senderNames = {};
+  bool _namesLoading = false;
   double _chatFontSize = 16;
   String _typingStyle = '•••';
   String _bubbleStyle = 'rounded';
@@ -961,6 +957,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _loadNickname();
     _loadPeer();
     _loadChatStyle();
+    ChatLocalStyle.load(widget.conversationId).then((v) { if (mounted) setState(() => _local = v); });
     _load().then((_) { if (mounted && widget.summarizeOnOpen) _summarizeConversationWithLyra(); });
     _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) => _syncSocialExtras());
     _channel = _db.channel('nali-chat-${widget.conversationId}')
@@ -986,6 +983,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     _amplitudeSubscription?.cancel();
     _recorder.dispose();
     _voicePlayer.dispose();
+    _activeVoice.dispose();
     for (final file in _decryptedTempFiles) { unawaited(file.delete().then<void>((_) {}).catchError((_) {})); }
     super.dispose();
   }
@@ -1126,65 +1124,38 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   }
 
   Future<void> _customizeChat() async {
-    int bg = _chatColor, bubble = _bubbleColor;
-    double font = _chatFontSize;
-    String typing = _typingStyle;
-    int ttl = _ttl;
-    String bubbleStyle = 'rounded';
-    String incomingTone = 'nokia-ringtone';
-    String fontFamily = 'default';
-    String scope = 'chat';
-    String? typingAsset;
-    Uint8List? pendingWallpaper;
-    String pendingWallpaperName = 'chat-background.jpg';
-    String? pendingWallpaperLabel;
-    int tab = 0;
-    final uid = _db.auth.currentUser?.id;
-    if (uid != null) {
-      try {
-        final global = await _db.from('nali_user_chat_preferences').select().eq('user_id', uid).maybeSingle();
-        bubbleStyle = global?['bubble_style']?.toString() ?? 'rounded';
-        incomingTone = global?['incoming_tone']?.toString() ?? 'nokia-ringtone';
-      } catch (_) {}
+    final result = await Navigator.push<ChatAppearance>(context, CupertinoPageRoute(
+      builder: (_) => ChatAppearanceScreen(
+        wallpaperUrl: _wallpaperUrl,
+        value: ChatAppearance(
+          background: _chatColor, bubble: _bubbleColor, fontSize: _chatFontSize,
+          bubbleStyle: _bubbleStyle, fontFamily: _chatFontFamily, tone: _incomingTone,
+          typing: _typingStyle, ttl: _ttl, local: _local,
+        ),
+      ),
+    ));
+    final userId = _db.auth.currentUser?.id;
+    if (result == null || userId == null) {
+      // El editor modifica el estilo local en vivo: se descarta si no se guardó.
+      final saved = await ChatLocalStyle.load(widget.conversationId);
+      if (mounted) setState(() => _local = saved);
+      return;
     }
-    final result = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-      backgroundColor: Colors.transparent, barrierColor: Colors.black54,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setLocal) => SafeArea(child: Container(
-          height: MediaQuery.of(ctx).size.height * .78,
-          margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          decoration: BoxDecoration(color: const Color(0xff171b20), borderRadius: BorderRadius.circular(28), border: Border.all(color: Colors.white.withOpacity(.10))),
-          child: Column(children: [
-            const SizedBox(height: 10), Container(width: 38,height:4,decoration:BoxDecoration(color:Colors.white38,borderRadius:BorderRadius.circular(8))),
-            const Padding(padding: EdgeInsets.all(16),child: Text('Personalizar',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.w700))),
-            Row(children: [for (final entry in const [(0,'Estilo'),(1,'Fuente'),(2,'Escribiendo')]) Expanded(child: InkWell(onTap:()=>setLocal(()=>tab=entry.$1),child:Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Column(children:[Text(entry.$2,style:TextStyle(color:tab==entry.$1?Colors.white:Colors.white54,fontWeight:FontWeight.w600)),const SizedBox(height:10),Container(height:2,color:tab==entry.$1?const Color(0xff8796ff):Colors.transparent)]))))]),
-            const Divider(height:1,color:Colors.white12),
-            Expanded(child: SingleChildScrollView(padding:const EdgeInsets.fromLTRB(20,18,20,16),child: tab==0 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              const Text('Estilo del chat',style:TextStyle(color:Colors.white70)),const SizedBox(height:12),
-              OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery,imageQuality:88);if(picked!=null){final bytes=await picked.readAsBytes();if(bytes.length>12*1024*1024){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('La imagen supera 12 MB.')));}else{setLocal((){pendingWallpaper=bytes;pendingWallpaperName=picked.name;pendingWallpaperLabel='Imagen personalizada';});}}},icon:const Icon(Icons.add_photo_alternate_outlined),label:const Text('Subir imagen')),
-              if(pendingWallpaper!=null) Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[const Icon(Icons.check_circle_rounded,color:Color(0xfffc3c44),size:17),const SizedBox(width:7),Expanded(child:Text('Fondo seleccionado: $pendingWallpaperLabel',style:const TextStyle(color:Colors.white70,fontSize:12))),TextButton(onPressed:()=>setLocal(()=>pendingWallpaper=null),child:const Text('Quitar'))])),
-              const SizedBox(height:12),Wrap(spacing:10,runSpacing:12,children:const [('Pradera pixel','assets/chat_styles/pradera_pixel.jpg','pradera_pixel'),('Sakura nocturna','assets/chat_styles/sakura_nocturna.jpg','sakura_nocturna'),('Luz de sakura','assets/chat_styles/luz_de_sakura.jpg','luz_de_sakura'),('Alas celestes','assets/chat_styles/alas_celestes.jpg','alas_celestes'),('Higanbana','assets/chat_styles/higanbana.jpg','higanbana'),('Tinta estelar','assets/chat_styles/tinta_estelar.jpg','tinta_estelar')].map((item)=>SizedBox(width:104,child:Builder(builder:(context)=>InkWell(onTap:()async{try{final data=await rootBundle.load(item.$2);setLocal((){pendingWallpaper=data.buffer.asUint8List();pendingWallpaperName='${item.$3}.jpg';pendingWallpaperLabel=item.$1;});}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo cargar el fondo: $e')));}},child:Column(children:[ClipRRect(borderRadius:BorderRadius.circular(14),child:Stack(children:[Image.asset(item.$2,width:104,height:116,fit:BoxFit.cover),if(pendingWallpaperName=='${item.$3}.jpg'&&pendingWallpaper!=null)const Positioned(right:6,top:6,child:Icon(Icons.check_circle,color:Color(0xfffc3c44)))])),const SizedBox(height:5),Text(item.$1,style:const TextStyle(color:Colors.white70,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)]))))).toList()),
-              const SizedBox(height:20),const Text('Estilo de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[('rounded','Redondeada'),('pill','Cápsula'),('soft','Suave'),('outline','Contorno')].map((v)=>ChoiceChip(label:Text(v.$2),selected:bubbleStyle==v.$1,onSelected:(_)=>setLocal(()=>bubbleStyle=v.$1))).toList()),
-              const Text('Color de burbuja',style:TextStyle(color:Colors.white70)),Wrap(spacing:8,children:[0xff365a91,0xff704f68,0xff286e63,0xff5849a0,0xff454b55].map((c)=>IconButton(onPressed:()=>setLocal(()=>bubble=c),icon:CircleAvatar(backgroundColor:Color(c),child:bubble==c?const Icon(Icons.check,color:Colors.white):null))).toList()),
-              const SizedBox(height:12),const Text('Tono de llamada entrante',style:TextStyle(color:Colors.white70)),DropdownButton<String>(isExpanded:true,value:incomingTone,dropdownColor:const Color(0xff252a31),items:const [('nokia-ringtone','Nokia'),('bells','Bells'),('miss','Miss'),('oshino','Oshino'),('pli','Pli'),('pulsi','Pulsi'),('turip','Turip'),('overtime-timer','Overtime Timer'),('heart-boom','Heart Boom')].map((v)=>DropdownMenuItem(value:v.$1,child:Text(v.$2,style:const TextStyle(color:Colors.white)))).toList(),onChanged:(v)=>setLocal(()=>incomingTone=v??incomingTone)),OutlinedButton.icon(onPressed:()=>CallToneService.instance.previewIncoming(incomingTone),icon:const Icon(Icons.play_arrow),label:const Text('Escuchar tono')),
-              const SizedBox(height:8),const Text('Mensajes temporales',style:TextStyle(color:Colors.white70)),Wrap(spacing:6,children:<int>[0,480,3600,86400,259200,604800].map((v)=>ChoiceChip(label:Text({0:'Desactivados',480:'8 min',3600:'1 hora',86400:'1 día',259200:'3 días',604800:'7 días'}[v]!),selected:ttl==v,onSelected:(_)=>setLocal(()=>ttl=v))).toList()),
-            ]) : tab==1 ? Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige una fuente para esta conversación',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),...['default','Nothing','Clamofte','Rogbold','Alkia'].map((f)=>RadioListTile<String>(value:f,groupValue:fontFamily,title:Text(f=='default'?'Predeterminada':f,style:const TextStyle(color:Colors.white)),onChanged:(v)=>setLocal(()=>fontFamily=v??'default'),activeColor:const Color(0xff8796ff))),const Text('Tamaño',style:TextStyle(color:Colors.white70)),Slider(value:font,min:13,max:22,divisions:9,onChanged:(v)=>setLocal(()=>font=v))]) : Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Elige un indicador de escritura para todos los participantes',style:TextStyle(color:Colors.white70)),const SizedBox(height:16),Wrap(spacing:12,runSpacing:12,children:['•••','♡♡♡','✦✦✦','♪♪♪','🔥🔥🔥','GIF'].map((v)=>ChoiceChip(label:Padding(padding:const EdgeInsets.all(12),child:Text(v,style:const TextStyle(fontSize:20))),selected:typing==v,onSelected:(_)=>setLocal(()=>typing=v))).toList()),OutlinedButton.icon(onPressed:()async{final picked=await _picker.pickImage(source:ImageSource.gallery);if(picked!=null){final bytes=await picked.readAsBytes();final path='chat/${widget.conversationId}/typing_${DateTime.now().microsecondsSinceEpoch}.${picked.name.split('.').last}';await _db.storage.from('social-media').uploadBinary(path,bytes,fileOptions:FileOptions(contentType:picked.mimeType??'image/png',upsert:true));typingAsset=path;setLocal(()=>typing='custom');}},icon:const Icon(Icons.image_outlined),label:const Text('Usar PNG o GIF personalizado')),const SizedBox(height:12),Text('El indicador elegido se compartirá con la otra persona.',style:TextStyle(color:Colors.white54))]))),
-            Padding(padding:const EdgeInsets.fromLTRB(16,8,16,16),child:Column(children:[Row(children:[Expanded(child:OutlinedButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar'))),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Aplicar')))]),const SizedBox(height:6),TextButton(onPressed:()=>setLocal(()=>scope=scope=='chat'?'global':'chat'),child:Text(scope=='chat'?'Aplicar a este chat  ·  Toca para cambiar a todos':'Aplicar a todos los chats  ·  Toca para cambiar a este chat'))]))
-          ])))));
-    if(result!=true||!mounted)return;
-    final userId=_db.auth.currentUser?.id;if(userId==null)return;
-    if(pendingWallpaper!=null){
-      try{await _saveChatWallpaper(pendingWallpaper!,pendingWallpaperName);}
-      catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo aplicar el fondo: $e')));}
-    }
-    try{
-      if(scope=='global'){
-        await _db.from('nali_user_chat_preferences').upsert({'user_id':userId,'bubble_style':bubbleStyle,'incoming_tone':incomingTone,'font_family':fontFamily,'updated_at':DateTime.now().toUtc().toIso8601String()});
-      }else{
-        await _db.from('nali_chat_settings').upsert({'conversation_id':widget.conversationId,'background':bg,'bubble':bubble,'font_size':font,'typing':typing,'bubble_style':bubbleStyle,'incoming_tone':incomingTone,'font_family':fontFamily,'typing_asset_url':typingAsset,'ttl_seconds':ttl,'updated_by':userId,'updated_at':DateTime.now().toUtc().toIso8601String()});
+    await result.local.save(widget.conversationId);
+    if (!mounted) return;
+    setState(() => _local = result.local);
+    try {
+      if (result.wallpaper != null) await _saveChatWallpaper(result.wallpaper!, result.wallpaperName);
+      final now = DateTime.now().toUtc().toIso8601String();
+      if (result.global) {
+        await _db.from('nali_user_chat_preferences').upsert({'user_id': userId, 'bubble_style': result.bubbleStyle, 'incoming_tone': result.tone, 'font_family': result.fontFamily, 'updated_at': now});
+      } else {
+        await _db.from('nali_chat_settings').upsert({'conversation_id': widget.conversationId, 'background': result.background, 'bubble': result.bubble, 'font_size': result.fontSize, 'typing': result.typing, 'bubble_style': result.bubbleStyle, 'incoming_tone': result.tone, 'font_family': result.fontFamily, 'ttl_seconds': result.ttl, 'updated_by': userId, 'updated_at': now});
       }
       await _syncSocialExtras();
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('No se pudo guardar la personalización: $e')));}
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo guardar la personalización: $e')));
+    }
   }
 
   Future<void> _showChatActions() async {
@@ -1348,25 +1319,70 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       ])));
   }
 
-  void _openChatInfo() {
-    Navigator.push(context, MaterialPageRoute(builder: (page) => Scaffold(
-      backgroundColor: const Color(0xff101417),
-      appBar: AppBar(backgroundColor: const Color(0xff101417), foregroundColor: Colors.white),
-      body: ListView(children: [
-        const SizedBox(height: 20),
-        Center(child: _chatAvatar(radius: 46)),
-        const SizedBox(height: 12),
-        Center(child: Text(_displayTitle, style: const TextStyle(color: Colors.white, fontSize: 23))),
-        const SizedBox(height: 20),
-        ListTile(leading: const Icon(Icons.search, color: Colors.white), title: const Text('Buscar mensajes', style: TextStyle(color: Colors.white)),
-          onTap: () { Navigator.pop(page); if (mounted) setState(() => _searching = true); }),
-        ListTile(leading: const Icon(Icons.palette_outlined, color: Colors.white), title: const Text('Personalizar chat', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(page); if (mounted) _customizeChat(); }),
-        ListTile(leading: const Icon(Icons.badge_outlined, color: Colors.white), title: const Text('Apodo', style: TextStyle(color: Colors.white)),
-          onTap: () { Navigator.pop(page); if (mounted) _changeNickname(); }),
-        if (_isGroup) ListTile(leading: const Icon(Icons.group_outlined, color: Colors.white), title: const Text('Integrantes', style: TextStyle(color: Colors.white)),
-          onTap: () { Navigator.pop(page); if (mounted) _manageGroupMembers(); }),
-      ]),
+  void _openMedia() {
+    Navigator.push(context, CupertinoPageRoute(builder: (_) => ChatMediaScreen(
+      title: _displayTitle,
+      messages: _messages,
+      onImage: _openImageViewer,
+      onVideo: _openVideoViewer,
+      onFile: _downloadAndOpenMessage,
     )));
+  }
+
+  void _openChatInfo() {
+    Navigator.push(context, CupertinoPageRoute(builder: (page) {
+      Widget action(IconData icon, String label, VoidCallback onTap) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Material(
+            color: const Color(0xff1c1c1e),
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () { Navigator.pop(page); if (mounted) onTap(); },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                child: Column(children: [
+                  Icon(icon, color: Colors.white, size: 22),
+                  const SizedBox(height: 6),
+                  Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+      Widget row(IconData icon, String label, VoidCallback onTap) => ListTile(
+        leading: Icon(icon, color: Colors.white),
+        title: Text(label, style: const TextStyle(color: Colors.white)),
+        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white30),
+        onTap: onTap,
+      );
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        body: ListView(children: [
+          Center(child: _chatAvatar(radius: 54)),
+          const SizedBox(height: 14),
+          Text(_displayTitle, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              if (!_isGroup) action(Icons.call_rounded, 'Llamar', () => _startPrivateCall(video: false)),
+              if (!_isGroup) action(Icons.videocam_rounded, 'Video', () => _startPrivateCall(video: true)),
+              if (_isGroup) action(Icons.group_rounded, 'Integrantes', _manageGroupMembers),
+              action(Icons.search_rounded, 'Buscar', () => setState(() => _searching = true)),
+              action(Icons.palette_rounded, 'Estilo', _customizeChat),
+            ]),
+          ),
+          const SizedBox(height: 18),
+          row(Icons.photo_library_outlined, 'Fotos, videos y archivos', _openMedia),
+          row(Icons.ring_volume_outlined, 'Pantalla de llamada entrante', () => Navigator.push(page, CupertinoPageRoute(builder: (_) => const CallStyleScreen()))),
+          row(Icons.badge_outlined, 'Apodo', () { Navigator.pop(page); if (mounted) _changeNickname(); }),
+        ]),
+      );
+    }));
   }
 
   Future<void> _startPrivateCall({required bool video}) async {
@@ -2207,6 +2223,36 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     finally { if (mounted) setState(() => _sending = false); }
   }
 
+  Future<void> _cancelVoiceRecording() async {
+    _recordTicker?.cancel();
+    await _amplitudeSubscription?.cancel();
+    _recordStopwatch.stop();
+    if (mounted) setState(() => _recording = false);
+    try { await _recorder.cancel(); } catch (_) {}
+  }
+
+  Future<void> _toggleVoicePlayback(String url) async {
+    if (_activeVoice.value == url) {
+      if (_voicePlayer.state == PlayerState.playing) return _voicePlayer.pause();
+      if (_voicePlayer.state == PlayerState.paused) return _voicePlayer.resume();
+    }
+    _activeVoice.value = url;
+    await _voicePlayer.play(url.startsWith('/') ? DeviceFileSource(url) : UrlSource(url));
+  }
+
+  Future<void> _loadSenderNames() async {
+    final missing = _messages.map((m) => m['sender_id']?.toString()).whereType<String>()
+        .where((id) => !_senderNames.containsKey(id)).toSet().toList();
+    if (missing.isEmpty || _namesLoading) return;
+    _namesLoading = true;
+    try {
+      final rows = await _db.from('profiles').select('id,username,display_name').inFilter('id', missing);
+      for (final id in missing) { _senderNames[id] = ''; }
+      for (final r in rows) { _senderNames['${r['id']}'] = '${r['display_name'] ?? r['username'] ?? ''}'; }
+      if (mounted) setState(() {});
+    } catch (_) {} finally { _namesLoading = false; }
+  }
+
   Future<void> _openOneTimeMessage(Map<String, dynamic> message) async {
     final id = message['id'];
     if (id == null) return;
@@ -2329,12 +2375,6 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     );
   }
 
-  String _formatAudioTime(Duration value) {
-    final minutes = value.inMinutes.toString().padLeft(2, '0');
-    final seconds = (value.inSeconds % 60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
-
   String _replyPreview(String id) {
     for (final m in _messages) {
       if (m['id']?.toString() == id) return '↪ ${m['one_time_locked'] == true ? 'Mensaje de una vista' : (m['body'] ?? 'Mensaje')}';
@@ -2379,57 +2419,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
 
     if (type == 'voice') {
       final url = message['resolved_media_url']?.toString();
-      return SizedBox(
-        width: 204,
-        child: StreamBuilder<Duration>(
-          stream: _voicePlayer.onDurationChanged,
-          initialData: Duration.zero,
-          builder: (context, durationSnapshot) => StreamBuilder<Duration>(
-            stream: _voicePlayer.onPositionChanged,
-            initialData: Duration.zero,
-            builder: (context, positionSnapshot) {
-              final duration = durationSnapshot.data ?? Duration.zero;
-              final position = positionSnapshot.data ?? Duration.zero;
-              final max = duration.inMilliseconds.toDouble().clamp(1.0, double.infinity).toDouble();
-              return Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                  onPressed: url == null ? null : () async {
-                    if (_voicePlayer.state == PlayerState.playing) {
-                      await _voicePlayer.pause();
-                    } else if (url.startsWith('/')) {
-                      await _voicePlayer.play(DeviceFileSource(url));
-                    } else {
-                      await _voicePlayer.play(UrlSource(url));
-                    }
-                  },
-                  icon: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 29),
-                ),
-                const SizedBox(width: 7),
-                Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Nota de voz', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 2.5, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-                    ),
-                    child: Slider(
-                      value: position.inMilliseconds.toDouble().clamp(0.0, max).toDouble(),
-                      max: max,
-                      onChanged: duration == Duration.zero ? null : (value) => _voicePlayer.seek(Duration(milliseconds: value.round())),
-                      activeColor: const Color(0xffff8298), inactiveColor: Colors.white24,
-                    ),
-                  ),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text(_formatAudioTime(position), style: const TextStyle(color: Colors.white60, fontSize: 9)),
-                    Text(_formatAudioTime(duration), style: const TextStyle(color: Colors.white60, fontSize: 9)),
-                  ]),
-                ])),
-              ]);
-            },
-          ),
-        ),
+      return NaliVoiceMessage(
+        player: _voicePlayer,
+        url: url,
+        active: _activeVoice,
+        onActivate: () => _toggleVoicePlayback(url!),
       );
     }
 
@@ -2470,173 +2464,201 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     return Text((message['body'] ?? '').toString(), style: TextStyle(color: Colors.white, fontSize: _chatFontSize));
   }
 
+  Widget _messageTile(List<Map<String, dynamic>> list, int i, String? uid, bool primed) {
+    final m = list[i];
+    final id = '${m['id']}';
+    final mine = m['sender_id'] == uid;
+    DateTime? at(Map x) => DateTime.tryParse('${x['created_at']}');
+    bool joined(Map a, Map b) {
+      final x = at(a), y = at(b);
+      return a['sender_id'] == b['sender_id'] && a['message_type'] != 'system' && b['message_type'] != 'system' &&
+          x != null && y != null && y.difference(x).inMinutes.abs() < 3;
+    }
+    final first = i == 0 || !joined(list[i - 1], m);
+    final last = i == list.length - 1 || !joined(m, list[i + 1]);
+    final now = at(m), before = i == 0 ? null : at(list[i - 1]);
+    final separator = now != null && (before == null || now.difference(before).inMinutes > 30);
+    final isNew = _seenMessages.add(id) && primed;
+    final locked = m['one_time_locked'] == true;
+    final type = m['message_type']?.toString() ?? 'text';
+    final system = type == 'system';
+    final bare = !locked && const {'image', 'video', 'gif'}.contains(type) && m['reply_to_id'] == null;
+    final family = _chatFontFamily == 'default' ? null : _chatFontFamily;
+    final sender = _senderNames['${m['sender_id']}'] ?? '';
+
+    final content = locked
+        ? InkWell(onTap: () => _openOneTimeMessage(m), child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.visibility_outlined, color: Colors.white), SizedBox(width: 8),
+            Text('Ver una vez', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))]))
+        : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (m['reply_to_id'] != null) Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(left: 8),
+              decoration: const BoxDecoration(border: Border(left: BorderSide(color: Colors.white54, width: 2.5))),
+              child: Text(_replyPreview('${m['reply_to_id']}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+            ),
+            if (m['forwarded'] == true || m['forwarded_label'] == 'Reenvío')
+              const Text('Reenviado', style: TextStyle(color: Colors.white60, fontSize: 11, fontStyle: FontStyle.italic)),
+            _messageContent(m),
+          ]);
+
+    return Column(key: ValueKey(id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (separator) Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 4),
+        child: Text(chatTime(m['created_at'], withDay: true), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white38, fontSize: 11.5)),
+      ),
+      if (system)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: _messageContent(m))
+      else ...[
+        if (_isGroup && !mine && first && sender.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 14, top: 8),
+            child: Text(sender, style: TextStyle(color: HSLColor.fromAHSL(1, (sender.hashCode % 360).toDouble(), .5, .7).toColor(), fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+        NaliBubble(
+          mine: mine,
+          animate: isNew,
+          entrance: _local.entrance,
+          gradient: _local.gradient,
+          style: _bubbleStyle,
+          color: mine ? Color(_bubbleColor) : chatPeer,
+          firstOfGroup: first,
+          lastOfGroup: last,
+          bare: bare,
+          reactions: (_reactions[id]?.isNotEmpty ?? false) ? _reactions[id]!.values.join(' ') : null,
+          onLongPress: () => _messageMenu(m),
+          onReply: locked ? null : () => setState(() => _reply = m),
+          onDoubleTap: locked ? null : () => _react(m, _local.quickEmoji),
+          child: DefaultTextStyle(
+            style: TextStyle(color: Colors.white, fontSize: _chatFontSize, fontFamily: family),
+            child: content,
+          ),
+        ),
+        if (_local.showTimes && last)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Text(chatTime(m['created_at']), textAlign: mine ? TextAlign.right : TextAlign.left, style: const TextStyle(color: Colors.white38, fontSize: 10.5)),
+          ),
+        if (m['encryption_version'] == null)
+          Text('Sin cifrado E2EE', textAlign: mine ? TextAlign.right : TextAlign.left, style: const TextStyle(color: Colors.orangeAccent, fontSize: 9)),
+      ],
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final uid = _db.auth.currentUser?.id;
+    final top = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final list = _messageQuery.isEmpty
+        ? _messages
+        : _messages.where((m) => '${m['body'] ?? ''}'.toLowerCase().contains(_messageQuery)).toList();
+    // La primera carga no se anima; solo lo que llega después.
+    final primed = _seenMessages.isNotEmpty;
+    if (_isGroup) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _loadSenderNames(); });
+
     return Scaffold(
       backgroundColor: Color(_chatColor),
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: const Color(0xff101116),
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         foregroundColor: Colors.white,
-        elevation: 0,
         titleSpacing: 0,
-        title: Row(children: [
-          GestureDetector(onTap: _openChatInfo, child: _chatAvatar(radius: 18)),
-          const SizedBox(width: 10),
-          Expanded(child: InkWell(onTap: _openChatInfo, child: Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)))),
-        ]),
+        flexibleSpace: const LiquidGlass(borderRadius: BorderRadius.zero, child: SizedBox.expand()),
+        title: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _openChatInfo,
+          child: Row(children: [
+            _chatAvatar(radius: 17),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                child: _peerTyping ? const Text('escribiendo…', style: TextStyle(fontSize: 11.5, color: Colors.white60)) : const SizedBox.shrink(),
+              ),
+            ])),
+          ]),
+        ),
         actions: [
           if (!_isGroup) IconButton(tooltip: 'Llamada de voz', onPressed: () => _startPrivateCall(video: false), icon: const Icon(Icons.call_outlined)),
           if (!_isGroup) IconButton(tooltip: 'Videollamada', onPressed: () => _startPrivateCall(video: true), icon: const Icon(Icons.videocam_outlined)),
-          if (_isGroup) IconButton(onPressed: _manageGroupMembers, tooltip: 'Integrantes', icon: const Icon(Icons.group_outlined)),
-          IconButton(
-            tooltip: 'Más opciones',
-            icon: const Icon(Icons.more_horiz_rounded),
-            onPressed: _showChatActions,
-          ),
+          IconButton(tooltip: 'Más opciones', icon: const Icon(Icons.more_horiz_rounded), onPressed: _showChatActions),
         ],
       ),
       body: Stack(children: [
         Container(
-        decoration: BoxDecoration(
-          color: Color(_chatColor),
-          image: _wallpaperUrl == null || _wallpaperUrl!.isEmpty ? null : DecorationImage(
-            image: NetworkImage(_wallpaperUrl!), fit: BoxFit.cover,
-            colorFilter: ColorFilter.mode(Colors.black.withOpacity(.30), BlendMode.darken),
+          decoration: BoxDecoration(
+            color: Color(_chatColor),
+            image: _wallpaperUrl == null || _wallpaperUrl!.isEmpty ? null : DecorationImage(
+              image: NetworkImage(_wallpaperUrl!), fit: BoxFit.cover,
+              colorFilter: ColorFilter.mode(Colors.black.withOpacity(.30), BlendMode.darken),
+            ),
           ),
-        ),
-        child: Column(children: [
-        if (_searching) Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: TextField(controller: _messageSearch, autofocus: true,
-            style: const TextStyle(color: Colors.white),
-            onChanged: (v) => setState(() => _messageQuery = v.trim().toLowerCase()),
-            decoration: InputDecoration(hintText: 'Buscar en el chat', hintStyle: const TextStyle(color: Colors.white54),
-              prefixIcon: const Icon(Icons.search, color: Colors.white70),
-              suffixIcon: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () {
-                _messageSearch.clear(); setState(() { _searching = false; _messageQuery = ''; });
-              }))),
-        ),
-        if (_error != null) Padding(padding: const EdgeInsets.all(8), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
-        Expanded(
-          child: ListView.builder(
-            controller: _messageScroll,
-            reverse: false,
-            padding: const EdgeInsets.all(12),
-            itemCount: _messages.where((m) => _messageQuery.isEmpty || (m['body'] ?? '').toString().toLowerCase().contains(_messageQuery)).length,
-            itemBuilder: (_, i) {
-              final m = _messages.where((m) => _messageQuery.isEmpty || (m['body'] ?? '').toString().toLowerCase().contains(_messageQuery)).elementAt(i);
-              final mine = m['sender_id'] == uid;
-              return GestureDetector(
-                onLongPress: () => _messageMenu(m),
-                child: Align(
-                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.all(10),
-                  constraints: const BoxConstraints(maxWidth: 300),
-                  decoration: BoxDecoration(
-                    color: mine ? Color(_bubbleColor) : Colors.white12,
-                    borderRadius: BorderRadius.circular(_bubbleStyle == 'pill' ? 28 : _bubbleStyle == 'soft' ? 10 : 18),
-                    border: _bubbleStyle == 'outline' ? Border.all(color: mine ? Color(_bubbleColor) : Colors.white38, width: 1.2) : null,
-                  ),
-                  child: DefaultTextStyle(style: TextStyle(fontFamily: switch (_chatFontFamily) {'Nothing' => 'Nothing','Clamofte' => 'Clamofte','Rogbold' => 'Rogbold','Alkia' => 'Alkia',_ => null}, color: Colors.white, fontSize: _chatFontSize), child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    if (m['encryption_version'] == null && m['message_type'] != 'system') const Text('Mensaje antiguo · sin cifrado E2EE', style: TextStyle(color: Colors.orangeAccent, fontSize: 9)),
-                    if (m['one_time_locked'] == true)
-                      InkWell(onTap: () => _openOneTimeMessage(m), child: const Padding(padding: EdgeInsets.all(10), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.visibility_outlined, color: Colors.white), SizedBox(width: 8), Text('Ver una vez', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))])))
-                    else ...[
-                      if (m['reply_to_id'] != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_replyPreview(m['reply_to_id'].toString()), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 12))),
-                      if (m['forwarded'] == true || m['forwarded_label'] == 'Reenvío')
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 5),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            Icon(Icons.forward_rounded, size: 13, color: Colors.white60),
-                            SizedBox(width: 4),
-                            Text('Reenvío', style: TextStyle(color: Colors.white60, fontSize: 10, fontWeight: FontWeight.w600)),
-                          ]),
-                        ),
-                      _messageContent(m),
-                      if (_reactions[m['id'].toString()]?.isNotEmpty ?? false)
-                        Padding(padding: const EdgeInsets.only(top: 4), child: Text(
-                          _reactions[m['id'].toString()]!.values.join(' '), style: const TextStyle(fontSize: 15))),
-                    ],
-                  ])),
-                ),
-              ));
-            },
-          ),
-        ),
-        if (_peerTyping) Padding(padding: const EdgeInsets.only(left: 18, right: 18, bottom: 3), child: Align(alignment: Alignment.centerLeft, child: _peerTypingAssetUrl != null ? Image.network(_peerTypingAssetUrl!, height: 30, width: 54, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Text(_typingStyle, style: const TextStyle(color: Colors.white60))) : Text(_typingStyle, style: const TextStyle(color: Colors.white60, fontSize: 17)))),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 8, 8, 12),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_reply != null) Row(children: [
-                const Icon(Icons.reply, color: Colors.white70),
-                Expanded(child: Text('Respondiendo: ${_reply!['body'] ?? 'Mensaje'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
-                IconButton(onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close, color: Colors.white70)),
-              ]),
-              if (_recording)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xff263b3a).withOpacity(.96),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: Colors.white.withOpacity(.08)),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(.18), blurRadius: 18, offset: const Offset(0, 7))],
-                  ),
+          child: Column(children: [
+            if (_searching) Padding(
+              padding: EdgeInsets.fromLTRB(12, top + 6, 12, 0),
+              child: TextField(controller: _messageSearch, autofocus: true,
+                style: const TextStyle(color: Colors.white),
+                onChanged: (v) => setState(() => _messageQuery = v.trim().toLowerCase()),
+                decoration: InputDecoration(hintText: 'Buscar en el chat', hintStyle: const TextStyle(color: Colors.white54),
+                  prefixIcon: const Icon(Icons.search, color: Colors.white70),
+                  suffixIcon: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () {
+                    _messageSearch.clear(); setState(() { _searching = false; _messageQuery = ''; });
+                  }))),
+            ),
+            if (_error != null) Padding(padding: EdgeInsets.fromLTRB(8, _searching ? 4 : top + 4, 8, 0), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
+            Expanded(
+              child: ListView.builder(
+                controller: _messageScroll,
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: EdgeInsets.fromLTRB(12, _searching || _error != null ? 8 : top + 8, 12, 10),
+                itemCount: list.length,
+                itemBuilder: (_, i) => _messageTile(list, i, uid, primed),
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              child: _peerTyping
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
+                      child: Align(alignment: Alignment.centerLeft, child: _peerTypingAssetUrl != null
+                          ? Image.network(_peerTypingAssetUrl!, height: 30, width: 54, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const NaliTypingDots())
+                          : const NaliTypingDots()),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            SafeArea(
+              top: false,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (_reply != null) Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
                   child: Row(children: [
-                    const Icon(Icons.graphic_eq_rounded, color: Colors.redAccent),
+                    const Icon(Icons.reply_rounded, color: Colors.white70, size: 20),
                     const SizedBox(width: 8),
-                    Expanded(child: SizedBox(height: 28, child: CustomPaint(painter: _VoiceWavePainter(List<double>.from(_waveSamples))))),
-                    const SizedBox(width: 8),
-                    Text('${_recordElapsed.inMinutes.toString().padLeft(2, '0')}:${(_recordElapsed.inSeconds % 60).toString().padLeft(2, '0')}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    Expanded(child: Text('${_reply!['body'] ?? 'Mensaje'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70))),
+                    IconButton(onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close, color: Colors.white54, size: 20)),
                   ]),
                 ),
-              Container(
-                margin: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xff294440).withOpacity(.98),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: Colors.white.withOpacity(.07)),
-                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(.22), blurRadius: 20, offset: const Offset(0, 7))],
-                ),
-                child: Row(children: [
-              IconButton(
-                onPressed: _sending || _recording ? null : _takeChatPhoto,
-                tooltip: 'Tomar foto',
-                icon: const Icon(Icons.camera_alt_outlined, color: Colors.white70),
-              ),
-              Expanded(
-                child: TextField(
+                NaliComposer(
                   controller: _text,
                   onChanged: _onChatTextChanged,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText: _recording ? 'Grabando nota de voz…' : 'Enviar mensaje…',
-                    hintStyle: const TextStyle(color: Colors.white38),
-                    filled: true,
-                    fillColor: Colors.white10,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  ),
+                  recording: _recording,
+                  sending: _sending,
+                  samples: _waveSamples,
+                  elapsed: _recordElapsed,
+                  accent: Color(_bubbleColor),
+                  onCamera: _takeChatPhoto,
+                  onAttach: _showAttachmentMenu,
+                  onGif: _openGifPicker,
+                  onMic: _toggleVoiceRecording,
+                  onCancelRecording: _cancelVoiceRecording,
+                  onSend: _send,
                 ),
-              ),
-              IconButton(onPressed: _sending ? null : _toggleVoiceRecording, tooltip: 'Grabar voz',
-                icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none_rounded, color: _recording ? Colors.redAccent : Colors.white70)),
-              IconButton(onPressed: _sending || _recording ? null : () => _sendMedia(false), tooltip: 'Imagen',
-                icon: const Icon(Icons.image_outlined, color: Colors.white70)),
-              IconButton(onPressed: _sending || _recording ? null : _showAttachmentMenu, tooltip: 'Stickers y adjuntos',
-                icon: const Icon(Icons.add_circle_outline, color: Colors.white70)),
-              IconButton(onPressed: _sending || _recording ? null : _send, tooltip: 'Enviar',
-                icon: const Icon(Icons.send_rounded, color: Colors.white70)),
               ]),
-              ),
-            ]),
-          ),
-        ),
-      ]),
+            ),
+          ]),
         ),
         const CallActiveMiniCapsule(),
         const CallMessageToastOverlay(),
@@ -2782,27 +2804,6 @@ class _ViewerAction extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _VoiceWavePainter extends CustomPainter {
-  final List<double> samples;
-  _VoiceWavePainter(this.samples);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xffff7f91)..strokeWidth = 3..strokeCap = StrokeCap.round;
-    if (samples.isEmpty) {
-      canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), paint..color = Colors.white24);
-      return;
-    }
-    final step = size.width / samples.length;
-    for (var i = 0; i < samples.length; i++) {
-      final h = (samples[i] * size.height * .9).clamp(3.0, size.height);
-      final x = (i + .5) * step;
-      canvas.drawLine(Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), paint);
-    }
-  }
-  @override
-  bool shouldRepaint(covariant _VoiceWavePainter oldDelegate) => true;
 }
 
 class _SocialVideoPreview extends StatefulWidget {
