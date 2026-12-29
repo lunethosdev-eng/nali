@@ -558,12 +558,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
               if (widget.category == 'appearance') ...[
               // ── IDIOMA ────────────────────────────────────────
-              _section(t('Tema de la aplicación', 'App theme')),
-              LiquidGlass(borderRadius: BorderRadius.circular(14), child: Column(children: [
-                RadioListTile<String>(value: 'dark', groupValue: s.themeModePreference, activeColor: const Color(0xfffc3c44), title: Text(t('Oscuro', 'Dark'), style: const TextStyle(color: Colors.white)), onChanged: (v) => s.setThemeModePreference(v!)),
-                RadioListTile<String>(value: 'light', groupValue: s.themeModePreference, activeColor: const Color(0xfffc3c44), title: Text(t('Claro', 'Light'), style: const TextStyle(color: Colors.white)), onChanged: (v) => s.setThemeModePreference(v!)),
-                RadioListTile<String>(value: 'system', groupValue: s.themeModePreference, activeColor: const Color(0xfffc3c44), title: Text(t('Automático (sistema)', 'System automatic'), style: const TextStyle(color: Colors.white)), onChanged: (v) => s.setThemeModePreference(v!)),
-              ])),
               _section(t('Idioma', 'Language')),
 
               LiquidGlass(
@@ -610,8 +604,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => s.setFlag('ui_liquid_glass', v),
                     ),
                     if (s.liquidGlassEnabled) ...[
+                      SwitchListTile(
+                        activeColor: const Color(0xfffc3c44),
+                        title: Text(t('Refracción en los bordes', 'Edge refraction'), style: const TextStyle(color: Colors.white70)),
+                        value: s.flag('ui_refraction', def: true),
+                        onChanged: (v) => s.setFlag('ui_refraction', v),
+                      ),
                       ListTile(
-                        title: Text(t('Opacidad', 'Opacity'),
+                        title: Text(t('Claro  ↔  Tintado', 'Clear  ↔  Tinted'),
                             style: const TextStyle(color: Colors.white70)),
                         subtitle: Slider(
                           value: s.glassOpacity.clamp(0.04, 0.4),
@@ -726,7 +726,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 if (s.homeBackgroundPath != null)
                   ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Colors.white70), title: Text(t('Quitar fondo', 'Remove background'), style: const TextStyle(color: Colors.white)), onTap: _clearHomeBackground),
               ])),
-              _incompleteNote(t('El modo oscuro sigue siendo el tema global actual. El modo claro global todavía requiere una migración visual de todas las pantallas.', 'Dark mode remains the current global theme. A global light theme still requires a visual migration of all screens.')),
               ],
               if (widget.category == 'playback') ...[
               // ── PLAYBACK ──────────────────────────────────────
@@ -780,10 +779,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: Text(t('Pantalla dedicada con blob y voz', 'Dedicated blob + voice screen'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                   onTap: () => Navigator.of(context).pushNamed('/dj'),
                 ),
-                _incompleteNote(t(
-                  'Coloca los MP3 en assets/dj/nugget_dj/ (welcome, pause, skip, …) y haz rebuild. Más DJs = más carpetas bajo assets/dj/.',
-                  'Put MP3s in assets/dj/nugget_dj/ (welcome, pause, skip, …) and rebuild. More DJs = more folders under assets/dj/.',
-                )),
               ],
               if (widget.category == 'canvas') ...[
                 _section(t('Canvas y portadas animadas', 'Canvas and animated covers')),
@@ -794,7 +789,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _canvasSwitch('repeat', t('Mantener Canvas durante toda la canción', 'Keep Canvas playing for the whole song'), _canvasRepeat),
                   _canvasSwitch('animatedCovers', t('Portadas animadas', 'Animated covers'), _animatedCovers),
                 ])),
-                _incompleteNote(t('Las preferencias se guardan en este dispositivo. La reproducción de Canvas depende de la fuente y de las capacidades de la plataforma.', 'Preferences are saved on this device. Canvas playback depends on source and platform capabilities.')),
               ],
               if (widget.category == 'library') ...[
               // ── CACHE ─────────────────────────────────────────
@@ -905,7 +899,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ListTile(
                     title: Text(t('Perfil de rendimiento', 'Performance profile'), style: const TextStyle(color: Colors.white)),
                     subtitle: Text(
-                      t('Muy bajo / Bajo limitan blur; Equilibrado es el default; Alto / Ultra maximizan efectos, Canvas y caché.', 'Ultra-low / Low limit blur; Balanced is default; High / Ultra maximize effects, Canvas and cache.'),
+                      t('Muy bajo y Bajo mantienen un cristal ligero sin refracción; Equilibrado refracta barras y botones; Alto y Ultra, todo.', 'Ultra-low and Low keep light glass without refraction; Balanced refracts bars and buttons; High and Ultra, everything.'),
                       style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12),
                     ),
                     trailing: DropdownButton<String>(
@@ -940,14 +934,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: Text(t('Atajos de teclado', 'Keyboard shortcuts'), style: const TextStyle(color: Colors.white)),
                     subtitle: Text('Espacio: reproducir/pausar · Ctrl + ←/→: anterior/siguiente · Shift + ←/→: ±10 s', style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 11)),
                   ),
-                  if (kIsWeb) ...[
-                    const Divider(height: 1, color: Colors.white10),
-                    ListTile(
-                      leading: const Icon(Icons.picture_in_picture_alt_rounded, color: Colors.white70),
-                      title: Text('Picture in Picture', style: const TextStyle(color: Colors.white)),
-                      subtitle: Text(t('El navegador no ofrece una ventana PiP genérica para un reproductor de audio Flutter. No se activa una ventana de vídeo falsa.', 'Browsers do not provide generic Picture-in-Picture for a Flutter audio player. Nali will not create a fake video window.'), style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 12)),
-                    ),
-                  ],
                   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
                     const Divider(height: 1, color: Colors.white10),
                     SwitchListTile(
@@ -1145,7 +1131,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.delete_forever_outlined, color: Color(0xffff7777)),
                       title: Text(t('Eliminar cuenta', 'Delete account'), style: const TextStyle(color: Color(0xffff7777))),
-                      subtitle: Text(t('Requiere una Edge Function protegida', 'Requires a protected Edge Function'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                      subtitle: Text(t('Borra tu cuenta de forma permanente', 'Permanently deletes your account'), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                       onTap: _confirmAccountDeletion,
                     ),
                     ListTile(
@@ -1156,7 +1142,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              _incompleteNote(t('La recuperación de contraseña y el cierre de sesión ya están conectados. Cambio entre varias cuentas y eliminación de cuenta siguen pendientes de un flujo seguro de backend.', 'Password recovery and sign-out are connected. Multi-account switching and account deletion still require a secure backend flow.')),
               ],
               if (widget.category == 'privacy') ...[
                 _section(t('Privacidad de Lyra AI', 'Lyra AI privacy')),
@@ -1243,15 +1228,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               if (widget.category == 'personalization') ...[
                 _section(t('Personalización del perfil', 'Profile personalization')),
-                _editorCard(icon: Icons.person_rounded, color: const Color(0xfffc3c44), title: t('Editar perfil', 'Edit profile'), subtitle: t('Avatar, banner, biografía y apariencia básica.', 'Avatar, banner, biography and basic appearance.'), where: t('Editor Flutter existente', 'Existing Flutter editor'), onTap: () => Navigator.pushNamed(context, '/profile_edit')),
-                _incompleteNote(t('El perfil nativo de Nali ya contiene mangas favoritos, GIF, emblemas, pronombres, enlaces y nameplates. Su migración a la única interfaz Flutter sigue pendiente.', 'Nali native profile already contains favorite manga, GIFs, badges, pronouns, links and nameplates. Porting them into the single Flutter UI remains pending.')),
+                _editorCard(icon: Icons.person_rounded, color: const Color(0xfffc3c44), title: t('Editar perfil', 'Edit profile'), subtitle: t('Avatar, banner, biografía y apariencia básica.', 'Avatar, banner, biography and basic appearance.'), where: '', onTap: () => Navigator.pushNamed(context, '/profile_edit')),
               ],
               if (widget.category == 'lyrics') ...[
                 _section(t('Catálogo musical', 'Music catalog')),
                 const SettingsProvidersSection(),
                 const SizedBox(height: 20),
                 _section(t('Proveedores de letras', 'Lyrics providers')),
-                _incompleteNote(t('Los proveedores de letras personalizados se consultan primero por prioridad y después Nali usa LRCLIB como alternativa. Las claves y headers se guardan en almacenamiento seguro del dispositivo.', 'Custom lyrics providers are queried by priority first, then Nali falls back to LRCLIB. API keys and headers are stored in the device secure storage.')),
                 const SizedBox(height: 12),
                 _section(t('Proveedores externos (plugins)', 'External providers (plugins)')),
                 LiquidGlass(
@@ -1274,7 +1257,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.people_alt_rounded, color: Color(0xffe8a0c0)), title: Text(t('Amigos, chats e historias', 'Friends, chats and stories'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Solicitudes, conversaciones e historias con las políticas de privacidad de tu cuenta.', 'Requests, conversations and stories protected by your account privacy policies.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SocialHubScreen())))),
                 const SizedBox(height: 10),
                 LiquidGlass(borderRadius: BorderRadius.circular(14), child: ListTile(leading: const Icon(Icons.headphones_rounded, color: Color(0xfffc3c44)), title: Text(t('Escuchar juntos', 'Listen together'), style: const TextStyle(color: Colors.white)), subtitle: Text(t('Salas de escucha compartida.', 'Shared listening rooms.'), style: const TextStyle(color: Colors.white54, fontSize: 12)), trailing: const Icon(Icons.chevron_right, color: Colors.white38), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ListenTogetherScreen())))),
-                _incompleteNote(t('El mapa de amigos con ubicación en vivo requiere consentimiento explícito y no se activa automáticamente. Esta pantalla social ya utiliza amistades, conversaciones, mensajes e historias existentes.', 'The friends map with live location requires explicit consent and is never enabled automatically. This social screen uses the existing friendships, conversations, messages and stories tables.')),
               ],
               if (widget.category == 'notifications') ...[
               _section(t('Notificaciones', 'Notifications')),
@@ -1487,7 +1469,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Text(t('Mantener presionado', 'Long press gesture'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     _lyraGestureDropdown(_lyraHoldGesture, (v) { setState(() => _lyraHoldGesture = v); _updateLyraOptions(); }),
                     const SizedBox(height: 8),
-                    Text(t('La biblioteca de animaciones y los fondos propios se ampliarán en la siguiente iteración. Estos perfiles ya se guardan en el dispositivo.', 'The animation library and custom image backgrounds will expand in the next iteration. These presets are stored on device.'), style: const TextStyle(color: Colors.white54, fontSize: 11)),
                   ]),
                 )),
                 const SizedBox(height: 12),
@@ -1658,7 +1639,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ])),
                 ],
                 const SizedBox(height: 10),
-                _incompleteNote(t('La isla flotante usa Kotlin/Android y BitChord. Flutter controla esta configuración y el reconocimiento; ACRCloud identifica la canción y Nali solo inicia una fuente completa que supere la comprobación de coincidencia.', 'The floating island uses Kotlin/Android and BitChord. Flutter controls these settings and recognition; ACRCloud identifies the song and Nali only starts a full source that passes match validation.')),
               ],
               if (widget.category == 'advanced') ...[
               // ── BETA ─────────────────────────────────────────
@@ -1708,7 +1688,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              _incompleteNote(t('La eliminación de cuenta no se activa hasta disponer de una Edge Function protegida que valide el JWT, borre Auth y gestione datos asociados. No se ejecuta ninguna eliminación desde el cliente.', 'Account deletion remains disabled until a protected Edge Function validates the JWT, deletes Auth and handles associated data. No deletion is run from the client.')),
 
               ],
               const SizedBox(height: 24),
@@ -1833,7 +1812,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(t('Ajustes', 'Settings')),
         foregroundColor: Colors.white,
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -1846,9 +1824,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           const CustomAppBackground(scrimOpacity: 0.42),
           ListView(padding: EdgeInsets.fromLTRB(16, topInset + kToolbarHeight + 8, 16, 36), children: [
-        Text(t('Todo en su sitio.', 'Everything in its place.'), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        Text(t('Cada categoría abre sus propios controles.', 'Each category opens its own controls.'), style: const TextStyle(color: Colors.white54, fontSize: 13)),
+        Text(t('Ajustes', 'Settings'), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
         const SizedBox(height: 18),
         for (final item in items.where((item) => item.$1 != 'social' || s.flag('beta_social')))
           TweenAnimationBuilder<double>(
@@ -1903,11 +1879,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _incompleteNote(String message) => Container(
-    margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(color: Colors.white.withOpacity(0.035), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Icon(Icons.info_outline_rounded, color: Colors.white54, size: 19), const SizedBox(width: 10), Expanded(child: Text(message, style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.4)))]),
-  );
+
 
   Future<void> _setListeningVisibility(bool value) async {
     final old = _showListening; setState(() => _showListening = value);
