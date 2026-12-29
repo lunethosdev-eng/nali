@@ -228,159 +228,157 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
             : profileThemeColors;
     final customBlocks = _buildCustomBlocks(p, bio, showListening, theme, MediaQuery.sizeOf(context).width - 40);
 
-    final accent = profileThemeColors.last == const Color(0xff171820)
-        ? const Color(0xfffc3c44)
-        : profileThemeColors.last;
     final top = MediaQuery.paddingOf(context).top;
+    final size = MediaQuery.sizeOf(context);
+    final heroHeight = (size.height * (!isOwner || _tallBanner ? .40 : .30)).clamp(240.0, 420.0);
+    const bg = Color(0xff000000);
     const white = TextStyle(color: Colors.white, fontWeight: FontWeight.w600);
-    const dim = TextStyle(color: Colors.white54, fontSize: 12);
+    const dim = TextStyle(color: Colors.white54, fontSize: 12.5);
 
-    Widget round(IconData icon, String tip, VoidCallback onTap) => IconButton.filled(
-          tooltip: tip,
-          onPressed: onTap,
-          style: IconButton.styleFrom(backgroundColor: Colors.black45, foregroundColor: Colors.white),
-          icon: Icon(icon, size: 20),
+    Widget glassCircle(IconData icon, String tip, VoidCallback onTap) => LiquidGlass(
+          borderRadius: BorderRadius.circular(24),
+          child: IconButton(tooltip: tip, onPressed: onTap, icon: Icon(icon, size: 20, color: Colors.white)),
         );
 
-    final tall = !isOwner || _tallBanner;
+    Widget action(String label, VoidCallback? onTap, {bool primary = false}) => Expanded(
+          child: FilledButton(
+            onPressed: onTap,
+            style: FilledButton.styleFrom(
+              backgroundColor: primary ? Colors.white : const Color(0xff1c1c1e),
+              foregroundColor: primary ? Colors.black : Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        );
+
+    final canSocial = !isOwner && SupabaseService.currentUser != null;
     final actions = <Widget>[
-      if (isOwner) FilledButton.tonal(onPressed: _openStyle, child: Text(t('Estilo', 'Style'))),
-      if (isOwner) FilledButton(
-        onPressed: _openEditor,
-        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
-        child: Text(t('Editar perfil', 'Edit profile')),
-      ),
-      if (!isOwner && SupabaseService.currentUser != null) FilledButton(
-        onPressed: _socialBusy ? null : _toggleFollow,
-        style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
-        child: Text(_isFollowing ? t('Siguiendo', 'Following') : t('Seguir', 'Follow')),
-      ),
-      if (!isOwner && SupabaseService.currentUser != null && SettingsService.instance.flag('beta_social'))
-        FilledButton.tonal(
-          onPressed: _socialBusy || _isFriend ? null : _addFriend,
-          child: Text(_isFriend ? t('Amigos', 'Friends') : t('Agregar', 'Add friend')),
-        ),
+      if (isOwner) action(t('Editar perfil', 'Edit profile'), _openEditor, primary: true),
+      if (isOwner) action(t('Estilo', 'Style'), _openStyle),
+      if (isOwner) action(t('Compartir', 'Share'), _share),
+      if (canSocial) action(_isFollowing ? t('Siguiendo', 'Following') : t('Seguir', 'Follow'),
+          _socialBusy ? null : _toggleFollow, primary: !_isFollowing),
+      if (canSocial && SettingsService.instance.flag('beta_social'))
+        action(_isFriend ? t('Amigos', 'Friends') : t('Agregar', 'Add friend'), _socialBusy || _isFriend ? null : _addFriend),
     ];
 
+    final hasBanner = banner != null && banner.isNotEmpty;
+
     return Scaffold(
-      backgroundColor: const Color(0xff08090d),
+      backgroundColor: bg,
       body: Stack(fit: StackFit.expand, children: [
-        DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
-          begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [styleColors.last.withOpacity(.55), const Color(0xff08090d)],
-          stops: const [0, .7],
-        ))),
         if (profileBackground.startsWith('http'))
-          Opacity(opacity: .35, child: Image.network(profileBackground, fit: BoxFit.cover,
+          Opacity(opacity: .25, child: Image.network(profileBackground, fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const SizedBox.shrink())),
         if (_loading)
-          const Center(child: CircularProgressIndicator())
+          const Center(child: CircularProgressIndicator(color: Colors.white))
         else
           FadeTransition(opacity: _entryFade, child: SlideTransition(position: _entrySlide,
             child: RefreshIndicator(onRefresh: _load, child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(20, top + 8, 20, 120),
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+              padding: const EdgeInsets.only(bottom: 120),
               children: [
-                Row(children: [
-                  round(Icons.arrow_back_rounded, t('Volver', 'Back'), () => Navigator.maybePop(context)),
-                  const Spacer(),
-                  round(Icons.ios_share_rounded, t('Compartir', 'Share'), _share),
-                ]),
-                const SizedBox(height: 12),
-                // Portada flotante con el avatar montado encima
-                SizedBox(height: tall ? 210 : 166, child: Stack(alignment: Alignment.bottomCenter, children: [
-                  Positioned(left: 0, right: 0, top: 0, height: tall ? 164 : 120, child: ClipRRect(
-                    borderRadius: BorderRadius.circular(32),
-                    child: banner != null && banner.isNotEmpty
-                        ? Image.network(banner, fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => ColoredBox(color: styleColors.last))
-                        : DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: styleColors))),
-                  )),
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(begin: .8, end: 1),
-                    duration: const Duration(milliseconds: 650),
-                    curve: Curves.elasticOut,
-                    builder: (_, v, child) => Transform.scale(scale: v, child: child),
-                    child: _Avatar(avatar: avatar, effect: effect, radius: isOwner ? _avatarRadius : 44),
-                  ),
+                // Portada a sangre que se funde con el fondo, con la identidad encima.
+                SizedBox(height: heroHeight, child: Stack(fit: StackFit.expand, children: [
+                  if (hasBanner)
+                    Image.network(banner!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: styleColors.last))
+                  else
+                    ColoredBox(color: theme == 'default' ? const Color(0xff1c1c1e) : styleColors.last),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                    colors: [Color(0x55000000), Color(0x00000000), bg], stops: [0, .45, 1],
+                  ))),
+                  Positioned(left: 20, right: 20, bottom: 4, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    _Avatar(avatar: avatar, effect: effect, radius: isOwner ? _avatarRadius : 44),
+                    const SizedBox(width: 14),
+                    Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: _ProfileNameplate(
+                        name: name, styleId: nameplateStyle, colorHex: nameColor, fontId: nameFont,
+                        imageUrl: p['nameplate_image_url']?.toString(),
+                        primaryHex: p['nameplate_primary_color']?.toString(),
+                        secondaryHex: p['nameplate_secondary_color']?.toString(),
+                      )),
+                      if (username.isNotEmpty || pronouns.isNotEmpty) Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text([if (username.isNotEmpty) '@$username', if (pronouns.isNotEmpty) pronouns].join('   '),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70)),
+                      ),
+                    ])),
+                  ])),
                 ])),
-                const SizedBox(height: 14),
-                Center(child: _ProfileNameplate(
-                  name: name, styleId: nameplateStyle, colorHex: nameColor, fontId: nameFont,
-                  imageUrl: p['nameplate_image_url']?.toString(),
-                  primaryHex: p['nameplate_primary_color']?.toString(),
-                  secondaryHex: p['nameplate_secondary_color']?.toString(),
-                )),
-                if (username.isNotEmpty || pronouns.isNotEmpty) Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text([if (username.isNotEmpty) '@$username', if (pronouns.isNotEmpty) pronouns].join('   '),
-                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)),
-                ),
-                if (statusText.isNotEmpty) Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(statusText, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-                ),
-                if (badges.trim().isNotEmpty) Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: badges
-                      .split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).take(8)
-                      .map((v) => _ProfileMetaPill(icon: Icons.verified_rounded, text: v)).toList()),
-                ),
-                const SizedBox(height: 18),
-                Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 8, children: actions),
-                const SizedBox(height: 26),
-                customBlocks,
-                if (_publicPlaylists.isNotEmpty) ...[
-                  const SizedBox(height: 30),
-                  _sectionHeading(t('Playlists públicas', 'Public playlists')),
-                  const SizedBox(height: 12),
-                  SizedBox(height: 200, child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _publicPlaylists.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 14),
-                    itemBuilder: (_, i) {
-                      final item = _publicPlaylists[i];
-                      final cover = item['cover_url']?.toString() ?? '';
-                      return GestureDetector(
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistDetailScreen(playlist: item))),
-                        child: SizedBox(width: 144, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox.square(dimension: 144,
-                            child: cover.startsWith('http')
-                                ? Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _playlistPlaceholder())
-                                : _playlistPlaceholder())),
-                          const SizedBox(height: 8),
-                          Text(item['name']?.toString() ?? 'Playlist', maxLines: 1, overflow: TextOverflow.ellipsis, style: white),
-                          Text('${item['track_count'] ?? 0} ${t('canciones', 'songs')}', style: dim),
-                        ])),
-                      );
-                    },
-                  )),
-                ],
-                if (_createdPlugins.isNotEmpty) ...[
-                  const SizedBox(height: 22),
-                  _sectionHeading(t('Plugins creados', 'Created plugins')),
-                  for (final plugin in _createdPlugins) ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.white10,
-                      backgroundImage: (plugin['icon_url']?.toString().startsWith('http') ?? false)
-                          ? NetworkImage(plugin['icon_url'].toString()) : null,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (statusText.isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(statusText, style: const TextStyle(color: Colors.white, fontSize: 15)),
                     ),
-                    title: Text(plugin['name']?.toString() ?? 'Plugin', style: white),
-                    subtitle: Text(plugin['description']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
-                    trailing: Text('${plugin['download_count'] ?? 0}', style: dim),
-                  ),
-                ],
+                    if (badges.trim().isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Wrap(spacing: 6, runSpacing: 6, children: badges
+                          .split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).take(8)
+                          .map((v) => _ProfileMetaPill(icon: Icons.verified_rounded, text: v)).toList()),
+                    ),
+                    if (actions.isNotEmpty) Row(children: [
+                      for (var i = 0; i < actions.length; i++) ...[if (i > 0) const SizedBox(width: 8), actions[i]],
+                    ]),
+                    const SizedBox(height: 24),
+                    customBlocks,
+                    if (_publicPlaylists.isNotEmpty) ...[
+                      const SizedBox(height: 30),
+                      _sectionHeading(t('Playlists', 'Playlists')),
+                      const SizedBox(height: 12),
+                      SizedBox(height: 196, child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _publicPlaylists.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 14),
+                        itemBuilder: (_, i) {
+                          final item = _publicPlaylists[i];
+                          return GestureDetector(
+                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaylistDetailScreen(playlist: item))),
+                            child: SizedBox(width: 148, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              playlistCover(item['cover_url'], 148, radius: 12),
+                              const SizedBox(height: 8),
+                              Text(item['name']?.toString() ?? 'Playlist', maxLines: 1, overflow: TextOverflow.ellipsis, style: white),
+                              Text('${item['track_count'] ?? 0} ${t('canciones', 'songs')}', style: dim),
+                            ])),
+                          );
+                        },
+                      )),
+                    ],
+                    if (_createdPlugins.isNotEmpty) ...[
+                      const SizedBox(height: 26),
+                      _sectionHeading(t('Plugins creados', 'Created plugins')),
+                      for (final plugin in _createdPlugins) ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          backgroundColor: Colors.white10,
+                          backgroundImage: (plugin['icon_url']?.toString().startsWith('http') ?? false)
+                              ? NetworkImage(plugin['icon_url'].toString()) : null,
+                        ),
+                        title: Text(plugin['name']?.toString() ?? 'Plugin', style: white),
+                        subtitle: Text(plugin['description']?.toString() ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
+                        trailing: Text('${plugin['download_count'] ?? 0}', style: dim),
+                      ),
+                    ],
+                  ]),
+                ),
               ],
             )),
           )),
+        Positioned(top: top + 8, left: 14, right: 14, child: Row(children: [
+          glassCircle(Icons.arrow_back_ios_new_rounded, t('Volver', 'Back'), () => Navigator.maybePop(context)),
+          const Spacer(),
+          glassCircle(Icons.ios_share_rounded, t('Compartir', 'Share'), _share),
+        ])),
       ]),
     );
   }
 
   Widget _sectionHeading(String value) => Text(value, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700));
 
-  Widget _playlistPlaceholder() => Container(color: Colors.white10, child: const Icon(Icons.queue_music_rounded, color: Colors.white38));
 
   Widget _buildCustomBlocks(Map<String, dynamic> profile, String bio, bool showListening, String theme, double availableWidth) {
     final raw = profile['profile_layout'];
@@ -408,17 +406,17 @@ class _ProfileViewScreenState extends State<ProfileViewScreen> with SingleTicker
       Widget? child;
       switch (id) {
         case 'bio':
-          if (bio.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.all(14), child: Text(bio, style: TextStyle(color: Colors.white.withOpacity(0.82), fontSize: 14, height: 1.4))));
+          if (bio.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(20), child: Padding(padding: const EdgeInsets.all(14), child: Text(bio, style: TextStyle(color: Colors.white.withOpacity(0.82), fontSize: 14, height: 1.4))));
           break;
         case 'listening':
           if (showListening) child = ListeningCard(themeId: theme, editable: false);
           break;
         case 'manga':
-          if (mangas.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[Text(t('Mangas favoritos','Favorite manga'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),const SizedBox(height:8),Wrap(spacing:6,runSpacing:6,children:[for(final item in mangas.take(8)) if(item is Map && (item['title']?.toString().isNotEmpty ?? false)) Chip(label:Text(item['title'].toString(),maxLines:1,overflow:TextOverflow.ellipsis),backgroundColor:Colors.white10,labelStyle:const TextStyle(color:Colors.white,fontSize:11))])])));
+          if (mangas.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(20), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[Text(t('Mangas favoritos','Favorite manga'),style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600)),const SizedBox(height:8),Wrap(spacing:6,runSpacing:6,children:[for(final item in mangas.take(8)) if(item is Map && (item['title']?.toString().isNotEmpty ?? false)) Chip(label:Text(item['title'].toString(),maxLines:1,overflow:TextOverflow.ellipsis),backgroundColor:Colors.white10,labelStyle:const TextStyle(color:Colors.white,fontSize:11))])])));
           break;
         case 'links':
           final url = profile['link_url']?.toString() ?? '';
-          if (url.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(16), child: ListTile(dense:true,leading:const Icon(Icons.link_rounded,color:Color(0xfffc3c44)),title:Text((profile['link_label']?.toString().isNotEmpty ?? false)?profile['link_label'].toString():url,style:const TextStyle(color:Colors.white),maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text(url,style:const TextStyle(color:Colors.white54,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)));
+          if (url.isNotEmpty) child = LiquidGlass(borderRadius: BorderRadius.circular(20), child: ListTile(dense:true,leading:const Icon(Icons.link_rounded,color:Color(0xfffc3c44)),title:Text((profile['link_label']?.toString().isNotEmpty ?? false)?profile['link_label'].toString():url,style:const TextStyle(color:Colors.white),maxLines:1,overflow:TextOverflow.ellipsis),subtitle:Text(url,style:const TextStyle(color:Colors.white54,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis)));
           break;
         case 'favorites':
           final favorites = profile['favorite_artists'];
