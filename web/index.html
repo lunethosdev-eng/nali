@@ -61,6 +61,20 @@
   </style>
 </head>
 <body>
+  <a id="nali-open-app" hidden style="position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;padding:13px 26px;border-radius:99px;background:#fc3c44;color:#fff;font:600 15px system-ui,sans-serif;text-decoration:none;white-space:nowrap">Abrir en la app</a>
+  <script>
+    // Android: ofrece abrir el contenido compartido en la app instalada.
+    (function () {
+      var m = location.hash.match(/^#\/(song|playlist|profile|artist|album|lyrics)\/([^\/?]+)(\?.*)?$/);
+      if (!m || !/Android/i.test(navigator.userAgent)) return;
+      var a = document.getElementById('nali-open-app');
+      a.href = 'intent://share/' + m[1] + '/' + m[2] + (m[3] || '') +
+        '#Intent;scheme=nali;package=com.pokke.app;S.browser_fallback_url=' +
+        encodeURIComponent(location.href) + ';end';
+      a.hidden = false;
+      a.onclick = function () { setTimeout(function () { a.hidden = true; }, 1500); };
+    })();
+  </script>
   <div id="nali-loading" role="status" aria-live="polite">
     <div id="nali-spinner" aria-hidden="true"></div>
     <h2>Nali</h2>
