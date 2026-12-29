@@ -310,6 +310,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   }
 
 
+  int _tab = 0;
+
   Widget _applyEffect(Widget child) {
     switch (_effect) {
       case 'glass':
@@ -407,27 +409,28 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              Row(
-                children: [
-                  IconButton(
+              Row(children: [
+                IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  ),
-                  Expanded(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white, size: 20)),
+                Expanded(
                     child: Text(t('Editar perfil', 'Edit profile'),
-                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                  ),
-                  TextButton(
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800))),
+                IconButton(
                     onPressed: _shareProfile,
-                    child: Text(t('Compartir', 'Share'), style: const TextStyle(color: Colors.white70)),
-                  ),
-                  TextButton(
+                    icon: const Icon(Icons.ios_share_rounded,
+                        color: Colors.white70)),
+                FilledButton(
                     onPressed: _saving ? null : _save,
-                    child: Text(t('Guardar', 'Save'),
-                        style: const TextStyle(color: Color(0xfffc3c44), fontWeight: FontWeight.w700)),
-                  ),
-                ],
-              ),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black),
+                    child: Text(t('Guardar', 'Save'))),
+              ]),
               const SizedBox(height: 8),
               // Banner
               GestureDetector(
@@ -507,6 +510,174 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                     style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12)),
               ),
               const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: 0, label: Text(t('Perfil', 'Profile'))),
+                  ButtonSegment(value: 1, label: Text(t('Estilo', 'Style'))),
+                  ButtonSegment(value: 2, label: Text(t('Privacidad', 'Privacy'))),
+                ],
+                selected: {_tab},
+                onSelectionChanged: (v) => setState(() => _tab = v.first),
+              ),
+              TweenAnimationBuilder<double>(
+                key: ValueKey(_tab),
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 420),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, child) => Opacity(
+                    opacity: v,
+                    child: Transform.translate(
+                        offset: Offset(0, 22 * (1 - v)), child: child)),
+                child: Container(
+                  margin: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.05),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_tab == 0) ...[
+              LiquidGlass(
+                blur: 14,
+                opacity: 0.08,
+                borderRadius: BorderRadius.circular(14),
+                child: TextField(
+                  controller: _displayNameCtrl,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: t('Nombre / Nickname', 'Name / Nickname'),
+                    labelStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.all(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              LiquidGlass(
+                blur: 14,
+                opacity: 0.08,
+                borderRadius: BorderRadius.circular(14),
+                child: TextField(
+                  controller: _bioCtrl,
+                  maxLines: 3,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: 'Bio',
+                    labelStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.all(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _profileField(_usernameCtrl, t('Nombre de usuario', 'Username'), hint: '@usuario'),
+              const SizedBox(height: 12),
+              _profileField(_pronounsCtrl, t('Pronombres (opcional)', 'Pronouns (optional)')),
+              const SizedBox(height: 12),
+              _profileField(_statusCtrl, t('Estado', 'Status'), hint: t('¿Qué estás haciendo?', 'What are you up to?')),
+              const SizedBox(height: 12),
+              _profileField(_badgesCtrl, t('Insignias', 'Badges'), hint: t('Separadas por comas', 'Comma separated')),
+              const SizedBox(height: 12),
+              Text(t('Mangas favoritos', 'Favorite manga'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: _favoriteMangas.map((m) {
+                  final cover = (m['cover'] ?? '').toString();
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 88,
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ClipRRect(
+                              borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(12)),
+                              child: AspectRatio(
+                                aspectRatio: 0.7,
+                                child: cover.startsWith('http')
+                                    ? Image.network(
+                                        cover,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const ColoredBox(
+                                          color: Colors.white12,
+                                          child: Icon(Icons.menu_book_rounded,
+                                              color: Colors.white38),
+                                        ),
+                                      )
+                                    : const ColoredBox(
+                                        color: Colors.white12,
+                                        child: Icon(Icons.menu_book_rounded,
+                                            color: Colors.white38),
+                                      ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+                              child: Text(
+                                m['title'] ?? '',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        top: -6,
+                        right: -6,
+                        child: Material(
+                          color: const Color(0xFF2A2A2E),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => setState(() => _favoriteMangas
+                                .removeWhere((item) => item['id'] == m['id'])),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.close, size: 14, color: Colors.white70),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _favoriteMangas.length >= 12 ? null : _showMangaPicker,
+                icon: const Icon(Icons.search),
+                label: Text(t('Buscar y agregar manga (${_favoriteMangas.length}/12)', 'Search and add manga (${_favoriteMangas.length}/12')),
+              ),
+              const SizedBox(height: 12),
+              _profileField(_linkLabelCtrl, t('Etiqueta del enlace', 'Link label')),
+              const SizedBox(height: 12),
+              _profileField(_linkUrlCtrl, t('URL del enlace', 'Link URL'), keyboardType: TextInputType.url),
+              const SizedBox(height: 8),],
+                        if (_tab == 1) ...[
               Text(t('Tema del perfil', 'Profile theme'),
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
@@ -649,141 +820,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
-              LiquidGlass(
-                blur: 14,
-                opacity: 0.08,
-                borderRadius: BorderRadius.circular(14),
-                child: TextField(
-                  controller: _displayNameCtrl,
-                  onChanged: (_) => setState(() {}),
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    labelText: t('Nombre / Nickname', 'Name / Nickname'),
-                    labelStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.all(14),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              LiquidGlass(
-                blur: 14,
-                opacity: 0.08,
-                borderRadius: BorderRadius.circular(14),
-                child: TextField(
-                  controller: _bioCtrl,
-                  maxLines: 3,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    labelText: 'Bio',
-                    labelStyle: TextStyle(color: Colors.white.withOpacity(0.45)),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.all(14),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              _profileField(_usernameCtrl, t('Nombre de usuario', 'Username'), hint: '@usuario'),
-              const SizedBox(height: 12),
-              _profileField(_pronounsCtrl, t('Pronombres (opcional)', 'Pronouns (optional)')),
-              const SizedBox(height: 12),
-              _profileField(_statusCtrl, t('Estado', 'Status'), hint: t('¿Qué estás haciendo?', 'What are you up to?')),
-              const SizedBox(height: 12),
-              _profileField(_badgesCtrl, t('Insignias', 'Badges'), hint: t('Separadas por comas', 'Comma separated')),
-              const SizedBox(height: 12),
-              Text(t('Mangas favoritos', 'Favorite manga'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _favoriteMangas.map((m) {
-                  final cover = (m['cover'] ?? '').toString();
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 88,
-                        decoration: BoxDecoration(
-                          color: Colors.white10,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ClipRRect(
-                              borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(12)),
-                              child: AspectRatio(
-                                aspectRatio: 0.7,
-                                child: cover.startsWith('http')
-                                    ? Image.network(
-                                        cover,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            const ColoredBox(
-                                          color: Colors.white12,
-                                          child: Icon(Icons.menu_book_rounded,
-                                              color: Colors.white38),
-                                        ),
-                                      )
-                                    : const ColoredBox(
-                                        color: Colors.white12,
-                                        child: Icon(Icons.menu_book_rounded,
-                                            color: Colors.white38),
-                                      ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-                              child: Text(
-                                m['title'] ?? '',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  height: 1.2,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        top: -6,
-                        right: -6,
-                        child: Material(
-                          color: const Color(0xFF2A2A2E),
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => setState(() => _favoriteMangas
-                                .removeWhere((item) => item['id'] == m['id'])),
-                            child: const Padding(
-                              padding: EdgeInsets.all(4),
-                              child: Icon(Icons.close, size: 14, color: Colors.white70),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _favoriteMangas.length >= 12 ? null : _showMangaPicker,
-                icon: const Icon(Icons.search),
-                label: Text(t('Buscar y agregar manga (${_favoriteMangas.length}/12)', 'Search and add manga (${_favoriteMangas.length}/12')),
-              ),
-              const SizedBox(height: 12),
-              _profileField(_linkLabelCtrl, t('Etiqueta del enlace', 'Link label')),
-              const SizedBox(height: 12),
-              _profileField(_linkUrlCtrl, t('URL del enlace', 'Link URL'), keyboardType: TextInputType.url),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),],
+                        if (_tab == 2) ...[
               LiquidGlass(blur: 12, opacity: 0.08, borderRadius: BorderRadius.circular(14), child: Column(children: [
                 SwitchListTile(value: _isPublic, activeColor: const Color(0xfffc3c44), title: Text(t('Perfil público', 'Public profile'), style: const TextStyle(color: Colors.white)), onChanged: (v) => setState(() => _isPublic = v)),
                 SwitchListTile(value: _showListening, activeColor: const Color(0xfffc3c44), title: Text(t('Mostrar actividad musical', 'Show listening activity'), style: const TextStyle(color: Colors.white)), onChanged: (v) => setState(() => _showListening = v)),
@@ -804,6 +842,11 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       style: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right, color: Colors.white38),
                   onTap: () => Navigator.pushNamed(context, '/playlists'),
+                ),
+              ),],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],
