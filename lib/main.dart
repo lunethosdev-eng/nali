@@ -54,6 +54,7 @@ import 'package:nali/services/font_manager_service.dart';
 import 'package:nali/services/nali_links.dart';
 import 'package:nali/services/native_player_bridge.dart';
 import 'package:nali/screens/playlist_detail_screen.dart';
+import 'package:nali/widgets/liquid_glass.dart';
 
 final GlobalKey<NavigatorState> _naliNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -61,6 +62,7 @@ late Future<void> _appBootstrap;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LiquidGlassShader.load();
 
   _appBootstrap = _initializeAppServices();
   runApp(const NaliApp());
@@ -368,11 +370,11 @@ class _NaliAppState extends State<NaliApp> {
           ),
           fontFamily: SettingsService.instance.fontFamily,
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: ZoomPageTransitionsBuilder(),
-            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
           }),
           scaffoldBackgroundColor: const Color(0xfff5f5f7),
           appBarTheme: const AppBarTheme(
@@ -387,11 +389,11 @@ class _NaliAppState extends State<NaliApp> {
           ),
           fontFamily: SettingsService.instance.fontFamily,
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: ZoomPageTransitionsBuilder(),
-            TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.macOS: ZoomPageTransitionsBuilder(),
-            TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-            TargetPlatform.linux: ZoomPageTransitionsBuilder(),
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
           }),
           scaffoldBackgroundColor: const Color.fromARGB(255, 12, 12, 14),
           appBarTheme: const AppBarTheme(
