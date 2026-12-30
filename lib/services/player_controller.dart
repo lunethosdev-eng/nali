@@ -94,6 +94,7 @@ class PlayerController extends ChangeNotifier {
         final previousSongKey = currentSong == null ? null : _songKey(currentSong!);
         position = pos;
         _trackListeningDelta(previousPosition, previousPlaying, previousSongKey);
+        _maybeAutoCrossfade();
         // near end, ensure next is ready
         if (duration.inMilliseconds > 0 &&
             pos.inMilliseconds > duration.inMilliseconds - 4000) {
@@ -120,6 +121,7 @@ class PlayerController extends ChangeNotifier {
   bool _pausedForDj = false;
   bool _advancing = false;
   bool _nextReady = false;
+  bool _fading = false;
   int _playRequestToken = 0;
   Future<void> _audioMutation = Future<void>.value();
   int _preloadedIndex = -1;
@@ -269,6 +271,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _preloadNext() async {
     final requestToken = _playRequestToken;
+    if (_fading) return; // el otro deck todavía está sonando
     try {
       if (queue.length < 2) return;
       final nextIdx = (queueIndex + 1) % queue.length;
@@ -312,6 +315,23 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+
+  /// Empieza la siguiente canción antes de que termine la actual.
+  void _maybeAutoCrossfade() {
+    final s = SettingsService.instance;
+    if (!s.crossfade || _usesNativePlayer || _fading || !isPlaying) return;
+    if (repeatMode == 2 || queue.length < 2) return;
+    if (queueIndex >= queue.length - 1 && repeatMode == 0) return;
+    final fade = Duration(milliseconds: (s.crossfadeSeconds * 1000).round());
+    final left = duration - position;
+    if (duration <= fade * 2 || left > fade || left < const Duration(seconds: 1)) return;
+    final nextIdx = (queueIndex + 1) % queue.length;
+    final next = queue[nextIdx];
+    final provider = (next['provider'] ?? next['source'] ?? '').toString().toLowerCase();
+    final url = (next['audio_url'] ?? next['stream_url'] ?? '').toString();
+    if (provider == 'youtube_music' || url.isEmpty) return;
+    unawaited(crossfadeTo(next, fade: left, index: nextIdx));
+  }
 
   Future<void> _onTrackComplete() async {
     // Repeat one: never advance
@@ -833,7 +853,7 @@ class PlayerController extends ChangeNotifier {
 
   /// Crossfade to another song using dual players (settings crossfade).
   Future<void> crossfadeTo(Map<String, dynamic> song,
-      {Duration fade = const Duration(seconds: 4)}) async {
+      {Duration fade = const Duration(seconds: 4), int? index}) async {
     if (_usesNativePlayer) {
       await NativePlayerBridge.instance.invoke('crossfadeToSong', {
         'song': NativePlayerBridge.safeSong(song),
@@ -848,44 +868,50 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     final requestToken = ++_playRequestToken;
+    final outgoing = _active;
     final incoming = _idle;
+    _fading = true;
     try {
       final id = (song['id'] ?? _songKey(song)).toString();
       final local = await AudioCacheService.instance.localPathForSongId(id);
       if (requestToken != _playRequestToken) return;
       await incoming.stop();
-      if (local != null) {
-        await incoming.play(DeviceFileSource(local));
-      } else {
-        await incoming.play(UrlSource(url));
-      }
+      await incoming.setReleaseMode(ReleaseMode.stop);
+      // Arranca en silencio: ponerle volumen 0 después de play() daba el salto.
+      final Source source = local != null ? DeviceFileSource(local) : UrlSource(url);
+      await incoming.play(source, volume: 0);
       if (requestToken != _playRequestToken) {
         await incoming.stop();
         return;
       }
-      await incoming.setVolume(0);
-      final steps = 20;
-      final ms = fade.inMilliseconds ~/ steps;
-      for (var i = 1; i <= steps; i++) {
-        if (requestToken != _playRequestToken) return;
-        final t = i / steps;
-        await _active.setVolume(1.0 - t);
-        await incoming.setVolume(t);
-        await Future.delayed(Duration(milliseconds: ms));
-      }
-      if (requestToken != _playRequestToken) return;
-      await _active.stop();
-      await _active.setVolume(1);
-      await incoming.setVolume(1);
       _usingB = !_usingB;
       currentSong = song;
+      if (index != null) queueIndex = index;
+      position = Duration.zero;
+      duration = await incoming.getDuration() ?? Duration.zero;
       isPlaying = true;
       _nextReady = false;
       notifyListeners();
-      unawaited(_preloadNext());
+      const steps = 40;
+      final ms = fade.inMilliseconds ~/ steps;
+      for (var i = 1; i <= steps; i++) {
+        await Future.delayed(Duration(milliseconds: ms));
+        // Pausa o cambio de canción: se corta la mezcla.
+        if (requestToken != _playRequestToken) break;
+        // Curva de potencia constante: no baja el volumen a mitad del cruce.
+        final t = i / steps;
+        await outgoing.setVolume(math.cos(t * math.pi / 2));
+        await incoming.setVolume(math.sin(t * math.pi / 2));
+      }
+      if (outgoing != _active) await outgoing.stop();
+      await outgoing.setVolume(1);
+      await incoming.setVolume(1);
     } catch (e) {
       debugPrint('crossfade: $e');
+      _fading = false;
       await playSong(song, forceRestart: true);
+    } finally {
+      _fading = false;
     }
   }
 
