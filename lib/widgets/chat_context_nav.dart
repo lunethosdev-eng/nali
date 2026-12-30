@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:nali/widgets/weather_fx.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -758,7 +759,20 @@ class _ChatContextNavState extends State<ChatContextNav> with TickerProviderStat
   Widget _coverFallback() => Container(width: 54, height: 54, decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(13)), child: const Icon(Icons.music_note_rounded, color: Colors.white70));
   String _time(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
-  Widget _weatherPanel() => _panelCard(title: 'Clima', subtitle: 'Información meteorológica actual', icon: Icons.cloud_rounded, body: _weatherLoading
+  Widget _weatherPanel() => Stack(children: [
+        _weatherCard(),
+        if (_weather != null && !_weatherLoading)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: WeatherFx(code: _weather!.weatherCode, windKmh: _weather!.windKmh),
+              ),
+            ),
+          ),
+      ]);
+
+  Widget _weatherCard() => _panelCard(title: 'Clima', subtitle: 'Información meteorológica actual', icon: Icons.cloud_rounded, body: _weatherLoading
       ? const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70)))
       : _weather != null ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_weather!.city, style: const TextStyle(color: Colors.white70, fontSize: 13)), Text('${_weather!.temperature.round()}°', style: const TextStyle(color: Colors.white, fontSize: 42, fontWeight: FontWeight.w300)), Text(_weather!.condition, style: const TextStyle(color: Colors.white70, fontSize: 13))])), Icon(_weatherIcon(_weather!.weatherCode), size: 52, color: Colors.white.withOpacity(.88))]),
