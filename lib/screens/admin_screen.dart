@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -106,7 +107,7 @@ class _AdminScreenState extends State<AdminScreen> {
       backgroundColor: const Color(0xFF0A0A0C),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('Admin · Anuncios', style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text('Panel de admin', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -191,7 +192,7 @@ class _AdminScreenState extends State<AdminScreen> {
                 child: _image != null
                     ? ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.file(_image!, height: 110, fit: BoxFit.cover),
+                        child: kIsWeb ? Image.network(_image!.path, height: 110, fit: BoxFit.cover) : Image.file(_image!, height: 110, fit: BoxFit.cover),
                       )
                     : const Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -202,6 +203,17 @@ class _AdminScreenState extends State<AdminScreen> {
                         ],
                       ),
               ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Vista previa', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 8),
+          ListenableBuilder(
+            listenable: Listenable.merge([_titleCtrl, _bodyCtrl]),
+            builder: (_, __) => _preview(
+              _titleCtrl.text.isEmpty ? 'Título del anuncio' : _titleCtrl.text,
+              _bodyCtrl.text,
+              _image == null ? null : (kIsWeb ? Image.network(_image!.path, fit: BoxFit.cover) : Image.file(_image!, fit: BoxFit.cover)),
             ),
           ),
           const SizedBox(height: 16),
@@ -221,26 +233,33 @@ class _AdminScreenState extends State<AdminScreen> {
           const SizedBox(height: 32),
           const Text('Anuncios activos', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
-          ..._announcements.map((a) => Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: LiquidGlass(
-                  blur: 14,
-                  opacity: 0.08,
-                  borderRadius: BorderRadius.circular(14),
-                  child: ListTile(
-                    title: Text(a['title'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-                    subtitle: Text(a['body'] ?? '', style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 13)),
-                    trailing: a['image_url'] != null
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(a['image_url'], width: 48, height: 48, fit: BoxFit.cover),
-                          )
-                        : null,
-                  ),
-                ),
+          ..._announcements.map((a) => Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _preview('${a['title'] ?? ''}', '${a['body'] ?? ''}',
+                    a['image_url'] == null ? null : Image.network('${a['image_url']}', fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white10))),
               )),
         ],
       ),
     );
   }
+
+  Widget _preview(String title, String body, Widget? image) => Material(
+        color: const Color(0xff1c1c1e),
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (image != null) AspectRatio(aspectRatio: 16 / 9, child: image),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+              if (body.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(body, style: const TextStyle(color: Colors.white60, fontSize: 13)),
+              ],
+            ]),
+          ),
+        ]),
+      );
 }
