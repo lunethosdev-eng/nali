@@ -2559,33 +2559,14 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     return Scaffold(
       backgroundColor: Color(_chatColor),
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        foregroundColor: Colors.white,
-        titleSpacing: 0,
-        flexibleSpace: const LiquidGlass(borderRadius: BorderRadius.zero, child: SizedBox.expand()),
-        title: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _openChatInfo,
-          child: Row(children: [
-            _chatAvatar(radius: 17),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(_displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                child: _peerTyping ? const Text('escribiendo…', style: TextStyle(fontSize: 11.5, color: Colors.white60)) : const SizedBox.shrink(),
-              ),
-            ])),
-          ]),
-        ),
-        actions: [
-          if (!_isGroup) IconButton(tooltip: 'Llamada de voz', onPressed: () => _startPrivateCall(video: false), icon: const Icon(Icons.call_outlined)),
-          if (!_isGroup) IconButton(tooltip: 'Videollamada', onPressed: () => _startPrivateCall(video: true), icon: const Icon(Icons.videocam_outlined)),
-          IconButton(tooltip: 'Más opciones', icon: const Icon(Icons.more_horiz_rounded), onPressed: _showChatActions),
-        ],
+      appBar: NaliChatHeader(
+        avatar: _chatAvatar(radius: 17),
+        title: _displayTitle,
+        typing: _peerTyping,
+        onInfo: _openChatInfo,
+        onMore: _showChatActions,
+        onCall: _isGroup ? null : () => _startPrivateCall(video: false),
+        onVideo: _isGroup ? null : () => _startPrivateCall(video: true),
       ),
       body: Stack(children: [
         Container(
@@ -2866,3 +2847,5 @@ class _SocialVideoPreviewState extends State<_SocialVideoPreview> {
     );
   }
 }
+
+
