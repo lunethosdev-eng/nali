@@ -1,3 +1,4 @@
+import 'package:nali/widgets/playback_extras.dart';
 import 'package:nali/services/search_history.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -765,6 +766,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: s.karaokeOn,
                       onChanged: (v) => s.setFlag('play_karaoke', v),
                     ),
+                    const NaliPlaybackExtras(),
                   ],
                 ),
               ),
