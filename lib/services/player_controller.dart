@@ -95,6 +95,9 @@ class PlayerController extends ChangeNotifier {
         position = pos;
         _trackListeningDelta(previousPosition, previousPlaying, previousSongKey);
         _maybeAutoCrossfade();
+        if (speed != 1.0 && position < const Duration(milliseconds: 1500)) {
+          unawaited(_active.setPlaybackRate(speed));
+        }
         // near end, ensure next is ready
         if (duration.inMilliseconds > 0 &&
             pos.inMilliseconds > duration.inMilliseconds - 4000) {
@@ -122,6 +125,34 @@ class PlayerController extends ChangeNotifier {
   bool _advancing = false;
   bool _nextReady = false;
   bool _fading = false;
+  double speed = 1.0;
+  int sleepMinutes = 0;
+  DateTime? sleepAt;
+  Timer? _sleepTimer;
+
+  Future<void> setSpeed(double value) async {
+    speed = value;
+    notifyListeners();
+    try {
+      await _active.setPlaybackRate(value);
+    } catch (e) {
+      debugPrint('velocidad: $e');
+    }
+  }
+
+  void setSleepTimer(int minutes) {
+    _sleepTimer?.cancel();
+    sleepMinutes = minutes;
+    sleepAt = minutes == 0 ? null : DateTime.now().add(Duration(minutes: minutes));
+    if (minutes > 0) {
+      _sleepTimer = Timer(Duration(minutes: minutes), () {
+        sleepMinutes = 0;
+        sleepAt = null;
+        pause();
+      });
+    }
+    notifyListeners();
+  }
   int _playRequestToken = 0;
   Future<void> _audioMutation = Future<void>.value();
   int _preloadedIndex = -1;
