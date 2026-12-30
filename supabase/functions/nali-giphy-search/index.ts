@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     for (let index = 0; index < keys.length; index++) {
       const slot = index === 0 ? "primary" : "backup";
       try {
-        const endpoint = new URL("https://api.giphy.com/v1/gifs/search");
+        const endpoint = new URL(`https://api.giphy.com/v1/${payload.type === "stickers" ? "stickers" : "gifs"}/search`);
         endpoint.searchParams.set("api_key", keys[index]);
         endpoint.searchParams.set("q", query);
         endpoint.searchParams.set("limit", String(limit));
