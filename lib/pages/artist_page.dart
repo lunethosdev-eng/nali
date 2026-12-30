@@ -249,29 +249,46 @@ class _ArtistPageState extends State<ArtistPage> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    child: Row(children: [
-                      Expanded(
-                        child: Text(
-                            '${_songs.length} ${t('canciones', 'songs')}',
-                            style: const TextStyle(color: Colors.white54)),
-                      ),
-                      OutlinedButton(
-                        onPressed: _toggleFollow,
-                        style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white),
-                        child: Text(_following
-                            ? t('Siguiendo', 'Following')
-                            : t('Seguir', 'Follow')),
-                      ),
-                      const SizedBox(width: 12),
-                      IconButton.filled(
-                        onPressed: _songs.isEmpty ? null : _playAll,
-                        iconSize: 30,
-                        style: IconButton.styleFrom(
-                            backgroundColor: const Color(0xfffc3c44)),
-                        icon: const Icon(Icons.play_arrow_rounded,
-                            color: Colors.white),
-                      ),
+                    child: Column(children: [
+                      Row(children: [
+                        for (final shuffle in [false, true]) ...[
+                          if (shuffle) const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xff1c1c1e),
+                                foregroundColor: const Color(0xfffc3c44),
+                                padding: const EdgeInsets.symmetric(vertical: 15),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: _songs.isEmpty
+                                  ? null
+                                  : shuffle
+                                      ? () => PlayerController.instance.playPlaylist([..._songs]..shuffle(), startIndex: 0)
+                                      : _playAll,
+                              icon: Icon(shuffle ? Icons.shuffle_rounded : Icons.play_arrow_rounded),
+                              label: Text(shuffle ? t('Aleatorio', 'Shuffle') : t('Reproducir', 'Play'),
+                                  style: const TextStyle(fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ]),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Expanded(child: Text('${_songs.length} ${t('canciones', 'songs')}',
+                            style: const TextStyle(color: Colors.white54))),
+                        TextButton.icon(
+                          onPressed: _toggleFollow,
+                          style: TextButton.styleFrom(foregroundColor: Colors.white),
+                          icon: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 250),
+                            transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
+                            child: Icon(_following ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
+                                key: ValueKey(_following)),
+                          ),
+                          label: Text(_following ? t('Siguiendo', 'Following') : t('Seguir', 'Follow')),
+                        ),
+                      ]),
                     ]),
                   ),
                 ),
