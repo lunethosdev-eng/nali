@@ -263,13 +263,13 @@ class NaliComposer extends StatelessWidget {
   Widget _icon(IconData icon, String tip, VoidCallback? onTap) => IconButton(
         tooltip: tip,
         onPressed: onTap,
-        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+        style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
         icon: Icon(icon, color: Colors.white.withOpacity(onTap == null ? .3 : .85)),
       );
 
-  Widget _round(IconData icon, String tip, VoidCallback? onTap, Color color) => Padding(
-        padding: const EdgeInsets.all(3),
-        child: Tooltip(
+  Widget _round(IconData icon, String tip, VoidCallback? onTap, Color color) => Tooltip(
           message: tip,
           child: Material(
             color: color,
@@ -287,7 +287,6 @@ class NaliComposer extends StatelessWidget {
               ),
             ),
           ),
-        ),
       );
 
   @override
@@ -298,7 +297,9 @@ class NaliComposer extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
       child: LiquidGlass(
         borderRadius: BorderRadius.circular(28),
-        child: AnimatedSwitcher(
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: AnimatedSwitcher(
           duration: _ms(300),
           switchInCurve: Curves.easeOutBack,
           transitionBuilder: (c, a) => FadeTransition(
@@ -337,11 +338,13 @@ class NaliComposer extends StatelessWidget {
                           maxLines: 5,
                           textCapitalization: TextCapitalization.sentences,
                           style: const TextStyle(color: Colors.white),
+                          strutStyle: const StrutStyle(fontSize: 16, height: 1.25, forceStrutHeight: true),
                           decoration: const InputDecoration(
+                            isDense: true,
                             hintText: 'Mensaje',
                             hintStyle: TextStyle(color: Colors.white38),
                             border: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                           ),
                         ),
                       ),
@@ -364,6 +367,7 @@ class NaliComposer extends StatelessWidget {
                     ]);
                   },
                 ),
+          ),
         ),
       ),
     );
@@ -535,4 +539,97 @@ String chatTime(Object? iso, {bool withDay = false}) {
   final day = days == 0 ? 'Hoy' : days == 1 ? 'Ayer' : '${d.day}/${d.month}/${d.year}';
   if (withDay) return '$day $hm';
   return days == 0 ? hm : day;
+}
+
+
+################################################################################################
+
+/// Encabezado flotante: atrás, persona y acciones en cápsulas separadas.
+class NaliChatHeader extends StatelessWidget implements PreferredSizeWidget {
+  const NaliChatHeader({
+    super.key,
+    required this.avatar,
+    required this.title,
+    required this.typing,
+    required this.onInfo,
+    required this.onMore,
+    this.onCall,
+    this.onVideo,
+  });
+
+  final Widget avatar;
+  final String title;
+  final bool typing;
+  final VoidCallback onInfo, onMore;
+  final VoidCallback? onCall, onVideo;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  Widget _glass(Widget child) => LiquidGlass(
+        borderRadius: BorderRadius.circular(24),
+        child: Material(type: MaterialType.transparency, child: SizedBox(height: 48, child: child)),
+      );
+
+  Widget _button(IconData icon, String tip, VoidCallback onTap) => IconButton(
+        tooltip: tip,
+        onPressed: onTap,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 42, height: 48),
+        icon: Icon(icon, color: Colors.white, size: 22),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+        child: Row(children: [
+          _glass(SizedBox(
+            width: 48,
+            child: _button(Icons.arrow_back_ios_new_rounded, 'Atrás', () => Navigator.maybePop(context)),
+          )),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _glass(InkWell(
+                onTap: onInfo,
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 14, 0),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    avatar,
+                    const SizedBox(width: 9),
+                    Flexible(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                          if (typing)
+                            const Text('escribiendo…', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
+              )),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _glass(Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (onCall != null) _button(Icons.call_rounded, 'Llamada de voz', onCall!),
+              if (onVideo != null) _button(Icons.videocam_rounded, 'Videollamada', onVideo!),
+              _button(Icons.more_horiz_rounded, 'Más opciones', onMore),
+            ]),
+          )),
+        ]),
+      ),
+    );
+  }
 }
