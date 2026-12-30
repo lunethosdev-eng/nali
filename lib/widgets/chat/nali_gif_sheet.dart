@@ -14,7 +14,7 @@ class NaliGifSheet extends StatefulWidget {
 }
 
 class _NaliGifSheetState extends State<NaliGifSheet> {
-  static const _tabs = ['GIPHY', 'Favoritos', 'Comunidad'];
+  static const _tabs = ['GIPHY', 'Stickers', 'Favoritos', 'Comunidad'];
   final _query = TextEditingController();
   int _tab = 0, _request = 0;
   bool _loading = false;
@@ -72,18 +72,18 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
     }
   }
 
-  void _search(String text) => _run(() => SocialGifService.instance.search(text));
+  void _search(String text) => _run(() => SocialGifService.instance.search(text, stickers: _tab == 1));
 
   void _select(int tab) {
     setState(() => _tab = tab);
-    if (tab == 0) _search(_query.text.trim().isEmpty ? 'reaction' : _query.text);
-    if (tab == 1) {
+    if (tab < 2) _search(_query.text.trim().isEmpty ? 'reaction' : _query.text);
+    if (tab == 2) {
       _run(() async => [
             ...await SocialGifService.instance.favorites(),
             ...await _communityGifs(onlyFavorites: true),
           ]);
     }
-    if (tab == 2) _run(_communityGifs);
+    if (tab == 3) _run(_communityGifs);
   }
 
   Future<void> _toggle(SocialGif gif) async {
@@ -97,7 +97,7 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
       } else {
         await SocialGifService.instance.toggleFavorite(gif);
       }
-      if (mounted && _tab == 1 && !add) setState(() => _items.removeWhere((g) => g.id == gif.id));
+      if (mounted && _tab == 2 && !add) setState(() => _items.removeWhere((g) => g.id == gif.id));
     } catch (e) {
       if (mounted) {
         apply(!add);
@@ -131,7 +131,7 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
           TextField(
             controller: _query,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _select(0),
+            onSubmitted: (_) => _select(_tab == 1 ? 1 : 0),
             style: const TextStyle(color: Colors.white),
             decoration: InputDecoration(
               hintText: 'Buscar en GIPHY',
@@ -144,12 +144,13 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
             ),
           ),
           Row(children: [
+            Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
             for (var i = 0; i < _tabs.length; i++)
               TextButton(
                 onPressed: () => _select(i),
                 child: Text(_tabs[i], style: TextStyle(color: _tab == i ? Colors.white : Colors.white38, fontWeight: FontWeight.w700)),
               ),
-            const Spacer(),
+            ]))),
             IconButton(
               tooltip: 'Publicar GIF',
               icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white70),
@@ -176,7 +177,7 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
                         child: Stack(fit: StackFit.expand, children: [
                           GestureDetector(
                             onTap: () => _pick(gif),
-                            child: Image.network(gif.previewUrl, fit: BoxFit.cover,
+                            child: Image.network(gif.previewUrl, fit: _tab == 1 ? BoxFit.contain : BoxFit.cover,
                                 errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white10)),
                           ),
                           Positioned(
