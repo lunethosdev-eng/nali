@@ -183,12 +183,17 @@ class _HomePageState extends State<HomePage> {
 
   List<Map<String, dynamic>> _dedup(List<Map<String, dynamic>> list) {
     final seen = <String>{};
-    return list.where((s) {
-      final id = (s['id'] ?? s['title']).toString();
-      if (seen.contains(id)) return false;
-      seen.add(id);
-      return true;
-    }).toList();
+    // Por título + artista: la misma canción llega con ids distintos
+    // según el proveedor.
+    return list.where((s) => seen.add(_songKey(s))).toList();
+  }
+
+  String _songKey(Map s) {
+    final title = '${s['title'] ?? s['id']}'
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\(\[][^\)\]]*(official|oficial|video|audio|lyric|remaster)[^\)\]]*[\)\]]'), '')
+        .trim();
+    return '$title|${'${s['artist'] ?? ''}'.toLowerCase().trim()}';
   }
 
   Future<void> _play(Map<String, dynamic> song, List<Map<String, dynamic>> contextList) async {
@@ -260,15 +265,28 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // Mismo género o artista que lo reciente, sin repetir lo ya escuchado.
+  // Primero el artista del título, luego el mismo género. Sin repetir lo
+  // escuchado ni lo que ya sale en "Para ti", y máximo 2 por cada otro artista.
   List<Map<String, dynamic>> _similar() {
-    final heard = _recent.map((s) => '${s['id'] ?? s['title']}').toSet();
-    final genres = _recent.map((s) => '${s['genre'] ?? ''}'.toLowerCase()).where((g) => g.isNotEmpty).toSet();
-    final artists = _recent.map((s) => '${s['artist'] ?? ''}'.toLowerCase()).toSet();
-    return _dedup([..._catalog, ..._discover].where((s) {
-      if (heard.contains('${s['id'] ?? s['title']}')) return false;
-      return genres.contains('${s['genre'] ?? ''}'.toLowerCase()) || artists.contains('${s['artist'] ?? ''}'.toLowerCase());
-    }).toList()).take(12).toList();
+    if (_recent.isEmpty) return const [];
+    String artistOf(Map s) => '${s['artist'] ?? ''}'.toLowerCase().trim();
+    final main = artistOf(_recent.first);
+    final used = {..._recent.map(_songKey), ..._forYou.map(_songKey)};
+    final genres = _recent
+        .map((s) => '${s['genre'] ?? ''}'.toLowerCase())
+        .where((g) => g.isNotEmpty)
+        .toSet();
+    final pool = _dedup([..._catalog, ..._discover])
+        .where((s) => !used.contains(_songKey(s)));
+    final own = pool.where((s) => main.isNotEmpty && artistOf(s).contains(main)).take(6).toList();
+    final count = <String, int>{};
+    final related = pool.where((s) {
+      if (own.contains(s) || !genres.contains('${s['genre'] ?? ''}'.toLowerCase())) return false;
+      final a = artistOf(s);
+      count[a] = (count[a] ?? 0) + 1;
+      return count[a]! <= 2;
+    });
+    return [...own, ...related].take(12).toList();
   }
 
   // Carrusel grande: la portada central crece al deslizar.
@@ -434,16 +452,16 @@ class _HomePageState extends State<HomePage> {
                         ],
                         if (_discover.isNotEmpty || _catalog.isNotEmpty) ...[
                           _sectionTitle(t('Explorar', 'Explore')),
-                          _hList(_dedup([..._discover, ..._catalog])),
+                          _hList(() {
+                            final used = {..._forYou.map(_songKey), ..._similar().map(_songKey)};
+                            return _dedup([..._discover, ..._catalog])
+                                .where((s) => !used.contains(_songKey(s)))
+                                .toList();
+                          }()),
                         ],
                         if (_catalog.isEmpty && _discover.isEmpty && _recent.isEmpty)
                           _homeEmptyState(),
-                        // Followed artists only
-                        if (_tops.isNotEmpty) ...[
-                          _sectionTitle(t('Tops globales', 'Global tops')),
-                          WeeklyTop(songs: _tops),
-                          const SizedBox(height: 22),
-                        ],
+                        const SizedBox(height: 22),
                         _sectionTitle(t('Artistas que sigues', 'Artists you follow')),
                         if (_followedArtists.isEmpty)
                           Padding(
@@ -642,3 +660,5 @@ class _RadioHomeCard extends StatelessWidget {
     );
   }
 }
+
+
