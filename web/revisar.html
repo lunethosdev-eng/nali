@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revisar GIF</title>
+<body style="font-family:system-ui;background:#000;color:#fff;text-align:center;padding:40px">
+<h2>Revisar GIF</h2><p id="m">Mira el GIF en el correo y decide.</p>
+<button onclick="go(true)">Aprobar</button> <button onclick="go(false)">Rechazar</button>
+<script>
+const q = new URLSearchParams(location.search);
+async function go(approve) {
+  const r = await fetch("https://bxeaxqswfgqrsqrjaoym.supabase.co/functions/v1/nali-moderate-gif", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "decide", id: q.get("id"), token: q.get("t"), approve })
+  });
+  document.getElementById("m").textContent = r.ok ? (approve ? "Aprobado" : "Rechazado") : "No se pudo guardar";
+}
+</script>
