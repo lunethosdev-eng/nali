@@ -1887,16 +1887,20 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   }
 
   Future<String?> _uploadCommunityGif() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif'], withData: true);
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif', 'png', 'jpg', 'jpeg'], withData: true);
     if (result == null || result.files.single.bytes == null) return null;
     final file = result.files.single;
     try {
       final decoded = img.decodeImage(file.bytes!);
       if (decoded == null) throw Exception('No se pudo leer el GIF.');
+      // Una imagen estática se convierte a GIF.
+      final isGif = file.name.toLowerCase().endsWith('.gif');
+      final still = isGif || decoded.width <= 512 ? decoded : img.copyResize(decoded, width: 512);
+      final gifBytes = isGif ? file.bytes! : Uint8List.fromList(img.encodeGif(still));
       final previewWidth = decoded.width > 480 ? 480 : decoded.width;
       final preview = img.copyResize(decoded, width: previewWidth);
       final previewBytes = Uint8List.fromList(img.encodeJpg(preview, quality: 72));
-      await SocialGifCommunityService.instance.submit(title: file.name.replaceAll(RegExp(r'\.gif$', caseSensitive: false), ''), bytes: file.bytes!, width: decoded.width, height: decoded.height, previewBytes: previewBytes);
+      await SocialGifCommunityService.instance.submit(title: file.name.replaceAll(RegExp(r'\.gif$', caseSensitive: false), ''), bytes: gifBytes, width: still.width, height: still.height, previewBytes: previewBytes);
       return 'GIF enviado a revisión. Aparecerá cuando sea aprobado.';
     } catch (e) { return e.toString().replaceFirst('Exception: ', ''); }
   }
