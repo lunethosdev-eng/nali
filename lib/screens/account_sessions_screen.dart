@@ -37,67 +37,93 @@ class _AccountSessionsScreenState extends State<AccountSessionsScreen> {
     } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo agregar: $e'))); }
     email.dispose(); password.dispose(); pin.dispose();
   }
+  static const _blue = Color(0xff0a84ff);
+
+  // Una fila por correo; si hay sesiones repetidas gana la cuenta actual.
+  List<Map<String, String>> get _unique {
+    final byEmail = <String, Map<String, String>>{};
+    for (final a in _accounts) {
+      final key = (a['email'] ?? a['userId'] ?? '').toLowerCase();
+      if (!byEmail.containsKey(key) || a['userId'] == SupabaseService.currentUser?.id) byEmail[key] = a;
+    }
+    return byEmail.values.toList();
+  }
+
+  Future<void> _switch(Map<String, String> account) async {
+    try {
+      await AccountSessionsService.instance.switchTo(account['refreshToken'] ?? '');
+      await _refresh();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al cambiar cuenta: $error')));
+    }
+  }
+
+  Future<void> _remove(String email) async {
+    for (final a in _accounts.where((a) => a['email'] == email).toList()) {
+      await AccountSessionsService.instance.remove(a['userId'] ?? '');
+    }
+    await _refresh();
+  }
+
+  Widget _group(List<Widget> children) => Material(
+        color: const Color(0xff1c1c1e),
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: children),
+      );
+
   Widget _accountTile(Map<String, String> account) {
-    final userId = account['userId'] ?? '';
-    final isCurrent = userId == SupabaseService.currentUser?.id;
-    return Card(
-      child: ListTile(
-        leading: const Icon(Icons.account_circle),
-        title: Text(account['email'] ?? 'Cuenta'),
-        subtitle: Text(isCurrent ? 'Cuenta actual' : 'Sesión guardada'),
-        trailing: isCurrent
-            ? const Icon(Icons.check_circle)
-            : IconButton(
-                icon: const Icon(Icons.delete_outline),
-                tooltip: 'Quitar cuenta guardada',
-                onPressed: () async {
-                  await AccountSessionsService.instance.remove(userId);
-                  await _refresh();
-                },
-              ),
-        onTap: isCurrent
-            ? null
-            : () async {
-                try {
-                  await AccountSessionsService.instance.switchTo(
-                    account['refreshToken'] ?? '',
-                  );
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Cuenta cambiada.')),
-                  );
-                  await _refresh();
-                } catch (error) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error al cambiar cuenta: $error')),
-                  );
-                }
-              },
+    final isCurrent = account['userId'] == SupabaseService.currentUser?.id;
+    final email = account['email'] ?? 'Cuenta';
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: CircleAvatar(
+        radius: 23,
+        backgroundColor: Colors.primaries[email.hashCode % Colors.primaries.length].shade700,
+        child: Text(email.characters.first.toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
       ),
+      title: Text(email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15)),
+      subtitle: Text(isCurrent ? 'Activa' : 'Toca para cambiar', style: TextStyle(color: isCurrent ? _blue : Colors.white38, fontSize: 12)),
+      trailing: isCurrent
+          ? const Icon(Icons.check_rounded, color: _blue)
+          : IconButton(
+              tooltip: 'Quitar cuenta guardada',
+              icon: const Icon(Icons.remove_circle_outline_rounded, color: Color(0xffff453a)),
+              onPressed: () => _remove(email),
+            ),
+      onTap: isCurrent ? null : () => _switch(account),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final accounts = _unique;
     return Scaffold(
-      appBar: AppBar(title: const Text('Administrar cuentas')),
+      backgroundColor: Colors.black,
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Cuentas')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text(
-                  'Las sesiones guardadas se almacenan en el almacén seguro del dispositivo. Al cambiar de cuenta, Nali restaura la sesión mediante su token de renovación.',
-                  style: TextStyle(color: Colors.grey),
-                ),
-                const SizedBox(height: 12),
-                ..._accounts.map(_accountTile),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _addAccount,
-                  icon: const Icon(Icons.person_add_alt_1),
-                  label: const Text('Agregar cuenta'),
+                _group([
+                  for (var i = 0; i < accounts.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 78, color: Colors.white12),
+                    _accountTile(accounts[i]),
+                  ],
+                ]),
+                const SizedBox(height: 16),
+                _group([
+                  ListTile(
+                    leading: const Icon(Icons.add_rounded, color: _blue),
+                    title: const Text('Agregar cuenta', style: TextStyle(color: _blue)),
+                    onTap: _addAccount,
+                  ),
+                ]),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Text('Tus sesiones se guardan en el almacén seguro del dispositivo.',
+                      style: TextStyle(color: Colors.white38, fontSize: 12)),
                 ),
               ],
             ),
