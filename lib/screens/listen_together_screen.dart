@@ -1,3 +1,4 @@
+import 'package:nali/widgets/nali_rooms.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -106,113 +107,9 @@ class _ListenTogetherScreenState extends State<ListenTogetherScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
                       if (!svc.active) ...[
-                        LiquidGlass(
-                          borderRadius: BorderRadius.circular(22),
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                t(
-                                  'Crea una sala y comparte el código. Quien se una sigue tu canción y posición en tiempo real.',
-                                  'Create a room and share the code. Guests follow your track and position in realtime.',
-                                ),
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.62),
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              FilledButton.icon(
-                                onPressed: () async {
-                                  HapticFeedback.mediumImpact();
-                                  final code = await svc.host();
-                                  if (code != null && mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                          content: Text(t(
-                                              'Sala $code lista',
-                                              'Room $code ready'))),
-                                    );
-                                  }
-                                },
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xfffc3c44),
-                                  foregroundColor: Colors.white,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(14)),
-                                ),
-                                icon: const Icon(Icons.podcasts_rounded),
-                                label: Text(t('Crear sala (host)', 'Create room (host)'),
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700)),
-                              ),
-                              const SizedBox(height: 18),
-                              Text(t('O únete con código', 'Or join with a code'),
-                                  style: TextStyle(
-                                      color: Colors.white.withOpacity(0.5),
-                                      fontSize: 13)),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _codeCtrl,
-                                      textCapitalization:
-                                          TextCapitalization.characters,
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          letterSpacing: 2,
-                                          fontWeight: FontWeight.w700),
-                                      decoration: InputDecoration(
-                                        hintText: 'ABC123',
-                                        hintStyle: TextStyle(
-                                            color:
-                                                Colors.white.withOpacity(0.25)),
-                                        filled: true,
-                                        fillColor:
-                                            Colors.white.withOpacity(0.06),
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  FilledButton(
-                                    onPressed: () async {
-                                      HapticFeedback.selectionClick();
-                                      final ok =
-                                          await svc.join(_codeCtrl.text);
-                                      if (!ok && mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(SnackBar(
-                                                content: Text(svc.lastError ??
-                                                    'Error')));
-                                      }
-                                    },
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor:
-                                          Colors.white.withOpacity(0.12),
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 18, vertical: 14),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14)),
-                                    ),
-                                    child: Text(t('Entrar', 'Join')),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                        const NaliRoomsLobby(),
                       ] else ...[
+                        if (svc.isHost) const NaliInviteButton(),
                         // Active room card
                         LiquidGlass(
                           borderRadius: BorderRadius.circular(22),
