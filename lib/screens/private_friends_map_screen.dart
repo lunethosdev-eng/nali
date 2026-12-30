@@ -1,3 +1,5 @@
+import 'package:nali/services/chat_weather_service.dart';
+import 'package:nali/widgets/weather_fx.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -40,7 +42,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
 
   @override
   void initState() {
-    super.initState();
+    super.initState(); _loadSky();
     WidgetsBinding.instance.addObserver(this);
     _load();
     _channel = _db.channel('nali-friend-locations-${_uid ?? 'guest'}')
@@ -259,9 +261,9 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     final center = _myPosition != null ? LatLng(_myPosition!.latitude, _myPosition!.longitude) : first;
     return Scaffold(
       backgroundColor: const Color(0xff0b0b0e),
-      appBar: AppBar(backgroundColor: const Color(0xff0b0b0e), foregroundColor: Colors.white, elevation: 0, titleSpacing: 18, title: Row(children: [Hero(tag: 'nali_chat_map_button', child: const Material(color: Colors.transparent, child: Icon(Icons.map_rounded, size: 22, color: Colors.white))), const SizedBox(width: 10), Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Mapa', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)), Text('${_locations.length} personas compartiendo', style: const TextStyle(fontSize: 11, color: Colors.white54, fontWeight: FontWeight.w400))])]), actions: [IconButton(tooltip: 'Actualizar', onPressed: _load, icon: const Icon(Icons.refresh_rounded)), IconButton(tooltip: 'Privacidad', onPressed: _showPrivacySheet, icon: const Icon(Icons.tune_rounded)), const SizedBox(width: 6)]),
-      body: _loading ? const Center(child: CircularProgressIndicator()) : _error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white70)))) : Column(children: [
-        Expanded(child: Stack(children: [FlutterMap(
+      body: Stack(children: [
+        Positioned.fill(child: _loading ? const Center(child: CircularProgressIndicator()) : _error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.white70)))) : Stack(children: [
+        FlutterMap(
           options: MapOptions(initialCenter: center, initialZoom: _locations.isEmpty ? 7 : 12),
           children: [
             TileLayer(
@@ -277,15 +279,53 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
               ),
             ]),
           ],
-        ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
-        Container(color: const Color(0xff111217), padding: const EdgeInsets.fromLTRB(18, 10, 18, 14), child: Row(children: [
-          Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xff252630), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.near_me_outlined, color: Colors.white70)),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_sharing ? 'Compartiendo ubicación' : 'Ubicación pausada', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)), Text(_sharing ? 'Tu círculo puede verte según tus permisos' : 'Activa el mapa cuando quieras compartir', style: const TextStyle(color: Colors.white54, fontSize: 11))])),
-          Switch(value: _sharing, onChanged: (enabled) => enabled ? _startSharing() : _stopSharing()),
-          IconButton(tooltip: 'Ajustes de privacidad', onPressed: _showPrivacySheet, icon: const Icon(Icons.tune_rounded, color: Colors.white70)),
-        ])),
+        ),
+        if (_sky != null)
+          Positioned.fill(child: IgnorePointer(child: WeatherFx(code: _sky!.weatherCode, windKmh: _sky!.windKmh))),
+        const Positioned(left: 8, top: 0, bottom: 0, child: Align(alignment: Alignment(-1, .7), child: Text('© OpenStreetMap', style: TextStyle(color: Colors.white54, fontSize: 9)))),
+        Positioned(
+          left: 12, right: 12, bottom: 12,
+          child: SafeArea(top: false, child: _floating(Row(children: [
+            const SizedBox(width: 16),
+            Expanded(child: Text(_sharing ? 'Compartiendo ubicación' : 'Modo fantasma', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+            Switch(value: _sharing, onChanged: (on) => on ? _startSharing() : _stopSharing()),
+            IconButton(tooltip: 'Privacidad', onPressed: _showPrivacySheet, icon: const Icon(Icons.tune_rounded, color: Colors.white)),
+          ]))),
+        ),
+      ])),
+        Positioned(
+          left: 12, right: 12, top: 0,
+          child: SafeArea(bottom: false, child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _floating(Row(children: [
+              IconButton(tooltip: 'Atrás', onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20)),
+              Expanded(child: Column(children: [
+                const Text('Mapa', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                Text(_sky == null ? '${_locations.length} compartiendo' : '${_sky!.temperature.round()}° · ${_sky!.condition}',
+                    style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              ])),
+              IconButton(tooltip: 'Actualizar', onPressed: _load, icon: const Icon(Icons.refresh_rounded, color: Colors.white)),
+            ])),
+          )),
+        ),
       ]),
     );
   }
+
+  ChatWeather? _sky;
+
+  Future<void> _loadSky() async {
+    try {
+      final sky = await ChatWeatherService.currentLocation();
+      if (mounted) setState(() => _sky = sky);
+    } catch (_) {}
+  }
+
+  Widget _floating(Widget child) => Material(
+        color: const Color(0xe61c1c1e),
+        elevation: 8,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(height: 56, child: child),
+      );
 }
