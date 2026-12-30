@@ -265,9 +265,10 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
           options: MapOptions(initialCenter: center, initialZoom: _locations.isEmpty ? 7 : 12),
           children: [
             TileLayer(
-              urlTemplate: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              tileBuilder: darkModeTileBuilder,
               userAgentPackageName: 'com.pokke.app',
-              maxZoom: 20,
+              maxZoom: 19,
             ),
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
@@ -276,7 +277,7 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
               ),
             ]),
           ],
-        ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap · © CARTO', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
+        ), Positioned(left: 8, bottom: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3), color: Colors.black54, child: const Text('© OpenStreetMap', style: TextStyle(color: Colors.white70, fontSize: 10))))])),
         Container(color: const Color(0xff111217), padding: const EdgeInsets.fromLTRB(18, 10, 18, 14), child: Row(children: [
           Container(width: 42, height: 42, decoration: BoxDecoration(color: const Color(0xff252630), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.near_me_outlined, color: Colors.white70)),
           const SizedBox(width: 12),
