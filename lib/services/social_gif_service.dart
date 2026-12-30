@@ -55,10 +55,10 @@ class SocialGifService {
     }
   }
 
-  Future<List<SocialGif>> search(String query, {int limit = 18}) async {
+  Future<List<SocialGif>> search(String query, {int limit = 18, bool stickers = false}) async {
     final clean = query.trim();
     if (clean.isEmpty) return const [];
-    final response = await _client.functions.invoke('nali-giphy-search', body: {'query': clean, 'limit': limit.clamp(1, 24), 'rating': 'pg-13'}).timeout(const Duration(seconds: 12));
+    final response = await _client.functions.invoke('nali-giphy-search', body: {'query': clean, 'limit': limit.clamp(1, 24), 'rating': 'pg-13', if (stickers) 'type': 'stickers'}).timeout(const Duration(seconds: 12));
     if (response.status < 200 || response.status >= 300) {
       final data = response.data;
       final hint = data is Map ? (data['hint'] ?? data['error']) : null;
