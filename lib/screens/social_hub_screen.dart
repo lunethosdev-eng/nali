@@ -1020,23 +1020,32 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     });
   }
 
+  Future<dynamic> _safe(dynamic query) async {
+    try {
+      return await query;
+    } catch (e) {
+      debugPrint('chat sync: $e');
+      return null;
+    }
+  }
+
   Future<void> _loadChatStyle() async { await _syncSocialExtras(); }
 
   Future<void> _syncSocialExtras() async {
     if (_syncing || !mounted) return;
     _syncing = true;
     try {
-      final settings = await _db.from('nali_chat_settings').select().eq('conversation_id', widget.conversationId).maybeSingle();
-      final globalSettings = await _db.from('nali_user_chat_preferences').select().eq('user_id', _db.auth.currentUser!.id).maybeSingle();
-      final conversation = await _db.from('conversations').select('wallpaper_url').eq('id', widget.conversationId).maybeSingle();
+      final Map<String, dynamic>? settings = await _safe(_db.from('nali_chat_settings').select().eq('conversation_id', widget.conversationId).maybeSingle());
+      final Map<String, dynamic>? globalSettings = await _safe(_db.from('nali_user_chat_preferences').select().eq('user_id', _db.auth.currentUser!.id).maybeSingle());
+      final Map<String, dynamic>? conversation = await _safe(_db.from('conversations').select('wallpaper_url').eq('id', widget.conversationId).maybeSingle());
       final wallpaperPath = conversation?['wallpaper_url']?.toString();
       String? wallpaper = wallpaperPath;
       if (wallpaperPath != null && wallpaperPath.isNotEmpty && !wallpaperPath.startsWith('http')) {
         try { wallpaper = await _db.storage.from('social-media').createSignedUrl(wallpaperPath, 60 * 60 * 24 * 14); } catch (_) {}
       }
-      final rows = await _db.from('nali_message_reactions').select('message_id,user_id,emoji').eq('conversation_id', widget.conversationId);
+      final List<dynamic> rows = await _safe(_db.from('nali_message_reactions').select('message_id,user_id,emoji').eq('conversation_id', widget.conversationId)) ?? const [];
       final uid = _db.auth.currentUser?.id;
-      final typingRows = uid == null ? [] : await _db.from('nali_chat_typing').select('user_id,is_typing,updated_at').eq('conversation_id', widget.conversationId).neq('user_id', uid);
+      final List<dynamic> typingRows = uid == null ? const [] : await _safe(_db.from('nali_chat_typing').select('user_id,is_typing,updated_at').eq('conversation_id', widget.conversationId).neq('user_id', uid)) ?? const [];
       final recentTyping = typingRows.where((r) => r['is_typing'] == true && (DateTime.tryParse(r['updated_at']?.toString() ?? '')?.isAfter(DateTime.now().toUtc().subtract(const Duration(seconds: 7))) ?? false)).isNotEmpty;
       String? typingAssetUrl = settings?['typing_asset_url']?.toString();
       if (typingAssetUrl != null && typingAssetUrl.isNotEmpty && !typingAssetUrl.startsWith('http')) { try { typingAssetUrl = await _db.storage.from('social-media').createSignedUrl(typingAssetUrl, 3600); } catch (_) {} }
@@ -1099,7 +1108,11 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     final path = 'chat/${widget.conversationId}/style_${DateTime.now().microsecondsSinceEpoch}.$safeExt';
     await _db.storage.from('social-media').uploadBinary(path, bytes,
       fileOptions: FileOptions(contentType: mime, upsert: true));
-    await _db.from('conversations').update({'wallpaper_url': path}).eq('id', widget.conversationId);
+    final updated = await _db.from('conversations').update({'wallpaper_url': path}).eq('id', widget.conversationId).select('id');
+    if (updated.isEmpty) {
+      // RLS bloqueó el cambio sin dar error: se usa la función segura.
+      await _db.rpc('nali_set_wallpaper', params: {'p_conversation': widget.conversationId.toString(), 'p_path': path});
+    }
     await _syncSocialExtras();
   }
 
