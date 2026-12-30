@@ -1305,18 +1305,22 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   void _messageMenu(Map<String, dynamic> message) {
     final time = DateTime.tryParse(message['created_at']?.toString() ?? '')?.toLocal();
     final stamp = time == null ? '' : '${time.day}/${time.month}/${time.year} · ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-    showModalBottomSheet<void>(context: context, backgroundColor: const Color(0xff20252b),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(padding: const EdgeInsets.all(12), child: Text(stamp, style: const TextStyle(color: Colors.white54))),
-        Wrap(alignment: WrapAlignment.center, children: ['❤️','😂','😮','😢','😡','👍'].map((emoji) => IconButton(
-          tooltip: emoji, onPressed: () { Navigator.pop(ctx); _react(message, emoji); }, icon: Text(emoji, style: const TextStyle(fontSize: 25)))).toList()),
-        if (message['one_time_locked'] != true) ...[
-          ListTile(leading: const Icon(Icons.reply, color: Colors.white), title: const Text('Responder', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(ctx); setState(() => _reply = message); }),
-          if (message['message_type'] == 'text') ListTile(leading: const Icon(Icons.copy, color: Colors.white), title: const Text('Copiar texto', style: TextStyle(color: Colors.white)), onTap: () { Navigator.pop(ctx); Clipboard.setData(ClipboardData(text: (message['body'] ?? '').toString())); }),
-        ],
-        ListTile(leading: const Icon(Icons.close, color: Colors.white70), title: const Text('Cerrar', style: TextStyle(color: Colors.white70)), onTap: () => Navigator.pop(ctx)),
-      ])));
+    final locked = message['one_time_locked'] == true;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => NaliMessageActions(
+        stamp: stamp,
+        selected: _reactions[message['id'].toString()]?[_db.auth.currentUser?.id],
+        onReact: (emoji) { Navigator.pop(ctx); _react(message, emoji); },
+        onReply: locked ? null : () { Navigator.pop(ctx); setState(() => _reply = message); },
+        onCopy: locked || message['message_type'] != 'text' ? null : () {
+          Navigator.pop(ctx);
+          Clipboard.setData(ClipboardData(text: (message['body'] ?? '').toString()));
+        },
+      ),
+    );
   }
 
   void _openMedia() {
@@ -2097,14 +2101,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   Future<void> _showAttachmentMenu() async {
     final choice = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xff1b1d24),
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.insert_drive_file_outlined, color: Colors.white70), title: const Text('Adjuntar archivo', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'file')),
-        ListTile(leading: const Icon(Icons.photo_outlined, color: Colors.white70), title: const Text('Adjuntar imagen', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'image')),
-        ListTile(leading: const Icon(Icons.videocam_outlined, color: Colors.white70), title: const Text('Adjuntar video', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'video')),
-        ListTile(leading: const Icon(Icons.gif_box_outlined, color: Colors.white70), title: const Text('Buscar GIF', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'gif')),
-      ])),
+      backgroundColor: Colors.transparent,
+      builder: (_) => const NaliAttachSheet(),
     );
     if (!mounted || choice == null) return;
     if (choice == 'image') return _sendMedia(false);
@@ -2525,7 +2523,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
           firstOfGroup: first,
           lastOfGroup: last,
           bare: bare,
-          reactions: (_reactions[id]?.isNotEmpty ?? false) ? _reactions[id]!.values.join(' ') : null,
+          reactions: (_reactions[id]?.isNotEmpty ?? false) ? naliReactionSummary(_reactions[id]!.values) : null,
           onLongPress: () => _messageMenu(m),
           onReply: locked ? null : () => setState(() => _reply = m),
           onDoubleTap: locked ? null : () => _react(m, _local.quickEmoji),
@@ -2847,5 +2845,3 @@ class _SocialVideoPreviewState extends State<_SocialVideoPreview> {
     );
   }
 }
-
-
