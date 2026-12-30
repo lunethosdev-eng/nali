@@ -1,3 +1,4 @@
+import 'package:nali/widgets/chat/nali_gif_sheet.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -1862,240 +1863,29 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   }
 
   Future<void> _openGifPicker() async {
-    final query = TextEditingController();
-    List<SocialGif> results = [];
-    bool loading = false;
-    bool showingFavorites = false;
-    bool showingCommunity = false;
-    List<CommunityGif> communityResults = [];
-    final communityUrls = <String, String>{};
-    Set<String> communityFavoriteIds = {};
-    String? error;
-
-    await showModalBottomSheet<void>(
+    final gif = await showModalBottomSheet<SocialGif>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xff17171d),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, refresh) {
-          Future<void> search() async {
-            if (query.text.trim().isEmpty) return;
-            showingFavorites = false;
-            showingCommunity = false;
-            refresh(() { loading = true; error = null; });
-            try {
-              final found = await SocialGifService.instance.search(query.text);
-              refresh(() => results = found);
-            } catch (e) {
-              refresh(() => error = e.toString().replaceFirst('Exception: ', ''));
-            } finally {
-              refresh(() => loading = false);
-            }
-          }
-
-          Future<void> loadCommunity({bool favoritesOnly = false}) async {
-            refresh(() { loading = true; showingCommunity = true; showingFavorites = favoritesOnly; error = null; });
-            try {
-              final rows = await SocialGifCommunityService.instance.popular(limit: 60);
-              final favorites = await SocialGifCommunityService.instance.favoriteIds();
-              final selected = favoritesOnly ? rows.where((gif) => favorites.contains(gif.id)).toList() : rows;
-              communityFavoriteIds = favorites.toSet();
-              communityResults = selected;
-              communityUrls.clear();
-              for (final gif in selected.take(24)) {
-                try { communityUrls[gif.id] = await SocialGifCommunityService.instance.signedPreviewUrl(gif); } catch (_) {}
-              }
-            } catch (e) { refresh(() => error = 'No se pudo cargar la comunidad: $e'); }
-            finally { refresh(() => loading = false); }
-          }
-
-          Future<void> uploadCommunityGif() async {
-            final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif'], withData: true);
-            if (result == null || result.files.single.bytes == null) return;
-            final file = result.files.single;
-            try {
-              final decoded = img.decodeImage(file.bytes!);
-              if (decoded == null) throw Exception('No se pudo leer el GIF.');
-              final previewWidth = decoded.width > 480 ? 480 : decoded.width;
-              final preview = img.copyResize(decoded, width: previewWidth);
-              final previewBytes = Uint8List.fromList(img.encodeJpg(preview, quality: 72));
-              await SocialGifCommunityService.instance.submit(title: file.name.replaceAll(RegExp(r'\.gif$', caseSensitive: false), ''), bytes: file.bytes!, width: decoded.width, height: decoded.height, previewBytes: previewBytes);
-              refresh(() => error = 'GIF enviado a revisión. Aparecerá cuando sea aprobado.');
-            } catch (e) { refresh(() => error = e.toString().replaceFirst('Exception: ', '')); }
-          }
-
-          return SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-              child: SizedBox(
-                height: MediaQuery.of(context).size.height * .66,
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: query,
-                            autofocus: true,
-                            style: const TextStyle(color: Colors.white),
-                            onSubmitted: (_) => search(),
-                            decoration: const InputDecoration(
-                              hintText: 'Buscar GIF en GIPHY',
-                              hintStyle: TextStyle(color: Colors.white54),
-                              prefixIcon: Icon(Icons.search, color: Colors.white54),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: loading ? null : search,
-                          icon: const Icon(Icons.arrow_forward, color: Colors.white),
-                        ),
-                        IconButton(
-                          tooltip: 'GIFs de la comunidad',
-                          onPressed: loading ? null : () => loadCommunity(),
-                          icon: Icon(Icons.people_alt_outlined, color: showingCommunity ? const Color(0xffc9c5ff) : Colors.white70),
-                        ),
-                        IconButton(
-                          tooltip: 'Publicar GIF',
-                          onPressed: uploadCommunityGif,
-                          icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white70),
-                        ),
-                        IconButton(
-                          tooltip: 'GIF favoritos',
-                          onPressed: () async {
-                            if (showingCommunity) { await loadCommunity(favoritesOnly: true); return; }
-                            refresh(() { loading = true; showingFavorites = true; error = null; });
-                            try {
-                              final saved = await SocialGifService.instance.favorites();
-                              refresh(() => results = saved);
-                            } catch (e) {
-                              refresh(() => error = e.toString());
-                            } finally {
-                              refresh(() => loading = false);
-                            }
-                          },
-                          icon: Icon(showingFavorites ? Icons.favorite : Icons.favorite_border, color: const Color(0xffff8eae)),
-                        ),
-                      ],
-                    ),
-                    if (loading) const LinearProgressIndicator(minHeight: 2),
-                    if (error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text(error!, style: const TextStyle(color: Colors.orangeAccent)),
-                      ),
-                    Expanded(
-                      child: showingCommunity
-                        ? communityResults.isEmpty
-                          ? Center(child: Text(showingFavorites ? 'No tienes GIFs comunitarios favoritos.' : 'La comunidad todavía no tiene GIFs aprobados.', style: const TextStyle(color: Colors.white54)))
-                          : GridView.builder(
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: 1.25),
-                              itemCount: communityResults.length,
-                              itemBuilder: (_, i) {
-                                final gif = communityResults[i];
-                                final url = communityUrls[gif.id];
-                                return Stack(children: [
-                                  Positioned.fill(
-                                    child: InkWell(
-                                      onTap: url == null ? null : () async {
-                                        await SocialGifCommunityService.instance.recordUse(gif.id);
-                                        if (sheetContext.mounted) Navigator.pop(sheetContext);
-                                        _sendGif(SocialGif(id: 'community:${gif.id}', title: gif.title, previewUrl: url, gifUrl: url, width: gif.width, height: gif.height));
-                                      },
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: url == null
-                                          ? const ColoredBox(color: Colors.white10)
-                                          : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white10, child: Icon(Icons.broken_image, color: Colors.white54))),
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(left: 6, bottom: 5, child: Text('♥ ${gif.usageCount}', style: const TextStyle(color: Colors.white, fontSize: 10, shadows: [Shadow(color: Colors.black, blurRadius: 4)]))),
-                                  Positioned(
-                                    right: 4,
-                                    top: 4,
-                                    child: IconButton.filledTonal(
-                                      onPressed: () async {
-                                        final next = !communityFavoriteIds.contains(gif.id);
-                                        await SocialGifCommunityService.instance.toggleFavorite(gif.id, next);
-                                        communityFavoriteIds = {...communityFavoriteIds};
-                                        if (next) { communityFavoriteIds.add(gif.id); } else { communityFavoriteIds.remove(gif.id); }
-                                        if (showingFavorites) await loadCommunity(favoritesOnly: true); else refresh(() {});
-                                      },
-                                      icon: Icon(communityFavoriteIds.contains(gif.id) ? Icons.favorite : Icons.favorite_border, size: 17),
-                                    ),
-                                  ),
-                                ]);
-                              },
-                            )
-                        : results.isEmpty
-                          ? Center(child: Text(showingFavorites ? 'Todavía no guardaste GIFs favoritos.' : 'Busca una reacción o expresión.', style: const TextStyle(color: Colors.white54)))
-                          : GridView.builder(
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 8,
-                                mainAxisSpacing: 8,
-                                childAspectRatio: 1.25,
-                              ),
-                              itemCount: results.length,
-                              itemBuilder: (_, i) {
-                                final gif = results[i];
-                                return Stack(children: [
-                                  Positioned.fill(
-                                    child: InkWell(
-                                      onTap: () {
-                                        Navigator.pop(sheetContext);
-                                        _sendGif(gif);
-                                      },
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: Image.network(
-                                          gif.previewUrl,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => const ColoredBox(
-                                            color: Colors.white10,
-                                            child: Icon(Icons.broken_image, color: Colors.white54),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: 5, top: 5,
-                                    child: Material(
-                                      color: Colors.black54,
-                                      shape: const CircleBorder(),
-                                      child: IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                                        onPressed: () async {
-                                          await SocialGifService.instance.toggleFavorite(gif);
-                                          if (showingFavorites) {
-                                            final saved = await SocialGifService.instance.favorites();
-                                            refresh(() => results = saved);
-                                          }
-                                        },
-                                        icon: const Icon(Icons.favorite_border, color: Colors.white, size: 17),
-                                      ),
-                                    ),
-                                  ),
-                                ]);
-                              },
-                            ),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('Powered by GIPHY', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+      backgroundColor: const Color(0xff1c1c1e),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (_) => NaliGifSheet(onUpload: _uploadCommunityGif),
     );
-    query.dispose();
+    if (gif != null && mounted) _sendGif(gif);
+  }
+
+  Future<String?> _uploadCommunityGif() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['gif'], withData: true);
+    if (result == null || result.files.single.bytes == null) return null;
+    final file = result.files.single;
+    try {
+      final decoded = img.decodeImage(file.bytes!);
+      if (decoded == null) throw Exception('No se pudo leer el GIF.');
+      final previewWidth = decoded.width > 480 ? 480 : decoded.width;
+      final preview = img.copyResize(decoded, width: previewWidth);
+      final previewBytes = Uint8List.fromList(img.encodeJpg(preview, quality: 72));
+      await SocialGifCommunityService.instance.submit(title: file.name.replaceAll(RegExp(r'\.gif$', caseSensitive: false), ''), bytes: file.bytes!, width: decoded.width, height: decoded.height, previewBytes: previewBytes);
+      return 'GIF enviado a revisión. Aparecerá cuando sea aprobado.';
+    } catch (e) { return e.toString().replaceFirst('Exception: ', ''); }
   }
 
   Future<void> _showAttachmentMenu() async {
