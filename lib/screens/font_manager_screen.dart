@@ -41,30 +41,46 @@ class _FontManagerScreenState extends State<FontManagerScreen> {
             Text(t('Elige la tipografía de Nali', 'Choose Nali typography'),
               style: const TextStyle(color: Colors.white70, fontSize: 14)),
             const SizedBox(height: 12),
-            LiquidGlass(
-              borderRadius: BorderRadius.circular(16),
-              child: Column(children: FontManagerService.options.map((font) {
-                final selected = settings.selectedFontId == font.id;
-                return RadioListTile<String>(
-                  value: font.id,
-                  groupValue: settings.selectedFontId,
-                  activeColor: const Color(0xfffc3c44),
-                  title: Text(font.name, style: TextStyle(color: Colors.white, fontFamily: font.family, fontSize: 18)),
-                  subtitle: Text(font.id, style: const TextStyle(color: Colors.white38, fontSize: 11)),
-                  secondary: selected ? const Icon(Icons.check_circle, color: Color(0xfffc3c44)) : null,
-                  onChanged: (_) async {
-                    final loaded = await FontManagerService.instance.selectBuiltIn(font);
-                    if (!mounted) return;
-                    setState(() {});
-                    if (!loaded) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(t('Agrega el archivo a assets/fonts para activarlo.', 'Add the font file to assets/fonts to activate it.')),
-                      ));
-                    }
-                  },
-                );
-              }).toList()),
-            ),
+            ...FontManagerService.options.map((font) {
+              final selected = settings.selectedFontId == font.id;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: const Color(0xff1c1c1e),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: selected ? const Color(0xfffc3c44) : Colors.transparent, width: 1.5),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () async {
+                      final loaded = await FontManagerService.instance.selectBuiltIn(font);
+                      if (!mounted) return;
+                      setState(() {});
+                      if (!loaded) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(t('Agrega el archivo a assets/fonts para activarlo.', 'Add the font file to assets/fonts to activate it.')),
+                        ));
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        Text('Aa', style: TextStyle(color: Colors.white, fontFamily: font.family, fontSize: 36)),
+                        const SizedBox(width: 18),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(font.name, style: TextStyle(color: Colors.white, fontFamily: font.family, fontSize: 17)),
+                          const SizedBox(height: 4),
+                          Text(t('Tu música, a tu manera 123', 'Your music, your way 123'),
+                              style: TextStyle(color: Colors.white54, fontFamily: font.family, fontSize: 13)),
+                        ])),
+                        if (selected) const Icon(Icons.check_circle_rounded, color: Color(0xfffc3c44)),
+                      ]),
+                    ),
+                  ),
+                ),
+              );
+            }),
             const SizedBox(height: 18),
             LiquidGlass(
               borderRadius: BorderRadius.circular(16),
