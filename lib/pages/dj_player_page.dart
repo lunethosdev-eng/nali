@@ -388,260 +388,96 @@ class _DjPlayerPageState extends State<DjPlayerPage>
             (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
         final speaking = DjService.instance.isSpeaking;
 
+        // Minimalista: un color, el orbe, el título y un solo botón de voz.
+        final talking = speaking || _voicePhase;
+        Widget control(IconData icon, VoidCallback? onTap, {double size = 30, Color color = Colors.white}) =>
+            IconButton(iconSize: size, color: color, onPressed: onTap, icon: Icon(icon));
         return Scaffold(
           body: Stack(
             fit: StackFit.expand,
             children: [
-              // Ambient
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color.lerp(const Color(0xFF0A1628), _blobColor, 0.12)!,
-                      const Color(0xFF071018),
-                      const Color(0xFF05080F),
-                    ],
-                  ),
-                ),
-              ),
-              if (cover != null && cover.isNotEmpty)
-                Opacity(
-                  opacity: 0.22,
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(sigmaX: 48, sigmaY: 48),
-                    child: Image.network(cover, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox()),
-                  ),
-                ),
-              // Soft radial glow tied to blob color
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (_, __) => Container(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0, -0.35),
-                      radius: 0.9,
-                      colors: [
-                        _blobColor.withOpacity(0.18 + _pulse.value * 0.08),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 600),
+                color: Color.lerp(Colors.black, _blobColor, .28),
               ),
               SafeArea(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(children: [
-                        _bounceIcon(Icons.keyboard_arrow_down_rounded,
-                            () => Navigator.maybePop(context)),
-                        const Spacer(),
-                        _bounceIcon(Icons.tune_rounded,
-                            () => setState(() => _showSettings = true)),
-                        _bounceIcon(Icons.more_horiz_rounded, _showOverflow),
-                      ]),
-                    ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+                  child: Column(children: [
+                    Row(children: [
+                      control(Icons.keyboard_arrow_down_rounded, () => Navigator.maybePop(context)),
+                      const Expanded(child: Text('DJ', textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 2))),
+                      control(Icons.more_horiz_rounded, _showOverflow),
+                    ]),
                     Expanded(
                       child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(28),
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 600),
-                              child: (!_voicePhase && hasTrack && cover != null && cover.isNotEmpty)
-                          ? _CoverOrb(
-                              url: cover,
-                              pulse: _pulse,
-                              speak: speaking ? _speakPulse : null,
-                              color: _blobColor,
-                            )
-                          : AnimatedBuilder(
-                              animation: Listenable.merge(
-                                  [_blob, _pulse, _speakPulse]),
-                              builder: (_, __) => CustomPaint(
-                                painter: _DjBlobPainter(
-                                  t: _blob.value,
-                                  pulse: _pulse.value,
-                                  speak: (speaking || _voicePhase) ? _speakPulse.value : 0,
-                                  color: _blobColor,
-                                ),
-                              ),
-                            ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      child: Row(children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('DJ',
-                                  style: TextStyle(
-                                      color: _blobColor,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 3)),
-                              Text('$title',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800)),
-                              Text('$artist',
-                                  maxLines: 1,
-                                  style: const TextStyle(
-                                      color: Colors.white60, fontSize: 16)),
-                            ],
-                          ),
-                        ),
-                        // Botón "cambia de vibra", como el DJ de Spotify.
-                        IconButton.filled(
-                          tooltip: t('Cambiar', 'Switch it up'),
-                          iconSize: 28,
-                          padding: const EdgeInsets.all(14),
-                          style: IconButton.styleFrom(
-                              backgroundColor: _blobColor),
-                          icon: const Icon(Icons.graphic_eq_rounded,
-                              color: Colors.white),
-                          onPressed: _voicePhase ? null : () => _tapBounce(() async {
-                            await DjService.instance.onSkip();
-                            await pc.playNextInQueue();
-                          }),
-                        ),
-                      ]),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 8),
-                      child: Slider(
-                        activeColor: Colors.white,
-                        inactiveColor: Colors.white24,
-                        max: dur.inMilliseconds > 0
-                            ? dur.inMilliseconds.toDouble()
-                            : 1,
-                        value: (_voicePhase ? 0 : pos.inMilliseconds)
-                            .clamp(0, dur.inMilliseconds > 0 ? dur.inMilliseconds : 1)
-                            .toDouble(),
-                        onChanged: _voicePhase
-                            ? null
-                            : (v) => PlayerController.instance
-                                .seek(Duration(milliseconds: v.round())),
-                      ),
-                    ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _transportBtn(
-                          Icons.skip_previous_rounded,
-                          40,
-                          () => _tapBounce(() async {
-                            await DjService.instance.onSkip();
-                            await pc.playPreviousInQueue();
-                          }),
-                        ),
-                        const SizedBox(width: 18),
-                        GestureDetector(
-                          onTap: () => _tapBounce(() async {
-                            if (pc.isPlaying) {
-                              await DjService.instance.onPause();
-                              await pc.pause();
-                            } else {
-                              await pc.resume();
-                            }
-                          }),
+                        child: AspectRatio(
+                          aspectRatio: 1,
                           child: AnimatedBuilder(
-                            animation: _btnBounce,
-                            builder: (_, child) {
-                              final s = 1.0 -
-                                  Curves.easeOut
-                                          .transform(_btnBounce.value) *
-                                      0.08;
-                              return Transform.scale(scale: s, child: child);
-                            },
-                            child: Container(
-                              width: 78,
-                              height: 78,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _blobColor.withOpacity(0.35),
-                                    blurRadius: 24,
-                                    spreadRadius: 2,
-                                  ),
-                                ],
+                            animation: Listenable.merge([_blob, _pulse, _speakPulse]),
+                            builder: (_, __) => CustomPaint(
+                              painter: _DjBlobPainter(
+                                t: _blob.value,
+                                pulse: _pulse.value,
+                                speak: talking ? _speakPulse.value : 0,
+                                color: _blobColor,
                               ),
-                              child: _building
-                                  ? Padding(
-                                      padding: const EdgeInsets.all(22),
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 3,
-                                        color: _blobColor,
-                                      ),
-                                    )
-                                  : Icon(
-                                      pc.isPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      size: 40,
-                                      color: const Color(0xFF0A1220),
-                                    ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 18),
-                        _transportBtn(
-                          Icons.skip_next_rounded,
-                          40,
-                          () => _tapBounce(() async {
-                            await DjService.instance.onSkip();
-                            await pc.playNextInQueue();
-                          }),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        _actionBtn(
-                          icon: _liked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: _liked ? const Color(0xfffc3c44) : Colors.white70,
-                          onTap: () => _tapBounce(_toggleLike),
-                        ),
-                        const SizedBox(width: 28),
-                        _actionBtn(
-                          icon: Icons.lyrics_rounded,
-                          color: Colors.white70,
-                          onTap: () => _tapBounce(_openLyrics),
-                        ),
-                        const SizedBox(width: 28),
-                        _actionBtn(
-                          icon: Icons.playlist_add_rounded,
-                          color: Colors.white70,
-                          onTap: () => _tapBounce(() async {
-                            _addToPlaylist();
-                          }),
-                        ),
+                    Row(children: [
+                      if (!_voicePhase && cover != null && cover.startsWith('http')) ...[
+                        ClipRRect(borderRadius: BorderRadius.circular(8),
+                            child: Image.network(cover, width: 52, height: 52, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox(width: 52))),
+                        const SizedBox(width: 12),
                       ],
-                    ),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('$title', maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                        Text('$artist', maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white60, fontSize: 14)),
+                      ])),
+                      control(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          () => _tapBounce(_toggleLike), size: 26),
+                    ]),
                     const SizedBox(height: 16),
-                  ],
-                ), // SafeArea Column
-              ), // SafeArea
+                    LinearProgressIndicator(value: progress, minHeight: 3, color: Colors.white, backgroundColor: Colors.white24),
+                    const SizedBox(height: 14),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      control(Icons.lyrics_outlined, _openLyrics, size: 24),
+                      control(Icons.skip_previous_rounded, () => _tapBounce(() async {
+                        await pc.playPreviousInQueue();
+                      }), size: 38),
+                      IconButton.filled(
+                        iconSize: 40,
+                        padding: const EdgeInsets.all(14),
+                        style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        onPressed: () => _tapBounce(() async {
+                          pc.isPlaying ? await pc.pause() : await pc.resume();
+                        }),
+                        icon: Icon(pc.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                      ),
+                      control(Icons.skip_next_rounded, () => _tapBounce(_onSkipPressed), size: 38),
+                      control(Icons.tune_rounded, () => setState(() => _showSettings = true), size: 24),
+                    ]),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: Colors.white12, foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14)),
+                      onPressed: _voicePhase ? null : () => _tapBounce(() async {
+                        await DjService.instance.onSkip();
+                        await pc.playNextInQueue();
+                      }),
+                      icon: const Icon(Icons.graphic_eq_rounded),
+                      label: Text(t('Cambiar de vibra', 'Switch it up')),
+                    ),
+                  ]),
+                ),
+              ),
               if (_lyricsOpen) _lyricsOverlay(title, artist),
               if (_showSettings) _settingsSheet(),
             ],
