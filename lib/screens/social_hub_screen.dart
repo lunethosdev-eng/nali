@@ -2039,6 +2039,7 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     }
     _activeVoice.value = url;
     await _voicePlayer.play(url.startsWith('/') ? DeviceFileSource(url) : UrlSource(url));
+    await _voicePlayer.setPlaybackRate(NaliVoiceMessage.speed);
   }
 
   Future<void> _loadSenderNames() async {
