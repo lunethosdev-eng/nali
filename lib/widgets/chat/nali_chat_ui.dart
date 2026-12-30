@@ -542,7 +542,6 @@ String chatTime(Object? iso, {bool withDay = false}) {
 }
 
 
-################################################################################################
 
 /// Encabezado flotante: atrás, persona y acciones en cápsulas separadas.
 class NaliChatHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -631,5 +630,117 @@ class NaliChatHeader extends StatelessWidget implements PreferredSizeWidget {
         ]),
       ),
     );
+  }
+}
+
+String naliReactionSummary(Iterable<String> emojis) {
+  final count = <String, int>{};
+  for (final e in emojis) {
+    count[e] = (count[e] ?? 0) + 1;
+  }
+  return count.entries.map((e) => e.value > 1 ? '${e.key} ${e.value}' : e.key).join('  ');
+}
+
+Widget _sheet(Widget child) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Material(
+          color: const Color(0xf21c1c1e),
+          borderRadius: BorderRadius.circular(30),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: const EdgeInsets.all(14), child: child),
+        ),
+      ),
+    );
+
+class NaliMessageActions extends StatefulWidget {
+  const NaliMessageActions({super.key, required this.stamp, required this.selected,
+      required this.onReact, this.onReply, this.onCopy});
+  final String stamp;
+  final String? selected;
+  final ValueChanged<String> onReact;
+  final VoidCallback? onReply, onCopy;
+
+  @override
+  State<NaliMessageActions> createState() => _NaliMessageActionsState();
+}
+
+class _NaliMessageActionsState extends State<NaliMessageActions> {
+  static const _quick = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+  static const _more = ['🔥', '👏', '🙏', '💀', '😭', '🥺', '😍', '🥰', '😘', '😎', '🤔', '🙄',
+      '😴', '🤯', '🥳', '😅', '🤣', '😳', '👀', '💯', '✨', '🎉', '🎶', '🎧',
+      '💔', '🖤', '💜', '💙', '👎', '🤝', '🫶', '🤡'];
+  bool _expanded = false;
+
+  Widget _emoji(String e) => InkResponse(
+        onTap: () => widget.onReact(e),
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(shape: BoxShape.circle,
+              color: widget.selected == e ? Colors.white24 : Colors.transparent),
+          child: Text(e, style: const TextStyle(fontSize: 26)),
+        ),
+      );
+
+  Widget _action(IconData icon, String label, VoidCallback onTap) => ListTile(
+        leading: Icon(icon, color: Colors.white),
+        title: Text(label, style: const TextStyle(color: Colors.white)),
+        onTap: onTap,
+      );
+
+  @override
+  Widget build(BuildContext context) => _sheet(Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(widget.stamp, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+        const SizedBox(height: 8),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(children: [
+            for (final e in _quick) _emoji(e),
+            IconButton(
+              tooltip: 'Más emojis',
+              onPressed: () => setState(() => _expanded = !_expanded),
+              icon: Icon(_expanded ? Icons.remove_rounded : Icons.add_rounded, color: Colors.white),
+            ),
+          ]),
+        ),
+        if (_expanded)
+          SizedBox(
+            height: 180,
+            child: SingleChildScrollView(
+              child: Wrap(alignment: WrapAlignment.center, children: [for (final e in _more) _emoji(e)]),
+            ),
+          ),
+        if (widget.onReply != null) _action(Icons.reply_rounded, 'Responder', widget.onReply!),
+        if (widget.onCopy != null) _action(Icons.copy_rounded, 'Copiar texto', widget.onCopy!),
+      ]));
+}
+
+class NaliAttachSheet extends StatelessWidget {
+  const NaliAttachSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tile(String id, String label, IconData icon, Color color) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => Navigator.pop(context, id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(radius: 28, backgroundColor: color, child: Icon(icon, color: Colors.white, size: 26)),
+                const SizedBox(height: 8),
+                Text(label, style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ]),
+            ),
+          ),
+        );
+    return _sheet(Row(children: [
+      tile('image', 'Foto', Icons.photo_rounded, const Color(0xff0a84ff)),
+      tile('video', 'Video', Icons.videocam_rounded, const Color(0xffbf5af2)),
+      tile('file', 'Archivo', Icons.description_rounded, const Color(0xffff9f0a)),
+      tile('gif', 'GIF', Icons.gif_box_rounded, const Color(0xffff375f)),
+    ]));
   }
 }
