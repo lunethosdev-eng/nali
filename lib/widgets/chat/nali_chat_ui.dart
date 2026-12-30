@@ -395,8 +395,8 @@ class _WavePainter extends CustomPainter {
   bool shouldRepaint(_WavePainter old) => true;
 }
 
-/// Nota de voz. Solo la nota activa sigue la posición del reproductor.
-class NaliVoiceMessage extends StatelessWidget {
+/// Nota de voz: onda, toque para adelantar y velocidad.
+class NaliVoiceMessage extends StatefulWidget {
   const NaliVoiceMessage({
     super.key,
     required this.player,
@@ -409,50 +409,82 @@ class NaliVoiceMessage extends StatelessWidget {
   final ValueNotifier<String?> active;
   final VoidCallback onActivate;
 
+  /// Velocidad compartida por todas las notas.
+  static double speed = 1;
+
+  @override
+  State<NaliVoiceMessage> createState() => _NaliVoiceMessageState();
+}
+
+class _NaliVoiceMessageState extends State<NaliVoiceMessage> {
   String _time(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String?>(
-        valueListenable: active,
+        valueListenable: widget.active,
         builder: (context, current, _) {
-          final isActive = url != null && current == url;
+          final isActive = widget.url != null && current == widget.url;
           return StreamBuilder<PlayerState>(
-            stream: player.onPlayerStateChanged,
+            stream: widget.player.onPlayerStateChanged,
             builder: (context, _) => StreamBuilder<Duration>(
-              stream: player.onPositionChanged,
+              stream: widget.player.onPositionChanged,
               builder: (context, pos) => FutureBuilder<Duration?>(
-                future: isActive ? player.getDuration() : null,
+                future: isActive ? widget.player.getDuration() : null,
                 builder: (context, dur) {
-                  final playing = isActive && player.state == PlayerState.playing;
+                  final playing = isActive && widget.player.state == PlayerState.playing;
                   final total = isActive ? (dur.data?.inMilliseconds ?? 0) : 0;
                   final at = isActive ? (pos.data?.inMilliseconds ?? 0) : 0;
+                  final progress = total > 0 ? (at / total).clamp(0.0, 1.0) : 0.0;
+                  // Onda decorativa, fija para cada nota.
+                  final seed = (widget.url ?? '').split('?').first.hashCode;
                   return SizedBox(
-                    width: 210,
+                    width: 230,
                     child: Row(children: [
                       GestureDetector(
-                        onTap: url == null ? null : onActivate,
-                        child: AnimatedSwitcher(
-                          duration: _ms(180),
-                          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                          child: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill,
-                              key: ValueKey(playing), color: Colors.white, size: 34),
-                        ),
+                        onTap: widget.url == null ? null : widget.onActivate,
+                        child: Icon(playing ? Icons.pause_circle_filled : Icons.play_circle_fill,
+                            color: Colors.white, size: 36),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: total > 0 ? (at / total).clamp(0.0, 1.0) : 0,
-                            minHeight: 4,
-                            backgroundColor: Colors.white24,
-                            color: Colors.white,
+                        child: LayoutBuilder(
+                          builder: (context, box) => GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: total <= 0
+                                ? null
+                                : (d) => widget.player.seek(Duration(
+                                    milliseconds: (total * (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0)).round())),
+                            child: SizedBox(
+                              height: 32,
+                              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                for (var i = 0; i < 28; i++)
+                                  Container(
+                                    width: 2.5,
+                                    height: 6.0 + ((seed >> (i % 24)) + i * 7) % 22,
+                                    decoration: BoxDecoration(
+                                      color: i / 28 < progress ? Colors.white : Colors.white30,
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                              ]),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text(isActive ? _time(Duration(milliseconds: at)) : 'Voz',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => NaliVoiceMessage.speed =
+                              NaliVoiceMessage.speed == 1 ? 1.5 : (NaliVoiceMessage.speed == 1.5 ? 2 : 1));
+                          if (isActive) widget.player.setPlaybackRate(NaliVoiceMessage.speed);
+                        },
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text('${NaliVoiceMessage.speed}x'.replaceAll('.0x', 'x'),
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                          Text(isActive ? _time(Duration(milliseconds: at)) : 'Voz',
+                              style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                        ]),
+                      ),
                     ]),
                   );
                 },
