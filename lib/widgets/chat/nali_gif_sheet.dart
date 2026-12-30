@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:nali/services/social_gif_service.dart';
@@ -120,6 +121,41 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
     if (mounted) Navigator.pop(context, chosen);
   }
 
+  /// Sube el GIF, opcionalmente con audio, y pide la moderación.
+  Future<String?> _publish() async {
+    final withAudio = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Lleva audio?'),
+        content: const Text('Los GIF con audio los revisa una persona.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Sin audio')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Elegir audio')),
+        ],
+      ),
+    );
+    if (withAudio == null) return null;
+    PlatformFile? audio;
+    if (withAudio) {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['mp3', 'm4a', 'ogg', 'wav'], withData: true);
+      audio = picked?.files.single;
+      if (audio?.bytes == null) return null;
+      if (audio!.size > 2 * 1024 * 1024) return 'El audio supera 2 MB.';
+    }
+    final message = await widget.onUpload();
+    // Solo se modera si la subida del GIF salió bien.
+    if (message == null || !message.startsWith('GIF enviado')) return message;
+    final client = Supabase.instance.client;
+    String? audioPath;
+    if (audio != null) {
+      audioPath = 'community-gifs/${client.auth.currentUser!.id}/${DateTime.now().microsecondsSinceEpoch}.${audio.extension}';
+      await client.storage.from('social-media').uploadBinary(audioPath, audio.bytes!);
+    }
+    final res = await client.functions.invoke('nali-moderate-gif', body: {'action': 'submit', 'audio_path': audioPath});
+    final result = res.data['result'];
+    return result == 'approve' ? 'GIF aprobado.' : result == 'reject' ? 'El GIF no cumple las normas.' : 'GIF en revisión manual.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
@@ -155,8 +191,12 @@ class _NaliGifSheetState extends State<NaliGifSheet> {
               tooltip: 'Publicar GIF',
               icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white70),
               onPressed: () async {
-                final message = await widget.onUpload();
-                if (mounted && message != null) setState(() => _notice = message);
+                try {
+                  final message = await _publish();
+                  if (mounted && message != null) setState(() => _notice = message);
+                } catch (e) {
+                  if (mounted) setState(() => _notice = 'No se pudo completar: $e');
+                }
               },
             ),
           ]),
