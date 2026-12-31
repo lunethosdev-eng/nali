@@ -232,12 +232,19 @@ class _SearchPageState extends State<SearchPage> {
         fit: StackFit.expand,
         children: [
           const Positioned.fill(child: CustomAppBackground()),
-          Padding(
-            padding: const EdgeInsets.only(top: 64),
+          AnimatedPadding(
+            duration: const Duration(milliseconds: 560),
+            curve: Curves.easeInOutCubic,
+            // Compacto: el buscador sube a la fila del avatar, bajo la barra del sistema.
+            padding: EdgeInsets.only(
+                top: MediaQuery.paddingOf(context).top + (_collapsed ? -2 : 64)),
             child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          AnimatedPadding(
+            duration: const Duration(milliseconds: 560),
+            curve: Curves.easeInOutCubic,
+            // 70 = margen (12) + avatar (48) + separación (10).
+            padding: EdgeInsets.fromLTRB(16, 6, _collapsed ? 70 : 16, 8),
             child: LiquidGlass(
               blur: 22,
               opacity: 0.10,
