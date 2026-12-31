@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nali/services/lyrics_service.dart';
 import 'package:nali/services/player_controller.dart';
+import 'package:nali/services/unified_search_service.dart';
 
 class SocialStoryDraft {
   final XFile? media;
@@ -86,25 +87,43 @@ class _SocialStoryEditorState extends State<_SocialStoryEditor> {
 
   Future<void> _attachNowPlaying() async {
     final player = PlayerController.instance;
-    final options = <Map<String, dynamic>>[];
-    if (player.currentSong != null) options.add(Map<String, dynamic>.from(player.currentSong!));
-    for (final song in player.queue) {
-      final key = '${song['title']}|${song['artist']}';
-      if (!options.any((item) => '${item['title']}|${item['artist']}' == key)) options.add(Map<String, dynamic>.from(song));
-    }
-    if (options.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay canciones disponibles en la cola.')));
-      return;
-    }
+    var results = <Map<String, dynamic>>[
+      if (player.currentSong != null) Map<String, dynamic>.from(player.currentSong!),
+      for (final song in player.queue) Map<String, dynamic>.from(song),
+    ];
+    var searching = false;
+    var request = 0;
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context, backgroundColor: const Color(0xff17171b), showDragHandle: true,
-      builder: (ctx) => SafeArea(child: SizedBox(height: 360, child: Column(children: [
-        const Padding(padding: EdgeInsets.all(12), child: Text('Añadir canción', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18))),
-        Expanded(child: ListView.builder(itemCount: options.length, itemBuilder: (_, i) {
-          final item = options[i];
-          return ListTile(leading: const Icon(Icons.music_note, color: Colors.white70), title: Text((item['title'] ?? 'Canción').toString(), style: const TextStyle(color: Colors.white)), subtitle: Text((item['artist'] ?? '').toString(), style: const TextStyle(color: Colors.white54)), onTap: () => Navigator.pop(ctx, item));
-        })),
-      ]))),
+      context: context, isScrollControlled: true, backgroundColor: const Color(0xff17171b), showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SizedBox(height: MediaQuery.sizeOf(ctx).height * .6, child: Column(children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: TextField(
+            textInputAction: TextInputAction.search,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+              hintText: 'Buscar canciones', hintStyle: const TextStyle(color: Colors.white38),
+              prefixIcon: const Icon(Icons.search, color: Colors.white54),
+              filled: true, fillColor: Colors.white10,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+            ),
+            onSubmitted: (q) async {
+              final current = ++request;
+              refresh(() => searching = true);
+              try {
+                final found = await UnifiedSearchService.instance.search(q);
+                if (ctx.mounted && current == request) results = List<Map<String, dynamic>>.from(found.all);
+              } catch (_) {}
+              if (ctx.mounted && current == request) refresh(() => searching = false);
+            },
+          )),
+          if (searching) const LinearProgressIndicator(minHeight: 2),
+          Expanded(child: ListView.builder(itemCount: results.length, itemBuilder: (_, i) {
+            final item = results[i];
+            return ListTile(leading: const Icon(Icons.music_note, color: Colors.white70), title: Text((item['title'] ?? 'Canción').toString(), style: const TextStyle(color: Colors.white)), subtitle: Text((item['artist'] ?? '').toString(), style: const TextStyle(color: Colors.white54)), onTap: () => Navigator.pop(ctx, item));
+          })),
+        ])),
+      )),
     );
     if (selected == null) return;
     setState(() { _songTitle = (selected['title'] ?? 'Canción').toString(); _songArtist = (selected['artist'] ?? '').toString(); _songCover = (selected['cover_url'] ?? selected['artwork_url'] ?? selected['thumbnail'] ?? '').toString(); _songProvider = (selected['provider'] ?? selected['source'] ?? '').toString(); _songTrackId = (selected['id'] ?? selected['track_id'] ?? selected['videoId'] ?? '').toString(); _loadingLyrics = true; });
