@@ -841,7 +841,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              LiquidGlass(
+              if (WrappedScheduleService.instance.isWrappedAvailable) LiquidGlass(
                     borderRadius: BorderRadius.circular(14),
                     child: ListTile(
                       leading: const Icon(Icons.auto_awesome_rounded, color: Color(0xfffc3c44)),
@@ -850,8 +850,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         WrappedScheduleService.instance.isWrappedAvailable
                             ? t('Tu Rap del año ya está listo', 'Your yearly Rap is ready')
                             : (WrappedScheduleService.instance.isCountdownPeriod
-                                ? t('Cuenta regresiva hasta el 1 de diciembre', 'Countdown to December 1')
-                                : t('Disponible cada 1 de diciembre', 'Unlocks every December 1')),
+                                ? t('Cuenta regresiva hasta el 3 de diciembre', 'Countdown to December 3')
+                                : t('Disponible cada 3 de diciembre', 'Unlocks every December 3')),
                         style: const TextStyle(color: Colors.white54, fontSize: 12),
                       ),
                       trailing: const Icon(Icons.chevron_right, color: Colors.white38),
@@ -863,7 +863,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                             content: Text(days != null
                                 ? t('Faltan $days días para el Wrapped', '$days days until Wrapped')
-                                : t('Disponible el 1 de diciembre', 'Available December 1')),
+                                : t('Disponible el 3 de diciembre', 'Available December 3')),
                           ));
                         }
                       },
