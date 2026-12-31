@@ -321,9 +321,9 @@ class _AuthScreenState extends State<AuthScreen>
                             children: [
                               for (final e in [
                                 ('google', 'Google'),
-                                ('apple', 'Apple'),
-                                ('microsoft', 'Microsoft'),
-                                ('discord', 'Discord'),
+                                
+                                
+                                
                               ])
                                 OutlinedButton(
                                   style: OutlinedButton.styleFrom(
