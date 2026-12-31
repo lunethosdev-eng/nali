@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/services/chat_weather_service.dart';
 import 'package:nali/widgets/weather_fx.dart';
@@ -230,35 +232,120 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
       const SizedBox(height: 18), const Text('Privacidad del mapa', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700)),
       const SizedBox(height: 5), const Text('Controla quién puede verte y qué datos aparecen en tu perfil del mapa.', style: TextStyle(color: Colors.white60, height: 1.4)),
       const SizedBox(height: 16),
+      _card([
       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Compartir ubicación', style: TextStyle(color: Colors.white)), value: _sharing, onChanged: (v) async { Navigator.pop(ctx); if (v) { await _startSharing(); } else { await _stopSharing(); } }),
-      const Divider(color: Colors.white12),
+      ]),
+      _card([
       DropdownButtonFormField<String>(initialValue: _shareMode, dropdownColor: const Color(0xff25252d), style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Quién puede ver mi ubicación', labelStyle: TextStyle(color: Colors.white54)), items: const [DropdownMenuItem(value: 'selected', child: Text('Solo amigos seleccionados')), DropdownMenuItem(value: 'all_friends', child: Text('Todos mis amigos'))], onChanged: (v) => refresh(() => _shareMode = v ?? 'selected')),
       if (_shareMode == 'selected') ...[const SizedBox(height: 8), ..._friends.where((f) => f['id'] != _uid).map((friend) { final id = friend['id'].toString(); return CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, value: _allowedFriendIds.contains(id), activeColor: const Color(0xffc6a5ff), title: Text('@${friend['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white)), onChanged: (v) => refresh(() { if (v == true) { _allowedFriendIds.add(id); } else { _allowedFriendIds.remove(id); } })); })],
-      const Divider(color: Colors.white12), const Text('Información que compartes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      ]),
+      const Text('Información que compartes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      _card([
       SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Batería', style: TextStyle(color: Colors.white70)), value: _shareBattery, onChanged: (v) => refresh(() => _shareBattery = v)),
       SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Artista más escuchado', style: TextStyle(color: Colors.white70)), value: _shareTopArtist, onChanged: (v) => refresh(() => _shareTopArtist = v)),
       SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Canción más reproducida', style: TextStyle(color: Colors.white70)), value: _shareTopSong, onChanged: (v) => refresh(() => _shareTopSong = v)),
       SwitchListTile(dense: true, contentPadding: EdgeInsets.zero, title: const Text('Horas de escucha', style: TextStyle(color: Colors.white70)), value: _shareListeningHours, onChanged: (v) => refresh(() => _shareListeningHours = v)),
-      const SizedBox(height: 10), FilledButton(onPressed: () async { Navigator.pop(ctx); await _savePrivacy(); }, child: const Text('Guardar cambios')),
+      ]),
+      FilledButton(onPressed: () async { Navigator.pop(ctx); await _savePrivacy(); }, child: const Text('Guardar cambios')),
     ])))));
   }
 
-  void _showMapProfile(Map<String, dynamic> row) {
-    final id = row['user_id'].toString();
-    final profile = _profiles[id] ?? <String, dynamic>{};
+  ({int code, double temp, double wind})? _friendSky;
+
+  Future<void> _showMapProfile(Map<String, dynamic> row) async {
+    final profile = _profiles[row['user_id'].toString()] ?? <String, dynamic>{};
     final avatar = (profile['avatar_url'] ?? '').toString();
-    showModalBottomSheet<void>(context: context, backgroundColor: const Color(0xff17171d), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))), builder: (ctx) => SafeArea(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [CircleAvatar(radius: 27, backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null, child: avatar.isEmpty ? const Icon(Icons.person_outline) : null), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text((profile['display_name'] ?? profile['username'] ?? 'Usuario').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)), Text('@${profile['username'] ?? 'usuario'}', style: const TextStyle(color: Colors.white54))]))]),
-      const SizedBox(height: 16),
-      if (row['share_battery'] == true && row['battery_percent'] != null) _mapInfo(Icons.battery_5_bar_outlined, 'Batería', '${row['battery_percent']}%'),
-      if (row['share_top_artist'] == true && (row['top_artist'] ?? '').toString().isNotEmpty) _mapInfo(Icons.person_outline, 'Artista más escuchado', row['top_artist'].toString()),
-      if (row['share_top_song'] == true && (row['top_song'] ?? '').toString().isNotEmpty) _mapInfo(Icons.music_note_outlined, 'Canción más reproducida', row['top_song'].toString()),
-      if (row['share_listening_hours'] == true) _mapInfo(Icons.headphones_outlined, 'Horas escuchadas', '${((row['listening_hours'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} h'),
-      if (row['share_battery'] != true && row['share_top_artist'] != true && row['share_top_song'] != true && row['share_listening_hours'] != true) const Text('Este usuario solo comparte su ubicación.', style: TextStyle(color: Colors.white54)),
-    ]))));
+    final name = (profile['display_name'] ?? profile['username'] ?? 'Amigo').toString();
+    // Clima en las coordenadas que esa persona ya comparte.
+    try {
+      final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+        'latitude': '${row['latitude']}',
+        'longitude': '${row['longitude']}',
+        'current': 'temperature_2m,weather_code,wind_speed_10m',
+      });
+      final res = await http.get(uri).timeout(const Duration(seconds: 5));
+      final c = jsonDecode(res.body)['current'] as Map;
+      if (mounted) {
+        setState(() => _friendSky = (
+              code: (c['weather_code'] as num).toInt(),
+              temp: (c['temperature_2m'] as num).toDouble(),
+              wind: (c['wind_speed_10m'] as num).toDouble(),
+            ));
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    final stats = <(IconData, String, String)>[
+      if (row['share_battery'] == true && row['battery_percent'] != null)
+        (Icons.battery_5_bar_rounded, 'Batería', '${row['battery_percent']}%'),
+      if (row['share_listening_hours'] == true)
+        (Icons.headphones_rounded, 'Escuchado', '${((row['listening_hours'] as num?) ?? 0).toStringAsFixed(1)} h'),
+      if (row['share_top_artist'] == true && (row['top_artist'] ?? '').toString().isNotEmpty)
+        (Icons.mic_rounded, 'Artista top', row['top_artist'].toString().replaceAll(' - Topic', '')),
+      if (row['share_top_song'] == true && (row['top_song'] ?? '').toString().isNotEmpty)
+        (Icons.music_note_rounded, 'Canción top', row['top_song'].toString()),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: LiquidGlass(
+            borderRadius: BorderRadius.circular(30),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircleAvatar(
+                  radius: 36,
+                  backgroundImage: avatar.isNotEmpty ? NetworkImage(avatar) : null,
+                  child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
+                ),
+                const SizedBox(height: 10),
+                Text(name, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                if (_friendSky != null)
+                  Text('${_friendSky!.temp.round()}° donde está', style: const TextStyle(color: Colors.white60)),
+                const SizedBox(height: 16),
+                if (stats.isEmpty)
+                  const Text('Solo comparte su ubicación.', style: TextStyle(color: Colors.white54)),
+                LayoutBuilder(
+                  builder: (_, box) => Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final (icon, label, value) in stats)
+                      Container(
+                        width: (box.maxWidth - 10) / 2,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(18)),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Icon(icon, color: Colors.white70, size: 18),
+                          const SizedBox(height: 8),
+                          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                          Text(label, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                        ]),
+                      ),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _friendSky = null);
   }
 
-  Widget _mapInfo(IconData icon, String label, String value) => Padding(padding: const EdgeInsets.only(bottom: 12), child: Row(children: [Icon(icon, color: const Color(0xffe8a0c0), size: 19), const SizedBox(width: 10), Expanded(child: Text(label, style: const TextStyle(color: Colors.white60))), Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)))]));
+  Widget _card(List<Widget> children) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Material(
+          color: Colors.white10,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+          ),
+        ),
+      );
 
   void _message(String value) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value))); }
 
@@ -300,8 +387,8 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
             ]),
           ],
         ),
-        if (_sky != null)
-          Positioned.fill(child: IgnorePointer(child: WeatherFx(code: _sky!.weatherCode, windKmh: _sky!.windKmh))),
+        if (_friendSky != null || _sky != null)
+          Positioned.fill(child: IgnorePointer(child: WeatherFx(code: _friendSky?.code ?? _sky!.weatherCode, windKmh: _friendSky?.wind ?? _sky!.windKmh))),
         const Positioned(left: 8, top: 0, bottom: 0, child: Align(alignment: Alignment(-1, .7), child: Text('© OpenStreetMap', style: TextStyle(color: Colors.white54, fontSize: 9)))),
         Positioned(
           left: 12, right: 12, bottom: 12,
@@ -341,11 +428,11 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     } catch (_) {}
   }
 
-  Widget _floating(Widget child) => Material(
-        color: const Color(0xe61c1c1e),
-        elevation: 8,
+  Widget _floating(Widget child) => LiquidGlass(
         borderRadius: BorderRadius.circular(28),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(height: 56, child: child),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SizedBox(height: 56, child: child),
+        ),
       );
 }
