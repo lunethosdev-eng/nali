@@ -74,188 +74,63 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    Widget enter(double delay, Widget child) => TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 1400),
+          curve: Interval(delay, 1, curve: Curves.easeOutCubic),
+          child: child,
+          builder: (_, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 40 * (1 - v)), child: c)),
+        );
+    final size = MediaQuery.sizeOf(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF080808),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Floating real covers (motion graphics layer)
-          AnimatedBuilder(
-            animation: _float,
-            builder: (_, __) {
-              if (_covers.isEmpty) {
-                return CustomPaint(
-                  painter: _GlowPainter(_float.value),
-                  size: size,
-                );
-              }
-              return Stack(
-                children: List.generate(
-                  math.min(_covers.length, 16),
-                  (i) => _floatingCover(i, size),
+      backgroundColor: const Color(0xff08080b),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
+          child: Column(children: [
+            Expanded(
+              child: enter(0, Center(
+                child: FittedBox(
+                  child: SizedBox(
+                    width: 330,
+                    height: 330,
+                    child: Stack(alignment: Alignment.center, children: [
+                      for (final (n, angle, dx) in const [(0, -.22, -80.0), (1, .22, 80.0), (2, 0.0, 0.0)])
+                        Transform.translate(
+                          offset: Offset(dx, n == 2 ? 0 : 20),
+                          child: Transform.rotate(
+                            angle: angle,
+                            child: Container(
+                              width: n == 2 ? 200 : 160,
+                              height: n == 2 ? 200 : 160,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(28),
+                                gradient: const LinearGradient(colors: [Color(0xfffc3c44), Color(0xff6b3fd4)]),
+                                image: _covers.length > n ? DecorationImage(image: NetworkImage(_covers[n]), fit: BoxFit.cover) : null,
+                                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 30, offset: Offset(0, 18))],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
                 ),
-              );
-            },
-          ),
-          // Dark veil for readability
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withOpacity(0.35),
-                  Colors.black.withOpacity(0.75),
-                  const Color(0xFF080808),
-                ],
-              ),
+              )),
             ),
-          ),
-          // Copy + CTA
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Spacer(flex: 2),
-                  FadeTransition(
-                    opacity: CurvedAnimation(
-                        parent: _master, curve: Curves.easeOut),
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.25),
-                        end: Offset.zero,
-                      ).animate(CurvedAnimation(
-                          parent: _master, curve: Curves.easeOutCubic)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Image.asset('assets/logo/nali_mark.png', width: 30, height: 30, fit: BoxFit.contain),
-                              const SizedBox(width: 9),
-                              const Text('NALI', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 3.2)),
-                            ],
-                          ),
-                          const SizedBox(height: 22),
-                          AnimatedOpacity(
-                            duration: const Duration(milliseconds: 500),
-                            opacity: _phase >= 0 ? 1 : 0,
-                            child: Text(
-                              t('Tu música. Tu mundo.', 'Your music. Your world.'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 38,
-                                fontWeight: FontWeight.w800,
-                                height: 1.06,
-                                letterSpacing: -1.1,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          AnimatedOpacity(
-                            duration: const Duration(milliseconds: 500),
-                            opacity: _phase >= 1 ? 1 : 0,
-                            child: Text(
-                              t(
-                                'Todo lo que escuchas, mezclas y compartes en un solo lugar.',
-                                'Everything you listen to, mix and share in one place.',
-                              ),
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.72),
-                                fontSize: 16,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          AnimatedOpacity(
-                            duration: const Duration(milliseconds: 600),
-                            opacity: _phase >= 2 ? 1 : 0,
-                            child: Text(
-                              t(
-                                'Descubre música, sigue artistas, crea playlists y personaliza tu experiencia.',
-                                'Discover music, follow artists, create playlists and make it yours.',
-                              ),
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.5),
-                                fontSize: 14,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const Spacer(flex: 3),
-                  // Feature chips
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 500),
-                    opacity: _phase >= 2 ? 1 : 0,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _chip(Icons.graphic_eq, t('Mezclas', 'Mixes')),
-                        _chip(Icons.palette_outlined, t('Estilos', 'Styles')),
-                        _chip(Icons.queue_music, t('Playlists', 'Playlists')),
-                        _chip(Icons.lyrics_outlined, t('Karaoke', 'Karaoke')),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  AnimatedOpacity(
-                    duration: const Duration(milliseconds: 400),
-                    opacity: _phase >= 3 ? 1 : 0.35,
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 54,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xfffa3545),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          elevation: 0,
-                        ),
-                        onPressed: _finish,
-                        child: Text(
-                          t('Empezar', 'Get started'),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: Opacity(
-                      opacity: 0.58,
-                      child: Image.asset('assets/studio/studio_logo.png', height: 22, fit: BoxFit.contain),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Center(
-                    child: TextButton(
-                      onPressed: _finish,
-                      child: Text(
-                        t('Saltar', 'Skip'),
-                        style: TextStyle(
-                            color: Colors.white.withOpacity(0.4), fontSize: 13),
-                      ),
-                    ),
-                  ),
-                ],
+            enter(.2, Text('nali', style: TextStyle(color: Colors.white, fontSize: size.width < 360 ? 48 : 60, fontWeight: FontWeight.w800, letterSpacing: -2))),
+            enter(.35, const Text('Tu música. Tus amigos.\nA tu manera.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white60, fontSize: 18, height: 1.4))),
+            const SizedBox(height: 32),
+            enter(.5, SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder()),
+                onPressed: _finish,
+                child: const Text('Continuar', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
               ),
-            ),
-          ),
-        ],
+            )),
+          ]),
+        ),
       ),
     );
   }
