@@ -52,6 +52,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _showListening = true;
   bool _socialAiMessageAccess = false;
   bool _appleCanvas = false;
+  int _lyricsTab = 0;
   bool _spotifyCanvas = false;
   bool _externalCanvas = true;
   bool _canvasRepeat = false;
@@ -543,6 +544,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           extendBodyBehindAppBar: true,
           appBar: AppBar(
             title: Text(_categoryTitle(widget.category!)),
+            flexibleSpace: const LiquidGlass(borderRadius: BorderRadius.zero, child: SizedBox.expand()),
             foregroundColor: Colors.white,
             backgroundColor: Colors.transparent,
             elevation: 0,
@@ -1233,9 +1235,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _editorCard(icon: Icons.person_rounded, color: const Color(0xfffc3c44), title: t('Editar perfil', 'Edit profile'), subtitle: t('Avatar, banner, biografía y apariencia básica.', 'Avatar, banner, biography and basic appearance.'), where: '', onTap: () => Navigator.pushNamed(context, '/profile_edit')),
               ],
               if (widget.category == 'lyrics') ...[
-                _section(t('Catálogo musical', 'Music catalog')),
-                const SettingsProvidersSection(),
-                const SizedBox(height: 20),
+                SegmentedButton<int>(
+                  segments: [
+                    ButtonSegment(value: 0, icon: const Icon(Icons.lyrics_outlined), label: Text(t('Letras', 'Lyrics'))),
+                    ButtonSegment(value: 1, icon: const Icon(Icons.library_music_outlined), label: Text(t('Música', 'Music'))),
+                  ],
+                  selected: {_lyricsTab},
+                  onSelectionChanged: (v) => setState(() => _lyricsTab = v.first),
+                ),
+                const SizedBox(height: 18),
+                if (_lyricsTab == 1) const SettingsProvidersSection(),
+                if (_lyricsTab == 0) ...[
                 _section(t('Proveedores de letras', 'Lyrics providers')),
                 const SizedBox(height: 12),
                 _section(t('Proveedores externos (plugins)', 'External providers (plugins)')),
@@ -1252,6 +1262,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExternalProvidersScreen())),
                   ),
                 ),
+                ],
               ],
 
               if (widget.category == 'social') ...[
