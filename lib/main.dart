@@ -1,3 +1,4 @@
+import 'package:nali/screens/onboarding_screen.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -515,7 +516,12 @@ class _NaliAppState extends State<NaliApp> {
           '/wrapped': (context) => const WrappedScreen(),
           '/auth': (context) => const AuthScreen(),
           '/list_test': (context) => ListTest(),
-          '/firstpage': (context) => FirstPage(),
+          '/firstpage': (context) {
+            final user = SupabaseService.currentUser;
+            final created = DateTime.tryParse(user?.createdAt ?? '');
+            final isNew = created != null && DateTime.now().difference(created).inHours < 24;
+            return isNew && user?.userMetadata?['onboarded'] != true ? const OnboardingScreen() : FirstPage();
+          },
           '/browse': (context) => BrowsePage(),
           '/radio': (context) => RadioPage(),
           '/dj': (context) => const DjPlayerPage(),
