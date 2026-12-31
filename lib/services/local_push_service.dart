@@ -67,7 +67,7 @@ class LocalPushService {
     await _plugin.cancel(91002);
     await _plugin.cancel(91003);
 
-    final unlock = DateTime(year, 12, 1, 9, 0);
+    final unlock = DateTime(year, 12, 3, 9, 0);
     final now = DateTime.now();
     if (now.isAfter(unlock.add(const Duration(days: 1)))) return;
 
