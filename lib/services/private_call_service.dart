@@ -146,7 +146,7 @@ class PrivateCallService extends ChangeNotifier {
       final camera = await Permission.camera.request();
       if (!camera.isGranted) throw StateError('Se necesita permiso de cámara.');
     }
-    await Helper.setSpeakerphoneOn(true);
+    if (!kIsWeb) await Helper.setSpeakerphoneOn(true);
     _local = await navigator.mediaDevices.getUserMedia({
       'audio': {'echoCancellation': true, 'noiseSuppression': true, 'autoGainControl': true},
       'video': withVideo ? {
@@ -468,7 +468,7 @@ class PrivateCallService extends ChangeNotifier {
 
   Future<void> switchCamera() async {
     final tracks = _local?.getVideoTracks() ?? <MediaStreamTrack>[];
-    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
+    if (tracks.isNotEmpty) if (!kIsWeb && tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
   }
 
   Future<void> toggleSpeaker() async { _speaker = !_speaker; await Helper.setSpeakerphoneOn(_speaker); notifyListeners(); }
