@@ -103,48 +103,26 @@ class _AdminScreenState extends State<AdminScreen> {
       );
     }
 
-    return Scaffold(
+    return DefaultTabController(length: 3, child: Scaffold(
       backgroundColor: const Color(0xFF0A0A0C),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text('Panel de admin', style: TextStyle(fontWeight: FontWeight.w600)),
+        title: const Text('Panel de admin', style: TextStyle(fontWeight: FontWeight.w700)),
+        bottom: const TabBar(
+          dividerColor: Colors.transparent,
+          indicatorColor: Color(0xfffc3c44),
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white54,
+          tabs: [
+            Tab(icon: Icon(Icons.campaign_outlined), text: 'Anuncios'),
+            Tab(icon: Icon(Icons.style_outlined), text: 'Estilos'),
+            Tab(icon: Icon(Icons.dns_outlined), text: 'Servidor'),
+          ],
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
+      body: TabBarView(
         children: [
-          const Text('Moderación del marketplace de estilos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          const Text('Revisa los estilos enviados por desarrolladores. Puedes aprobarlos o rechazarlos inmediatamente; no hay una espera obligatoria de 24 horas.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.45)),
-          const SizedBox(height: 12),
-          const AdminProfileStyleModerationPanel(),
-          const SizedBox(height: 28),
-          const Text('Servidor de música (túnel)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Text('Cuando el link de Cloudflare expire, pega el nuevo aquí. Aplica a todos los usuarios.',
-              style: TextStyle(color: Colors.white54, fontSize: 12)),
-          const SizedBox(height: 10),
-          LiquidGlass(
-            blur: 16,
-            opacity: 0.07,
-            borderRadius: BorderRadius.circular(14),
-            child: TextField(
-              controller: _apiUrlCtrl,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              decoration: const InputDecoration(
-                hintText: 'https://....trycloudflare.com',
-                hintStyle: TextStyle(color: Colors.white24),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.all(14),
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xfffc3c44)),
-            onPressed: _saveApiUrl,
-            child: const Text('Guardar URL global', style: TextStyle(color: Colors.white)),
-          ),
-          const SizedBox(height: 28),
+          ListView(padding: const EdgeInsets.all(20), children: [
           const Text('Crear anuncio / mini-evento', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 16),
           LiquidGlass(
@@ -239,9 +217,45 @@ class _AdminScreenState extends State<AdminScreen> {
                     a['image_url'] == null ? null : Image.network('${a['image_url']}', fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.white10))),
               )),
+          ]),
+          ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('Moderación del marketplace de estilos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          const Text('Revisa los estilos enviados por desarrolladores. Puedes aprobarlos o rechazarlos inmediatamente; no hay una espera obligatoria de 24 horas.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.45)),
+          const SizedBox(height: 12),
+          const AdminProfileStyleModerationPanel(),
+          ]),
+          ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('Servidor de música (túnel)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Text('Cuando el link de Cloudflare expire, pega el nuevo aquí. Aplica a todos los usuarios.',
+              style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 10),
+          LiquidGlass(
+            blur: 16,
+            opacity: 0.07,
+            borderRadius: BorderRadius.circular(14),
+            child: TextField(
+              controller: _apiUrlCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: const InputDecoration(
+                hintText: 'https://....trycloudflare.com',
+                hintStyle: TextStyle(color: Colors.white24),
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.all(14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xfffc3c44)),
+            onPressed: _saveApiUrl,
+            child: const Text('Guardar URL global', style: TextStyle(color: Colors.white)),
+          ),
+          ]),
         ],
       ),
-    );
+    ));
   }
 
   Widget _preview(String title, String body, Widget? image) => Material(
