@@ -254,6 +254,30 @@ object PlayerController {
 
     fun playSong(song: Song) = playQueue(listOf(song), 0)
 
+    private suspend fun appendRelated(seed: Song, requestId: Long, player: MediaController) {
+        val artist = seed.artist.removeSuffix(" - Topic").trim()
+        if (artist.isBlank()) return
+        val found = com.pokke.music.data.repository.MultiMusicRepository().searchAll(artist, 25)
+            .getOrNull().orEmpty()
+        val related = found
+            .filter { it.id != seed.id && !it.title.equals(seed.title, ignoreCase = true) }
+            .distinctBy { it.title.lowercase() }
+            .take(15)
+        for (song in related) {
+            val resolved = try {
+                resolveSongForPlayback(song)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                continue
+            }
+            if (requestId != playRequestId) return
+            if (resolved.audioUrl.isNullOrBlank()) continue
+            player.addMediaItem(toMediaItem(resolved))
+            _queue.value = _queue.value + resolved
+        }
+    }
+
     /** Insert and blend an incoming track into the active native queue. */
     fun crossfadeToSong(song: Song, fadeMs: Long) {
         val player = controller ?: run { playSong(song); return }
@@ -362,6 +386,8 @@ object PlayerController {
                         _queue.value = _queue.value + resolvedNext
                     }
                 }
+                // Una sola canción: rellena la cola con similares, venga de donde venga.
+                if (songs.size == 1) appendRelated(first, requestId, player)
                 if (requestId == playRequestId) syncQueue()
             } catch (cancelled: CancellationException) {
                 throw cancelled
