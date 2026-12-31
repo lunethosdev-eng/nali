@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nali/services/unified_search_service.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:nali/services/spotify_web_import_service.dart';
 import 'package:nali/services/settings_service.dart';
@@ -57,6 +58,7 @@ class _SpotifyWebImportScreenState extends State<SpotifyWebImportScreen> {
       'Pega un link de playlist o inicia sesión para listar las tuyas.',
       'Paste a playlist link or sign in to list yours.',
     );
+    if (kIsWeb) return; // La web no permite WebView de Spotify.
     _ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF121212))
@@ -452,6 +454,7 @@ class _SpotifyWebImportScreenState extends State<SpotifyWebImportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) return const _TextPlaylistImport();
     return Scaffold(
       backgroundColor: const Color(0xFF0C0C0E),
       appBar: AppBar(
@@ -869,4 +872,95 @@ class _SpotifyWebImportScreenState extends State<SpotifyWebImportScreen> {
       ),
     );
   }
+}
+
+class _TextPlaylistImport extends StatefulWidget {
+  const _TextPlaylistImport();
+  @override
+  State<_TextPlaylistImport> createState() => _TextPlaylistImportState();
+}
+
+class _TextPlaylistImportState extends State<_TextPlaylistImport> {
+  final _name = TextEditingController(text: 'Mi playlist de Spotify');
+  final _list = TextEditingController();
+  String _status = '';
+  double? _progress;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  Future<void> _import() async {
+    final lines = _list.text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).take(200).toList();
+    if (lines.isEmpty) return;
+    final found = <Map<String, dynamic>>[];
+    final missing = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      if (!mounted) return;
+      setState(() {
+        _progress = i / lines.length;
+        _status = 'Buscando ${i + 1} de ${lines.length}…';
+      });
+      try {
+        final r = await UnifiedSearchService.instance.search(lines[i], limitPerProvider: 3);
+        if (r.all.isEmpty) {
+          missing.add(lines[i]);
+        } else {
+          found.add(Map<String, dynamic>.from(r.all.first));
+        }
+      } catch (_) {
+        missing.add(lines[i]);
+      }
+    }
+    var message = 'No se encontró ninguna canción.';
+    if (found.isNotEmpty) {
+      try {
+        await SpotifyWebImportService.instance.importTracks(
+          playlistName: _name.text.trim().isEmpty ? 'Mi playlist' : _name.text.trim(),
+          tracks: found,
+        );
+        message = 'Importadas ${found.length}. Sin resultado: ${missing.length}.';
+      } catch (e) {
+        message = 'No se pudo importar: $e';
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _progress = null;
+        _status = message;
+        _list.text = missing.join('\n');
+      });
+    }
+  }
+
+  InputDecoration _field(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(color: Colors.white38),
+        filled: true,
+        fillColor: Colors.white10,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xff0a0a0c),
+        appBar: AppBar(backgroundColor: Colors.transparent, foregroundColor: Colors.white, title: const Text('Importar playlist')),
+        body: ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('Trae tu música', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          const Text('Pega una canción por línea, con el artista. Ejemplo: Bad Bunny - DtMF',
+              style: TextStyle(color: Colors.white60)),
+          const SizedBox(height: 20),
+          TextField(controller: _name, style: const TextStyle(color: Colors.white), decoration: _field('Nombre')),
+          const SizedBox(height: 12),
+          TextField(controller: _list, minLines: 8, maxLines: 14, style: const TextStyle(color: Colors.white), decoration: _field('Tus canciones')),
+          const SizedBox(height: 16),
+          if (_progress != null) LinearProgressIndicator(value: _progress),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_status, style: const TextStyle(color: Colors.white60))),
+          FilledButton(onPressed: _progress == null ? _import : null, child: const Text('Importar')),
+        ]),
+      );
 }
