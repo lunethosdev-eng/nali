@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:nali/services/listening_history.dart';
 
 /// Calendario del Nali Wrapped / Rap anual.
@@ -24,11 +25,19 @@ class WrappedScheduleService extends ChangeNotifier {
 
   bool get isCountdownPeriod => now.month == 11;
 
-  bool get isWrappedAvailable => now.month == 12;
+  /// Del 3 al 8 de diciembre, cuenta de 3 meses o más y sin haberlo visto.
+  bool get isWrappedAvailable {
+    final n = now;
+    if (n.month != 12 || n.day < 3 || n.day > 8) return false;
+    final user = Supabase.instance.client.auth.currentUser;
+    final created = DateTime.tryParse(user?.createdAt ?? '');
+    if (created == null || n.difference(created).inDays < 90) return false;
+    return user?.userMetadata?['wrapped_seen'] != n.year;
+  }
 
   int? get daysUntilUnlock {
     final n = now;
-    final unlock = DateTime(n.year, 12, 1);
+    final unlock = DateTime(n.year, 12, 3);
     if (!n.isBefore(unlock)) return null;
     return unlock.difference(DateTime(n.year, n.month, n.day)).inDays;
   }
@@ -41,6 +50,10 @@ class WrappedScheduleService extends ChangeNotifier {
   Future<void> markSeenThisYear() async {
     final p = await SharedPreferences.getInstance();
     await p.setInt(_kSeenYear, seasonYear);
+    try {
+      // Guardado en la cuenta: no reaparece en otro teléfono.
+      await Supabase.instance.client.auth.updateUser(UserAttributes(data: {'wrapped_seen': seasonYear}));
+    } catch (_) {}
     notifyListeners();
   }
 
