@@ -70,6 +70,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.pokke.music.data.model.Song
+import com.pokke.music.data.remote.CoverResolver
+import com.pokke.music.data.remote.CoverUrls
+import com.pokke.music.player.PlayerController
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.requiredSize
 import kotlin.math.abs
 
 internal data class NaliPlayerThemeOption(
@@ -222,46 +230,16 @@ fun NaliPlayerThemeGallery(
 
 @Composable
 private fun ThemePreview(theme: NaliPlayerThemeOption, accent: Color) {
-    Box(
-        Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(30.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF282832), Color(0xFF08080B))))
-            .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(30.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Box(Modifier.size(142.dp).clip(if (theme.id == "classic") CircleShape else RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(theme.accent.copy(alpha = .75f), Color(0xFF24242B)))), contentAlignment = Alignment.Center) {
-                if (theme.id == "classic") {
-                    Canvas(Modifier.fillMaxSize()) { drawCircle(Color.White.copy(alpha = .65f), style = Stroke(2.dp.toPx())) }
-                    Text("N", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Light)
-                } else if (theme.id == "retro") {
-                    Text("▰  ▰", color = Color.White, fontSize = 24.sp)
-                } else if (theme.id == "kawaii") {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("♡", color = Color.White, fontSize = 54.sp); Text("✿", color = Color.White.copy(alpha = .8f), fontSize = 20.sp) }
-                } else if (theme.id == "material") {
-                    Text("M3", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Bold)
-                } else if (theme.id == "custom") {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(58.dp))
-                } else {
-                    Text("♫", color = Color.White, fontSize = 54.sp)
-                }
-            }
-            Spacer(Modifier.height(22.dp))
-            Text("Midnight Drive", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Nali Sessions", color = Color.White.copy(alpha = .55f), fontSize = 12.sp)
-            Spacer(Modifier.height(22.dp))
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .16f))) {
-                Box(Modifier.fillMaxWidth(.42f).height(3.dp).clip(CircleShape).background(accent))
-            }
-            Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.SkipPrevious, null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(22.dp))
-                Box(Modifier.size(46.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(26.dp))
-                }
-                Icon(Icons.Default.SkipNext, null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(22.dp))
-            }
+    val song by PlayerController.currentSong.collectAsState()
+    Box(Modifier.size(198.dp, 396.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF111116)), contentAlignment = Alignment.Center) {
+        val track = song
+        if (track == null) Text("Reproduce algo para ver la vista previa", color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center)
+        else Box(Modifier.requiredSize(360.dp, 720.dp).graphicsLayer { scaleX = .55f; scaleY = .55f }) {
+            NaliAlternatePlayerScreen(theme.id, accent.value.shr(32).toInt(), 0xFF08090D.toInt(), "rounded", track, false, 60_000L, 180_000L,
+                {}, {}, {}, {}, {}, {}, {}, {}, {}, preview = true)
         }
+        // Capa que bloquea los controles de la miniatura; el toque selecciona el tema.
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {})
     }
 }
 
@@ -284,6 +262,7 @@ fun NaliAlternatePlayerScreen(
     onOpenQueue: () -> Unit,
     onOpenLyrics: () -> Unit,
     onArtworkLongPress: () -> Unit,
+    preview: Boolean = false,
 ) {
     val accent = if (themeId == "custom") Color(accentArgb) else when (themeId) {
         "classic" -> Color(0xFFB8C4D4)
@@ -296,6 +275,24 @@ fun NaliAlternatePlayerScreen(
     val haptics = LocalHapticFeedback.current
     var wheelTravel by remember { mutableStateOf(0f) }
     var lastWheelStep by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    // La portada nativa de la transición quedaba encima de estos temas: se saca de pantalla.
+    LaunchedEffect(song.id) {
+        if (!preview) repeat(4) {
+            (context as? BitChordPlayerActivity)?.updateSharedCoverBounds(androidx.compose.ui.geometry.Rect(-2f, -2f, -1f, -1f))
+            delay(350L)
+        }
+    }
+    val cover = CoverUrls.absolute(song.displayCoverUrl) ?: CoverResolver.cached(song.id)
+    if (themeId == "classic") {
+        NaliIPodPlayer(song, cover, isPlaying, positionMs, durationMs, preview, onClose, onPlayPause, onPrevious, onNext, onSeek, onOpenThemes, onOpenLyrics)
+        return
+    }
+    if (themeId == "custom") {
+        NaliCustomPlayer(song, cover, Color(accentArgb), Color(backgroundArgb), coverStyle, isPlaying, positionMs, durationMs, preview,
+            onClose, onPlayPause, onPrevious, onNext, onSeek, onOpenThemes, onOpenQueue, onOpenLyrics)
+        return
+    }
     val background = when (themeId) {
         "retro" -> Brush.verticalGradient(listOf(Color(0xFF33251B), Color(0xFF090807)))
         "editorial" -> Brush.verticalGradient(listOf(Color(0xFF2D2A27), Color(0xFF090807)))
@@ -313,10 +310,13 @@ fun NaliAlternatePlayerScreen(
         }
         Spacer(Modifier.height(12.dp))
         AsyncImage(
-            model = song.displayCoverUrl,
+            model = cover,
             contentDescription = "Portada de ${song.title}",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(240.dp).clip(
+            modifier = Modifier.size(240.dp).graphicsLayer {
+                val k = if (themeId == "pulse" && isPlaying) 1f + .025f * kotlin.math.sin(positionMs / 180f) else 1f
+                scaleX = k; scaleY = k
+            }.clip(
                 when {
                     themeId == "classic" -> CircleShape
                     themeId == "custom" && coverStyle == "circle" -> CircleShape
@@ -353,7 +353,7 @@ fun NaliAlternatePlayerScreen(
                 .background(Color.White.copy(alpha = .08f))
         )
         Spacer(Modifier.height(22.dp))
-        Text(song.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(song.title, color = Color.White, fontSize = if (themeId == "editorial") 36.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(song.artist, color = Color.White.copy(alpha = .62f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(20.dp))
         Slider(value = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
@@ -416,15 +416,17 @@ fun NaliAlternatePlayerScreen(
             if (themeId == "material") {
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0x332F80ED)).padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Text("SHUFFLE", color = accent, fontSize = 10.sp); Text("REPEAT", color = Color.White.copy(alpha = .7f), fontSize = 10.sp); Text("QUEUE", color = Color.White.copy(alpha = .7f), fontSize = 10.sp)
+                    Text("SHUFFLE", color = accent, fontSize = 11.sp, modifier = Modifier.clickable { PlayerController.toggleShuffle() }.padding(8.dp))
+                    Text("REPEAT", color = accent, fontSize = 11.sp, modifier = Modifier.clickable { PlayerController.cycleRepeatMode() }.padding(8.dp))
+                    Text("QUEUE", color = accent, fontSize = 11.sp, modifier = Modifier.clickable(onClick = onOpenQueue).padding(8.dp))
                 }
             }
             if (themeId == "retro") {
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF16100D)).padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Text("◉", color = accent, fontSize = 24.sp)
+                    Text("✲", color = accent, fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = positionMs / 8f })
                     Text("CASSETTE  ·  SIDE A", color = Color.White.copy(alpha = .6f), fontSize = 10.sp)
-                    Text("◉", color = accent, fontSize = 24.sp)
+                    Text("✲", color = accent, fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = positionMs / 8f })
                 }
             }
         }
