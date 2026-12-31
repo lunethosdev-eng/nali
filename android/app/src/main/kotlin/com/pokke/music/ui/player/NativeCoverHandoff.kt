@@ -122,6 +122,13 @@ internal object NativeCoverHandoff {
         activity.window.enterTransition = Fade().apply { duration = 180L }
         activity.window.allowEnterTransitionOverlap = false
         ViewCompat.setTransitionName(transitionImage, TRANSITION_NAME)
+        // La transición no siempre llega a ejecutarse; sin esto la copia se queda
+        // encima del reproductor (carátula vieja y sin difuminado).
+        transitionImage.postDelayed({
+            transitionImage.animate().alpha(0f).setDuration(130L).withEndAction {
+                (transitionImage.parent as? ViewGroup)?.removeView(transitionImage)
+            }.start()
+        }, FALLBACK_DURATION + 200L)
         return transitionImage
     }
 
