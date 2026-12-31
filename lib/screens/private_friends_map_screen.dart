@@ -1,3 +1,4 @@
+import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/services/chat_weather_service.dart';
 import 'package:nali/widgets/weather_fx.dart';
 import 'dart:async';
@@ -216,6 +217,13 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
     } catch (e) { if (mounted) _message('No se pudo guardar la privacidad: $e'); }
   }
 
+  static int _mapStyle = 0;
+
+  Widget _blueTiles(BuildContext context, Widget tile, TileImage image) => ColorFiltered(
+        colorFilter: const ColorFilter.mode(Color(0xff5b6fb8), BlendMode.multiply),
+        child: tile,
+      );
+
   void _showPrivacySheet() {
     showModalBottomSheet<void>(context: context, isScrollControlled: true, backgroundColor: const Color(0xff17181e), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))), builder: (ctx) => SafeArea(child: StatefulBuilder(builder: (ctx, refresh) => SizedBox(height: MediaQuery.of(ctx).size.height * .78, child: ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 24), children: [
       Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(8)))),
@@ -268,10 +276,22 @@ class _PrivateFriendsMapScreenState extends State<PrivateFriendsMapScreen> with 
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              tileBuilder: darkModeTileBuilder,
+              key: ValueKey(_mapStyle),
+              tileBuilder: _mapStyle == 0 ? darkModeTileBuilder : _mapStyle == 1 ? null : _blueTiles,
               userAgentPackageName: 'com.pokke.app',
               maxZoom: 19,
             ),
+            Align(alignment: Alignment.centerRight, child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: LiquidGlass(
+                borderRadius: BorderRadius.circular(24),
+                child: IconButton(
+                  tooltip: 'Estilo del mapa',
+                  icon: const Icon(Icons.layers_outlined, color: Colors.white),
+                  onPressed: () => setState(() => _mapStyle = (_mapStyle + 1) % 3),
+                ),
+              ),
+            )),
             MarkerLayer(markers: [
               for (final row in _locations) Marker(
                 point: LatLng((row['latitude'] as num).toDouble(), (row['longitude'] as num).toDouble()), width: 76, height: 76,
