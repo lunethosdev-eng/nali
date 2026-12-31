@@ -687,11 +687,13 @@ Widget _sheet(Widget child) => SafeArea(
 
 class NaliMessageActions extends StatefulWidget {
   const NaliMessageActions({super.key, required this.stamp, required this.selected,
-      required this.onReact, this.onReply, this.onCopy});
+      required this.onReact, this.onReply, this.onCopy, this.onDeleteMe, this.onDeleteAll});
   final String stamp;
   final String? selected;
   final ValueChanged<String> onReact;
   final VoidCallback? onReply, onCopy;
+  final VoidCallback? onDeleteMe;
+  final VoidCallback? onDeleteAll;
 
   @override
   State<NaliMessageActions> createState() => _NaliMessageActionsState();
@@ -746,6 +748,8 @@ class _NaliMessageActionsState extends State<NaliMessageActions> {
           ),
         if (widget.onReply != null) _action(Icons.reply_rounded, 'Responder', widget.onReply!),
         if (widget.onCopy != null) _action(Icons.copy_rounded, 'Copiar texto', widget.onCopy!),
+        if (widget.onDeleteMe != null) _action(Icons.delete_outline_rounded, 'Eliminar para mí', widget.onDeleteMe!),
+        if (widget.onDeleteAll != null) _action(Icons.delete_forever_rounded, 'Eliminar para todos', widget.onDeleteAll!),
       ]));
 }
 
