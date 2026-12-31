@@ -21,9 +21,6 @@ float sdRound(vec2 p, vec2 b, float r) {
 
 vec4 sampleAt(vec2 px) {
   vec2 uv = clamp(px / uSize, vec2(0.001), vec2(0.999));
-#ifdef IMPELLER_TARGET_OPENGLES
-  uv.y = 1.0 - uv.y;
-#endif
   return texture(uTexture, uv);
 }
 
