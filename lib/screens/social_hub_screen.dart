@@ -1316,6 +1316,16 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
     });
   }
 
+  Future<void> _deleteMessage(Map<String, dynamic> message, bool everyone) async {
+    try {
+      await _db.rpc(everyone ? 'nali_delete_message' : 'nali_hide_message',
+          params: {'p_id': message['id'].toString()});
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo eliminar: $e')));
+    }
+  }
+
   void _messageMenu(Map<String, dynamic> message) {
     final time = DateTime.tryParse(message['created_at']?.toString() ?? '')?.toLocal();
     final stamp = time == null ? '' : '${time.day}/${time.month}/${time.year} · ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
@@ -1328,6 +1338,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
         stamp: stamp,
         selected: _reactions[message['id'].toString()]?[_db.auth.currentUser?.id],
         onReact: (emoji) { Navigator.pop(ctx); _react(message, emoji); },
+        onDeleteMe: () { Navigator.pop(ctx); _deleteMessage(message, false); },
+        onDeleteAll: message['sender_id'] != _db.auth.currentUser?.id ? null : () { Navigator.pop(ctx); _deleteMessage(message, true); },
         onReply: locked ? null : () { Navigator.pop(ctx); setState(() => _reply = message); },
         onCopy: locked || message['message_type'] != 'text' ? null : () {
           Navigator.pop(ctx);
@@ -1505,8 +1517,15 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
       final conversation = await _db.from('conversations').select('is_group').eq('id', widget.conversationId).single();
       _isGroup = conversation['is_group'] == true;
       final rows = await _db.from('messages').select('id,sender_id,body,created_at,message_type,media_url,attachment_url,reply_to_id,encryption_version,encryption_key_version,encrypted_payload,sender_device_id,encryption_signature,one_time,opened_at,media_object_path,nali_expires_at').eq('conversation_id', widget.conversationId).isFilter('deleted_at', null).order('created_at');
+      final hidden = <String>{};
+      try {
+        for (final h in await _db.from('message_hides').select('message_id')) {
+          hidden.add(h['message_id'].toString());
+        }
+      } catch (_) {}
       final mapped = <Map<String, dynamic>>[];
       for (final raw in rows) {
+        if (hidden.contains(raw['id'].toString())) continue;
         var row = Map<String, dynamic>.from(raw);
         if (row['encryption_version'] != null) {
           try { row = await SocialE2eeService.instance.decryptPayload(widget.conversationId, row); }
