@@ -82,11 +82,11 @@ class SupabaseService {
     required String nickname,
   }) async {
     // Validation
-    if (username.length < 3 || username.length > 4) {
-      throw Exception('Username must be 3-4 characters');
+    if (username.length < 3 || username.length > 20) {
+      throw Exception('Username must be 3-20 characters');
     }
-    if (nickname.length != 3) {
-      throw Exception('Nickname must be exactly 3 characters');
+    if (nickname.isEmpty || nickname.length > 30) {
+      throw Exception('Nickname must be 1-30 characters');
     }
     if (password.length < 8) {
       throw Exception('Password must be at least 8 characters');
