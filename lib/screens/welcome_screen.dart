@@ -74,63 +74,45 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    Widget enter(double delay, Widget child) => TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 1400),
-          curve: Interval(delay, 1, curve: Curves.easeOutCubic),
-          child: child,
-          builder: (_, v, c) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 40 * (1 - v)), child: c)),
-        );
-    final size = MediaQuery.sizeOf(context);
+    const scenes = [
+      (Icons.play_circle_fill_rounded, 'Toda tu música', 'Varios catálogos en un solo lugar', Color(0xfffc3c44)),
+      (Icons.lyrics_rounded, 'Letras que te siguen', 'Canta palabra por palabra', Color(0xff8b5cf6)),
+      (Icons.forum_rounded, 'Con tus amigos', 'Chats, historias y escuchar juntos', Color(0xff0a84ff)),
+      (Icons.auto_awesome_rounded, 'A tu manera', 'Temas, fondos y reproductores', Color(0xffff9f0a)),
+    ];
     return Scaffold(
-      backgroundColor: const Color(0xff08080b),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
-          child: Column(children: [
-            Expanded(
-              child: enter(0, Center(
-                child: FittedBox(
-                  child: SizedBox(
-                    width: 330,
-                    height: 330,
-                    child: Stack(alignment: Alignment.center, children: [
-                      for (final (n, angle, dx) in const [(0, -.22, -80.0), (1, .22, 80.0), (2, 0.0, 0.0)])
-                        Transform.translate(
-                          offset: Offset(dx, n == 2 ? 0 : 20),
-                          child: Transform.rotate(
-                            angle: angle,
-                            child: Container(
-                              width: n == 2 ? 200 : 160,
-                              height: n == 2 ? 200 : 160,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(28),
-                                gradient: const LinearGradient(colors: [Color(0xfffc3c44), Color(0xff6b3fd4)]),
-                                image: _covers.length > n ? DecorationImage(image: NetworkImage(_covers[n]), fit: BoxFit.cover) : null,
-                                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 30, offset: Offset(0, 18))],
-                              ),
-                            ),
-                          ),
-                        ),
-                    ]),
-                  ),
-                ),
-              )),
-            ),
-            enter(.2, Text('nali', style: TextStyle(color: Colors.white, fontSize: size.width < 360 ? 48 : 60, fontWeight: FontWeight.w800, letterSpacing: -2))),
-            enter(.35, const Text('Tu música. Tus amigos.\nA tu manera.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white60, fontSize: 18, height: 1.4))),
-            const SizedBox(height: 32),
-            enter(.5, SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder()),
-                onPressed: _finish,
-                child: const Text('Continuar', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+      backgroundColor: Colors.black,
+      body: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 6.5),
+        duration: const Duration(milliseconds: 6500),
+        onEnd: _finish,
+        builder: (_, time, __) {
+          // 0–1.3 s logo, 4 escenas de 1.1 s y cierre.
+          final n = time < 1.3 ? -1 : ((time - 1.3) / 1.1).floor();
+          final intro = n < 0 || n >= scenes.length;
+          final local = intro ? (n < 0 ? time / 1.3 : (time - 5.7) / .8) : (time - 1.3 - n * 1.1) / 1.1;
+          final v = Curves.easeOutCubic.transform((local * 2.2).clamp(0.0, 1.0));
+          final color = intro ? const Color(0xfffc3c44) : scenes[n].$4;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 500),
+            decoration: BoxDecoration(gradient: RadialGradient(radius: 1.1, colors: [color.withValues(alpha: .35), Colors.black])),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(32),
+            child: Opacity(
+              opacity: v,
+              child: Transform.scale(
+                scale: .82 + .18 * v + .04 * local.clamp(0.0, 1.0),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (intro) Image.asset('assets/logo/nali_mark.png', width: 150) else Icon(scenes[n].$1, size: 110, color: Colors.white),
+                  const SizedBox(height: 28),
+                  Text(intro ? 'nali' : scenes[n].$2, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.5)),
+                  const SizedBox(height: 10),
+                  Text(intro ? 'Tu música. Tu gente.' : scenes[n].$3, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 17)),
+                ]),
               ),
-            )),
-          ]),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
