@@ -14,7 +14,8 @@ import 'package:nali/services/discord_connector_service.dart';
 /// - Spotify shows connection status from SpotifyService + enable toggle.
 /// - SoundCloud resolves full tracks and MP3 download via the Edge Function.
 class SettingsProvidersSection extends StatefulWidget {
-  const SettingsProvidersSection({super.key});
+  const SettingsProvidersSection({super.key, this.lyrics = false});
+  final bool lyrics;
 
   @override
   State<SettingsProvidersSection> createState() => _SettingsProvidersSectionState();
@@ -78,6 +79,7 @@ class _SettingsProvidersSectionState extends State<SettingsProvidersSection> wit
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+if (!widget.lyrics) ...[
             _sectionTitle(t('Proveedores musicales', 'Music providers')),
             const SizedBox(height: 8),
             Text(
@@ -292,6 +294,8 @@ class _SettingsProvidersSectionState extends State<SettingsProvidersSection> wit
             ),
 
             const SizedBox(height: 24),
+            ],
+            if (widget.lyrics) ...[
             _sectionTitle(t('Proveedores de letras', 'Lyrics providers')),
             const SizedBox(height: 10),
             _infoBox(
@@ -393,6 +397,7 @@ class _SettingsProvidersSectionState extends State<SettingsProvidersSection> wit
                 'on the device from the progressive stream returned by the Edge Function.',
               ),
             ),
+            ],
           ],
         );
       },
