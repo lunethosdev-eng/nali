@@ -1,3 +1,7 @@
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -191,91 +195,144 @@ class _WrappedScreenState extends State<WrappedScreen>
 
   @override
   Widget build(BuildContext context) {
+    String top(List<MapEntry<String, int>> l) => l.isEmpty ? '—' : l.first.key;
     final pages = <Widget>[
-      _intro(),
-      _plays(),
-      _hours(),
-      _week(),
-      _artists(),
-      _tracks(),
-      _age(),
-      _affinity(),
-    ];
-
-    return Scaffold(
-      backgroundColor: const Color(0xff0a0a0c),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedBuilder(
-            animation: Listenable.merge([_pulse, _pageIn]),
-            builder: (_, __) => CustomPaint(
-              painter: _WrappedBackdrop(t: _pulse.value, page: _index),
-              size: Size.infinite,
-            ),
+      _slide(const [Color(0xfffc3c44), Color(0xff2a0a3d)], 'Tu $year', [_big('Wrapped'), _note('$displayName, esto sonó contigo.')]),
+      _slide(const [Color(0xff1db954), Color(0xff06251a)], 'Reproducciones', [_count(totalPlays.toDouble()), _note('canciones este año')]),
+      _slide(const [Color(0xffff8a00), Color(0xff3b1200)], 'Tiempo escuchando', [_count(hoursListened), _note('horas de música')]),
+      _slide(const [Color(0xff6b3fd4), Color(0xff120a2e)], 'Tus artistas', _ranking(topArtists)),
+      _slide(const [Color(0xff0a84ff), Color(0xff05142e)], 'Tus canciones', _ranking(topTracks)),
+      _slide(const [Color(0xffe0246a), Color(0xff2b0615)], 'Tu gemelo musical', [
+        _big(twins.isEmpty ? 'Aún no hay' : twins.first.nickname),
+        _note(twins.isEmpty ? 'Cuando alguien coincida contigo aparecerá aquí.' : '@${twins.first.username}'),
+      ]),
+      _slide(const [Color(0xff00a3a3), Color(0xff032222)], 'Tu semana', [_big(topWeekArtist?.key ?? '—'), _note('lo que más sonó estos 7 días')]),
+      _slide(const [Color(0xff24243a), Color(0xff09090d)], 'Compártelo', [
+        RepaintBoundary(
+          key: _card,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(28), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xfffc3c44), Color(0xff4b21a8)])),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('nali wrapped $year', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 18),
+              _note('Artista'), _big(top(topArtists)),
+              _note('Canción'), _big(top(topTracks)),
+              _note('$totalPlays reproducciones · ${hoursListened.round()} h'),
+            ]),
           ),
-          SafeArea(
-            child: Stack(
-              children: [
-                PageView.builder(
-                  controller: _pages,
-                  itemCount: pages.length,
-                  onPageChanged: _onPage,
-                  itemBuilder: (_, i) => FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: _pageIn,
-                      curve: const Cubic(0.22, 1, 0.36, 1),
-                    ),
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0.0, 0.06),
-                        end: Offset.zero,
-                      ).animate(CurvedAnimation(
-                        parent: _pageIn,
-                        curve: const Cubic(0.22, 1, 0.36, 1),
-                      )),
-                      child: pages[i],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.close, color: Colors.white70),
-                  ),
-                ),
-                Positioned(
-                  bottom: 22,
-                  left: 0,
-                  right: 0,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      pages.length,
-                      (i) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: i == _index ? 18 : 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: i == _index
-                              ? const Color(0xfffc3c44)
-                              : Colors.white24,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
+        ),
+        const SizedBox(height: 20),
+        FilledButton.icon(onPressed: () => _share(false), icon: const Icon(Icons.ios_share), label: const Text('Enviar a un amigo')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => _share(true), icon: const Icon(Icons.auto_awesome), label: const Text('Publicar en mi historia')),
+      ]),
+    ];
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(children: [
+        PageView(controller: _pages, onPageChanged: _onPage, children: pages),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+            child: Row(children: [
+              for (var i = 0; i < _pageCount; i++)
+                Expanded(child: AnimatedContainer(duration: const Duration(milliseconds: 300), height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), color: i <= _index ? Colors.white : Colors.white24)),
+              IconButton(onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.close, color: Colors.white)),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  final _card = GlobalKey();
+
+  Future<void> _share(bool story) async {
+    _auto?.cancel();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final boundary = _card.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 3);
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      if (!story) {
+        await SharePlus.instance.share(ShareParams(files: [XFile.fromData(bytes, mimeType: 'image/png', name: 'nali_wrapped.png')], fileNameOverrides: ['nali_wrapped.png']));
+        return;
+      }
+      final db = SupabaseService.kokoro;
+      final uid = db.auth.currentUser!.id;
+      final path = 'story/$uid/wrapped_${DateTime.now().microsecondsSinceEpoch}.png';
+      await db.storage.from('social-media').uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: 'image/png'));
+      await db.from('stories').insert({
+        'user_id': uid, 'media_url': path, 'media_type': 'image', 'caption': 'Mi Wrapped $year',
+        'background': '', 'audience': 'friends',
+        'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+      });
+      messenger.showSnackBar(const SnackBar(content: Text('Publicado en tu historia')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('No se pudo compartir: $e')));
+    }
+  }
+
+  Widget _slide(List<Color> colors, String title, List<Widget> children) => AnimatedBuilder(
+        animation: _pageIn,
+        builder: (_, __) {
+          final v = Curves.easeOutCubic.transform(_pageIn.value);
+          return Container(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)),
+            child: Stack(children: [
+              Positioned(right: -90 + 40 * v, top: 80, child: Transform.rotate(angle: v * 1.2, child: Container(width: 220, height: 220, decoration: BoxDecoration(borderRadius: BorderRadius.circular(60), border: Border.all(color: Colors.white12, width: 28))))),
+              SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(28, 56, 28, 28),
+                    child: Opacity(
+                      opacity: v,
+                      child: Transform.translate(
+                        offset: Offset(0, 60 * (1 - v)),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(title.toUpperCase(), style: const TextStyle(color: Colors.white70, letterSpacing: 2, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 16),
+                          ...children,
+                        ]),
                       ),
                     ),
                   ),
                 ),
-              ],
+              ),
+            ]),
+          );
+        },
+      );
+
+  Widget _big(String s) => Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(s, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 38, height: 1.05, fontWeight: FontWeight.w900, letterSpacing: -1.5)));
+
+  Widget _note(String s) => Text(s, style: const TextStyle(color: Colors.white70, fontSize: 15));
+
+  Widget _count(double to) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: to),
+        duration: const Duration(milliseconds: 1600),
+        curve: Curves.easeOutExpo,
+        builder: (_, v, __) => Text('${v.round()}', style: const TextStyle(color: Colors.white, fontSize: 96, fontWeight: FontWeight.w900, letterSpacing: -5)),
+      );
+
+  List<Widget> _ranking(List<MapEntry<String, int>> l) => [
+        for (final (i, e) in l.take(5).indexed)
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: Duration(milliseconds: 500 + i * 220),
+            curve: Curves.easeOutBack,
+            builder: (_, v, child) => Transform.translate(offset: Offset(80 * (1 - v), 0), child: child),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Row(children: [
+                SizedBox(width: 44, child: Text('${i + 1}', style: const TextStyle(color: Colors.white54, fontSize: 30, fontWeight: FontWeight.w900))),
+                Expanded(child: Text(e.key, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700))),
+              ]),
             ),
           ),
-        ],
-      ),
-    );
-  }
+      ];
 
   Widget _intro() {
     return _shell(
