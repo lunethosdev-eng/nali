@@ -15,7 +15,7 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
-  final _pages = PageController();
+  late final PageController _pages;
   final _nick = TextEditingController();
   final _user = TextEditingController();
   final _friend = TextEditingController();
@@ -33,6 +33,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    final meta = _db.auth.currentUser?.userMetadata;
+    if (meta?['basics'] == true) {
+      _step = 2; // Nickname y usuario ya se pidieron al crear la cuenta.
+      _user.text = '${meta?['username'] ?? ''}';
+    }
+    _pages = PageController(initialPage: _step);
     _loadArtists('');
     SettingsService.instance.setFlag('ui_liquid_glass', false); // Apagado por defecto.
   }
