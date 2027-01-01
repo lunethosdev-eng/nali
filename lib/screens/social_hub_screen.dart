@@ -1,3 +1,4 @@
+import 'package:nali/widgets/context_menu.dart';
 import 'package:nali/widgets/chat/nali_gif_sheet.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1173,31 +1174,13 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
   }
 
   Future<void> _showChatActions() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black54,
-      builder: (sheet) => SafeArea(
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
-          decoration: BoxDecoration(
-            color: const Color(0xee20262d),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: Colors.white.withOpacity(.16)),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(.35), blurRadius: 30, offset: const Offset(0, 12))],
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white38, borderRadius: BorderRadius.circular(8))),
-            const SizedBox(height: 8),
-            _glassActionTile(sheet, 'nickname', Icons.badge_outlined, 'Cambiar apodo'),
-            _glassActionTile(sheet, 'summary', Icons.auto_awesome_outlined, 'Resumir con Lyra AI'),
-            _glassActionTile(sheet, 'keys', Icons.enhanced_encryption_outlined, 'Sincronizar cifrado'),
-            _glassActionTile(sheet, 'refresh', Icons.refresh_rounded, 'Actualizar conversación'),
-          ]),
-        ),
-      ),
-    );
+    String? action;
+    await showPokkeContextMenu(context: context, items: [
+      ContextMenuItem(icon: Icons.badge_outlined, label: 'Cambiar apodo', onTap: () => action = 'nickname'),
+      ContextMenuItem(icon: Icons.auto_awesome_outlined, label: 'Resumir con Lyra AI', onTap: () => action = 'summary'),
+      ContextMenuItem(icon: Icons.enhanced_encryption_outlined, label: 'Sincronizar cifrado', onTap: () => action = 'keys'),
+      ContextMenuItem(icon: Icons.refresh_rounded, label: 'Actualizar conversación', onTap: () => action = 'refresh'),
+    ]);
     if (!mounted || action == null) return;
     switch (action) {
       case 'nickname': _changeNickname(); break;
