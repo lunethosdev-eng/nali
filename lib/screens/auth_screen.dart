@@ -1,3 +1,4 @@
+import 'package:nali/screens/signup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:nali/services/supabase_service.dart';
 import 'package:nali/services/settings_service.dart';
@@ -178,7 +179,7 @@ class _AuthScreenState extends State<AuthScreen>
                     duration: const Duration(milliseconds: 300),
                     alignment: Alignment.topCenter,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 52),
+                      Image.asset('assets/logo/nali_mark.png', height: 72),
                       const SizedBox(height: 16),
                       Text(_register ? t('Crea tu cuenta', 'Create your account') : t('Hola de nuevo', 'Welcome back'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1)),
                       const SizedBox(height: 28),
@@ -222,11 +223,7 @@ class _AuthScreenState extends State<AuthScreen>
                       ),
                       if (!_register) TextButton(onPressed: _sendRecoveryLink, child: Text(t('¿Olvidaste tu contraseña?', 'Forgot your password?'))),
                       TextButton(
-                        onPressed: () => setState(() {
-                          _register = !_register;
-                          _needPin = false;
-                          _error = null;
-                        }),
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SignUpScreen())),
                         child: Text(_register ? t('Ya tengo cuenta', 'I have an account') : t('Crear cuenta', 'Create account')),
                       ),
                       TextButton(onPressed: () => Navigator.pushReplacementNamed(context, '/firstpage'), child: Text(t('Continuar sin cuenta', 'Continue as guest'), style: const TextStyle(color: Colors.white38))),
