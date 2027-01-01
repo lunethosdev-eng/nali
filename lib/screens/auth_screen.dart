@@ -127,285 +127,116 @@ class _AuthScreenState extends State<AuthScreen>
 
   @override
   Widget build(BuildContext context) {
+    Widget field(TextEditingController c, String hint, {bool secret = false, TextInputType? type}) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: TextField(
+            controller: c,
+            keyboardType: type,
+            obscureText: secret && _obscure,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(color: Colors.white38),
+              filled: true,
+              fillColor: Colors.white.withValues(alpha: .08),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+              suffixIcon: secret
+                  ? IconButton(onPressed: () => setState(() => _obscure = !_obscure), icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: Colors.white38))
+                  : null,
+            ),
+          ),
+        );
+    Future<void> google() async {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      try {
+        await SupabaseService.signInWithOAuthProvider('google');
+      } catch (e) {
+        if (mounted) setState(() => _error = '$e');
+      }
+      if (mounted) setState(() => _loading = false);
+    }
+
     return Scaffold(
-      backgroundColor: const Color(0xFF080808),
-      body: Stack(
-        children: [
-          // Ambient blobs
-          Positioned(
-            top: -100,
-            left: -80,
-            child: _blob(220, const Color(0xfffa3545).withOpacity(0.10)),
-          ),
-          Positioned(
-            bottom: 80,
-            right: -60,
-            child: _blob(180, const Color(0xfffa3545).withOpacity(0.05)),
-          ),
-          SafeArea(
-            child: FadeTransition(
-              opacity: _slide,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                        begin: const Offset(0, 0.06), end: Offset.zero)
-                    .animate(_slide),
-                child: Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 24),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 24),
-                          Image.asset('assets/logo/nali_mark.png', width: 48, height: 48, fit: BoxFit.contain),
-                          const SizedBox(height: 7),
-                          const Text('NALI', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 3.4)),
-                          const SizedBox(height: 18),
-                          Text(
-                            _register
-                                ? t('Empieza tu experiencia musical', 'Start your music experience')
-                                : t('Qué bueno verte de nuevo', 'Good to see you again'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white, fontSize: 28, height: 1.12, fontWeight: FontWeight.w800, letterSpacing: -0.7),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _register
-                                ? t('Crea tu cuenta y haz Nali tuyo.', 'Create your account and make Nali yours.')
-                                : t('Tu música te está esperando.', 'Your music is waiting for you.'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white.withOpacity(0.48), fontSize: 14, height: 1.4),
-                          ),
-                          const SizedBox(height: 28),
-                          // Glass card
-                          Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF171717),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                  color: Colors.white.withOpacity(0.07)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (_register) ...[
-                                  _field(
-                                      _user,
-                                      t('Usuario (3–4)', 'Username (3–4)'),
-                                      Icons.alternate_email_rounded),
-                                  const SizedBox(height: 12),
-                                  _field(
-                                      _nick,
-                                      t('Nombre (3 caracteres)',
-                                          'Name (3 characters)'),
-                                      Icons.badge_outlined),
-                                  const SizedBox(height: 12),
-                                ],
-                                _field(
-                                    _email,
-                                    t('Correo electrónico', 'Email'),
-                                    Icons.mail_outline_rounded),
-                                const SizedBox(height: 12),
-                                _field(
-                                  _pass,
-                                  t('Contraseña (mín. 8)', 'Password (min 8)'),
-                                  Icons.lock_outline_rounded,
-                                  obscure: _obscure,
-                                  suffix: IconButton(
-                                    onPressed: () =>
-                                        setState(() => _obscure = !_obscure),
-                                    icon: Icon(
-                                      _obscure
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      color: Colors.white38,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ),
-                                if (_register) ...[
-                                  const SizedBox(height: 8),
-                                  CheckboxListTile(
-                                    value: _acceptedTerms,
-                                    onChanged: _loading ? null : (value) => setState(() => _acceptedTerms = value ?? false),
-                                    activeColor: const Color(0xfffa3545),
-                                    controlAffinity: ListTileControlAffinity.leading,
-                                    contentPadding: EdgeInsets.zero,
-                                    dense: true,
-                                    title: Text(t('Acepto los términos y condiciones', 'I accept the terms and conditions'), style: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 12)),
-                                  ),
-                                ],
-                                if (_needPin) ...[
-                                  const SizedBox(height: 12),
-                                  _field(
-                                      _pin,
-                                      t('PIN de cuenta', 'Account PIN'),
-                                      Icons.pin_outlined,
-                                      obscure: true),
-                                ],
-                                if (_error != null) ...[
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xfffa3545)
-                                          .withOpacity(0.12),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(_error!,
-                                        style: const TextStyle(
-                                            color: Color(0xffff9a9e),
-                                            fontSize: 12.5)),
-                                  ),
-                                ],
-                                const SizedBox(height: 18),
-                                SizedBox(
-                                  height: 52,
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor:
-                                          const Color(0xfffa3545),
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(14)),
-                                    ),
-                                    onPressed: _loading ? null : _submit,
-                                    child: _loading
-                                        ? const SizedBox(
-                                            width: 22,
-                                            height: 22,
-                                            child: CircularProgressIndicator(
-                                                strokeWidth: 2.2,
-                                                color: Colors.white),
-                                          )
-                                        : Text(
-                                            _register
-                                                ? t('Crear cuenta',
-                                                    'Create account')
-                                                : t('Iniciar sesión',
-                                                    'Sign in'),
-                                            style: const TextStyle(
-                                                color: Colors.white,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 15.5),
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (!_register) ...[
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                onPressed: _loading ? null : _sendRecoveryLink,
-                                child: Text(t('¿Olvidaste tu contraseña?', 'Forgot your password?'), style: const TextStyle(color: Color(0xfffa6570), fontSize: 12.5)),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          Text(
-                            t('O continúa con', 'Or continue with'),
-                            style: TextStyle(
-                                color: Colors.white.withOpacity(0.4),
-                                fontSize: 12),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final e in [
-                                ('google', 'Google'),
-                                
-                                
-                                
-                              ])
-                                OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white70,
-                                    side: BorderSide(
-                                        color: Colors.white.withOpacity(0.14)),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12)),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 10),
-                                  ),
-                                  onPressed: _loading
-                                      ? null
-                                      : () async {
-                                          setState(() {
-                                            _loading = true;
-                                            _error = null;
-                                          });
-                                          try {
-                                            await SupabaseService
-                                                .signInWithOAuthProvider(e.$1);
-                                            if (mounted &&
-                                                SupabaseService.isLoggedIn) {
-                                              Navigator.pushReplacementNamed(
-                                                  context, '/firstpage');
-                                            }
-                                          } catch (err) {
-                                            if (mounted) {
-                                              setState(() => _error = err
-                                                  .toString()
-                                                  .replaceFirst(
-                                                      'Exception: ', ''));
-                                            }
-                                          } finally {
-                                            if (mounted) {
-                                              setState(() => _loading = false);
-                                            }
-                                          }
-                                        },
-                                  child: Text(e.$2, style: const TextStyle(fontSize: 12.5)),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          TextButton(
-                            onPressed: () => Navigator.pushReplacementNamed(
-                                context, '/firstpage'),
-                            child: Text(
-                              t('Saltar por ahora', 'Skip for now'),
-                              style: TextStyle(
-                                  color: Colors.white.withOpacity(0.42),
-                                  fontSize: 13),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              _register = !_register;
-                              _error = null;
-                              _needPin = false;
-                              _acceptedTerms = false;
-                            }),
-                            child: Text(
-                              _register
-                                  ? t('¿Ya tienes cuenta? Inicia sesión',
-                                      'Already have an account? Sign in')
-                                  : t('¿No tienes cuenta? Regístrate',
-                                      'No account? Sign up'),
-                              style: TextStyle(
-                                  color: Colors.white.withOpacity(0.5),
-                                  fontSize: 13),
-                            ),
-                          ),
-                        ],
+      backgroundColor: const Color(0xff09090d),
+      body: Container(
+        decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -1), radius: 1.3, colors: [Color(0xff3a1730), Color(0xff09090d)])),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(28),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 800),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 30 * (1 - v)), child: child)),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 300),
+                    alignment: Alignment.topCenter,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      const Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 52),
+                      const SizedBox(height: 16),
+                      Text(_register ? t('Crea tu cuenta', 'Create your account') : t('Hola de nuevo', 'Welcome back'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1)),
+                      const SizedBox(height: 28),
+                      SizedBox(
+                        height: 54,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: const StadiumBorder()),
+                          onPressed: _loading ? null : google,
+                          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            const Text('G', style: TextStyle(color: Color(0xff4285f4), fontSize: 22, fontWeight: FontWeight.w900)),
+                            const SizedBox(width: 12),
+                            Text(t('Continuar con Google', 'Continue with Google'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          ]),
+                        ),
                       ),
-                    ),
+                      Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Text(t('o con tu correo', 'or with email'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white38))),
+                      field(_email, t('Correo', 'Email'), type: TextInputType.emailAddress),
+                      field(_pass, t('Contraseña', 'Password'), secret: true),
+                      if (_register) ...[
+                        field(_user, t('Usuario', 'Username')),
+                        field(_nick, 'Nickname'),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _acceptedTerms,
+                          onChanged: (v) => setState(() => _acceptedTerms = v ?? false),
+                          title: Text(t('Acepto los términos y condiciones', 'I accept the terms and conditions'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                        ),
+                      ],
+                      if (_needPin) field(_pin, 'PIN', type: TextInputType.number),
+                      if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: const TextStyle(color: Colors.orangeAccent))),
+                      SizedBox(
+                        height: 54,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xfffc3c44), shape: const StadiumBorder()),
+                          onPressed: _loading ? null : _submit,
+                          child: _loading
+                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : Text(_register ? t('Crear cuenta', 'Sign up') : t('Entrar', 'Sign in')),
+                        ),
+                      ),
+                      if (!_register) TextButton(onPressed: _sendRecoveryLink, child: Text(t('¿Olvidaste tu contraseña?', 'Forgot your password?'))),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _register = !_register;
+                          _needPin = false;
+                          _error = null;
+                        }),
+                        child: Text(_register ? t('Ya tengo cuenta', 'I have an account') : t('Crear cuenta', 'Create account')),
+                      ),
+                      TextButton(onPressed: () => Navigator.pushReplacementNamed(context, '/firstpage'), child: Text(t('Continuar sin cuenta', 'Continue as guest'), style: const TextStyle(color: Colors.white38))),
+                    ]),
                   ),
                 ),
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
