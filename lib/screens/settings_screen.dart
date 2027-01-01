@@ -544,13 +544,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           extendBodyBehindAppBar: true,
           appBar: AppBar(
             title: Text(_categoryTitle(widget.category!)),
-            flexibleSpace: const LiquidGlass(borderRadius: BorderRadius.zero, child: SizedBox.expand()),
+            backgroundColor: const Color(0xff0a0a0c),
             foregroundColor: Colors.white,
-            backgroundColor: Colors.transparent,
             elevation: 0,
             scrolledUnderElevation: 0,
             surfaceTintColor: Colors.transparent,
-            forceMaterialTransparency: true,
           ),
           body: Stack(
             fit: StackFit.expand,
@@ -1246,7 +1244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 18),
                 if (_lyricsTab == 1) const SettingsProvidersSection(),
                 if (_lyricsTab == 0) ...[
-                _section(t('Proveedores de letras', 'Lyrics providers')),
+                const SettingsProvidersSection(lyrics: true),
                 const SizedBox(height: 12),
                 _section(t('Proveedores externos (plugins)', 'External providers (plugins)')),
                 LiquidGlass(
