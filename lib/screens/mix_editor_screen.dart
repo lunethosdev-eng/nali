@@ -402,9 +402,13 @@ class _MixEditorScreenState extends State<MixEditorScreen>
                     return GestureDetector(
                       onHorizontalDragUpdate: (d) {
                         // Dragging moves both offsets slightly for alignment
+                        // Mitad de arriba: mueve el punto de corte. Abajo: desliza la pista B.
                         setState(() {
-                          _offsetB = (_offsetB + d.delta.dx / box.maxWidth)
-                              .clamp(-0.2, 0.6);
+                          if (d.localPosition.dy < box.maxHeight / 2) {
+                            _cutSec = (_cutSec + d.delta.dx / box.maxWidth * totalSec).clamp(1, totalSec - 1);
+                          } else {
+                            _offsetB = (_offsetB + d.delta.dx / box.maxWidth).clamp(-0.2, 0.6);
+                          }
                         });
                       },
                       onTapDown: (d) {
