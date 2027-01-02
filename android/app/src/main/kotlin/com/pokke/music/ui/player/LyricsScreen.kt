@@ -137,7 +137,13 @@ fun LyricsScreen(onBack: () -> Unit, songOverride: Song? = null) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0E))) {
+    // Cada tema del reproductor tiene su propio fondo de letras.
+    val themeId = remember {
+        context.getSharedPreferences("nali_player", 0).getString("player_theme", "nali") ?: "nali"
+    }
+    val themeColor = if (themeId.contains("ipod", true)) Color(0xFF1B2E4B)
+        else Color.hsl((themeId.hashCode().mod(360)).toFloat(), 0.45f, 0.18f)
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(themeColor, Color(0xFF0B0B0E))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
