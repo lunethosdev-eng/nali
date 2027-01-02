@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'package:nali/widgets/context_menu.dart';
 import 'package:nali/widgets/chat/nali_gif_sheet.dart';
 import 'dart:async';
@@ -225,7 +226,8 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       }
       if (!mounted) return;
       setState(() {
-        _friends = accepted.map((e) => {...e, 'profile': e['profile']}).toList();
+        final seenFriends = <String>{};
+        _friends = accepted.map((e) => {...e, 'profile': e['profile']}).where((e) => seenFriends.add('${e['profile']?['id']}')).toList();
         _requests = incoming.map((e) => {...e, 'profile': e['profile']}).toList();
         _stories = socialItems;
         _storyProfiles = storyProfiles;
@@ -849,49 +851,146 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
       catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo abrir el contenido privado: $e'))); return; }
     }
     if (!mounted) return;
-    showDialog(context: context, builder: (dialogContext) => Dialog(
-      backgroundColor: const Color(0xff17171d),
-      child: Padding(padding: const EdgeInsets.all(18), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (story['content_kind'] == 'thought')
-          _SocialThoughtViewer(story: story)
-        else ...[
-          Text((story['caption'] ?? 'Historia').toString(), style: const TextStyle(color: Colors.white, fontSize: 18)),
-          const SizedBox(height: 12),
-          if (story['media_type'] == 'text')
-            Text((story['caption'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 17))
-          else if (mediaUrl != null && story['media_type'] == 'image')
-            ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(height: 420, child: Stack(fit: StackFit.expand, children: [
-              Image.network(mediaUrl!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Text('No se pudo cargar la foto', style: TextStyle(color: Colors.white70)))),
-              _SocialStoryDecorations(background: story['background']?.toString() ?? ''),
-              Positioned(left: 10, right: 10, top: 10, child: _SocialStorySongPill(background: story['background']?.toString() ?? '')),
-            ])))
-          else if (mediaUrl != null)
-            SizedBox(height: 420, child: Stack(fit: StackFit.expand, children: [
-              _SocialVideoPreview(url: mediaUrl!),
-              _SocialStoryDecorations(background: story['background']?.toString() ?? ''),
-              Positioned(left: 10, right: 10, top: 10, child: _SocialStorySongPill(background: story['background']?.toString() ?? '')),
-            ])),
-        ],
-        const SizedBox(height: 14),
-        Wrap(spacing: 8, children: ['❤️', '😂', '🔥', '👏'].map((emoji) => ActionChip(
-          label: Text(emoji),
-          onPressed: () async {
-            try {
-              if (story['content_kind'] == 'thought') {
-                await _db.from('social_thought_reactions').insert({'thought_id': story['id'], 'user_id': _uid, 'emoji': emoji});
-              } else {
-                await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji});
-              }
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reacción enviada.')));
-            } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo reaccionar: $e'))); }
-            if (dialogContext.mounted) Navigator.pop(dialogContext);
-          },
-        )).toList()),
-        const SizedBox(height: 8),
-        Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cerrar'))),
-      ])),
+    final thought = story['content_kind'] == 'thought';
+    final background = story['background']?.toString() ?? '';
+    final caption = (story['caption'] ?? '').toString();
+    final avatar = thought ? (story['profile']?['avatar_url'] ?? '').toString() : '';
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: const Duration(milliseconds: 280),
+      transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .92, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child)),
+      pageBuilder: (viewer, _, __) => _StoryViewer(
+        timed: !thought && story['media_type'] != 'video',
+        onReact: (emoji) async {
+          try {
+            if (thought) {
+              await _db.from('social_thought_reactions').insert({'thought_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+            } else {
+              await _db.from('story_reactions').insert({'story_id': story['id'], 'user_id': _uid, 'emoji': emoji});
+            }
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reacción enviada.')));
+          } catch (e) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo reaccionar: $e')));
+          }
+        },
+        child: thought
+            ? Center(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 280),
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                    decoration: BoxDecoration(color: const Color(0xff2a2a32), borderRadius: BorderRadius.circular(30)),
+                    child: Text(caption, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19)),
+                  ),
+                  const SizedBox(height: 10),
+                  CircleAvatar(radius: 62, backgroundColor: Colors.white12, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar), child: avatar.isEmpty ? const Icon(Icons.person, size: 54, color: Colors.white54) : null),
+                  const SizedBox(height: 16),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 32), child: _SocialStorySongPill(background: background)),
+                ]),
+              )
+            : Stack(fit: StackFit.expand, children: [
+                if (mediaUrl != null && story['media_type'] == 'image')
+                  Image.network(mediaUrl!, fit: BoxFit.contain)
+                else if (mediaUrl != null && story['media_type'] == 'video')
+                  Center(child: FilledButton.icon(onPressed: () => launchUrl(Uri.parse(mediaUrl!)), icon: const Icon(Icons.play_arrow_rounded), label: const Text('Ver vídeo')))
+                else
+                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xff3b2660), Color(0xff4a1c28)]))),
+                _SocialStoryDecorations(background: background),
+                Positioned(left: 14, right: 14, top: 12, child: _SocialStorySongPill(background: background)),
+                if (caption.isNotEmpty)
+                  Align(
+                    alignment: story['media_type'] == 'text' ? Alignment.center : Alignment.bottomCenter,
+                    child: Padding(padding: const EdgeInsets.all(22), child: Text(caption, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 12)]))),
+                  ),
+              ]),
+      ),
     ));
   }
+}
+
+class _StoryViewer extends StatefulWidget {
+  const _StoryViewer({required this.child, required this.timed, required this.onReact});
+  final Widget child;
+  final bool timed;
+  final Future<void> Function(String emoji) onReact;
+  @override
+  State<_StoryViewer> createState() => _StoryViewerState();
+}
+
+class _StoryViewerState extends State<_StoryViewer> with SingleTickerProviderStateMixin {
+  late final AnimationController _time = AnimationController(vsync: this, duration: const Duration(seconds: 7));
+  double _drag = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.timed) {
+      _time.forward().then((_) {
+        if (mounted) Navigator.maybePop(context);
+      }).orCancel.ignore();
+    }
+  }
+
+  @override
+  void dispose() {
+    _time.dispose();
+    super.dispose();
+  }
+
+  void _resume() {
+    if (widget.timed && mounted) {
+      _time.forward().then((_) {
+        if (mounted) Navigator.maybePop(context);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onLongPressStart: (_) => _time.stop(),
+        onLongPressEnd: (_) => _resume(),
+        onVerticalDragUpdate: (d) => setState(() => _drag = (_drag + d.delta.dy).clamp(0, 600)),
+        onVerticalDragEnd: (_) {
+          if (_drag > 110) {
+            Navigator.pop(context);
+          } else {
+            setState(() => _drag = 0);
+          }
+        },
+        child: Transform.translate(
+          offset: Offset(0, _drag),
+          child: Opacity(
+            opacity: 1 - _drag / 900,
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              body: SafeArea(
+                child: Column(children: [
+                  if (widget.timed)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                      child: AnimatedBuilder(animation: _time, builder: (_, __) => LinearProgressIndicator(value: _time.value, minHeight: 2.5, color: Colors.white, backgroundColor: Colors.white24)),
+                    ),
+                  Align(alignment: Alignment.centerRight, child: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded, color: Colors.white))),
+                  Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(18), child: SizedBox(width: double.infinity, child: widget.child))),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                      for (final emoji in const ['❤️', '😂', '🔥', '👏', '😮', '😢'])
+                        IconButton(
+                          onPressed: () async {
+                            HapticFeedback.lightImpact();
+                            await widget.onReact(emoji);
+                          },
+                          icon: Text(emoji, style: const TextStyle(fontSize: 28)),
+                        ),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class _SocialChatScreen extends StatefulWidget {
@@ -2398,15 +2497,17 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                   }))),
             ),
             if (_error != null) Padding(padding: EdgeInsets.fromLTRB(8, _searching ? 4 : top + 4, 8, 0), child: Text(_error!, style: const TextStyle(color: Colors.redAccent))),
-            Expanded(
+            Expanded(child: Stack(children: [
+            Positioned.fill(
               child: ListView.builder(
                 controller: _messageScroll,
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.fromLTRB(12, _searching || _error != null ? 8 : top + 8, 12, 10),
+                padding: EdgeInsets.fromLTRB(12, _searching || _error != null ? 8 : top + 8, 12, 96 + MediaQuery.paddingOf(context).bottom),
                 itemCount: list.length,
                 itemBuilder: (_, i) => _messageTile(list, i, uid, primed),
               ),
             ),
+            Positioned(left: 0, right: 0, bottom: 0, child: Column(mainAxisSize: MainAxisSize.min, children: [
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
               child: _peerTyping
@@ -2447,6 +2548,8 @@ class _SocialChatScreenState extends State<_SocialChatScreen> {
                 ),
               ]),
             ),
+            ])),
+            ])),
           ]),
         ),
         const CallActiveMiniCapsule(),
