@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:nali/widgets/liquid_glass.dart';
 import 'package:nali/services/settings_service.dart';
 import 'package:nali/utils/nali_motion.dart';
@@ -17,107 +19,86 @@ class ContextMenuItem {
   });
 }
 
+Offset _lastTap = Offset.zero;
+
+void trackMenuAnchor() {
+  GestureBinding.instance.pointerRouter.addGlobalRoute((e) {
+    if (e is PointerDownEvent) _lastTap = e.position;
+  });
+}
+
 Future<void> showPokkeContextMenu({
   required BuildContext context,
   required List<ContextMenuItem> items,
 }) {
-  return showModalBottomSheet(
+  HapticFeedback.mediumImpact();
+  final anchor = _lastTap;
+  return showGeneralDialog<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
-    barrierColor: Colors.black.withOpacity(0.45),
-    builder: (ctx) {
-      return TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: SettingsService.instance.effectiveReduceAnimations
-            ? Duration.zero
-            : const Duration(milliseconds: 600),
-        curve: NaliMotion.liquid,
-        builder: (context, t, child) {
-          final scale = 0.92 + 0.08 * t;
-          final dy = 28 * (1 - t);
-          return Opacity(
-            opacity: t.clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset(0, dy),
-              child: Transform.scale(
-                scale: scale,
-                alignment: Alignment.bottomCenter,
-                child: child,
-              ),
-            ),
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: LiquidGlass(
-            blur: 32,
-            opacity: 0.18,
-            borderRadius: BorderRadius.circular(22),
-            enableSpecular: true,
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  ...items.asMap().entries.map((entry) {
-                    final i = entry.key;
-                    final item = entry.value;
-                    return TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: 1),
-                      duration: SettingsService.instance.effectiveReduceAnimations
-                          ? Duration.zero
-                          : Duration(milliseconds: 280 + i * 45),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, t, child) => Opacity(
-                        opacity: t,
-                        child: Transform.translate(
-                          offset: Offset(0, 10 * (1 - t)),
-                          child: child,
-                        ),
-                      ),
-                      child: LiquidPressable(
+    barrierDismissible: true,
+    barrierLabel: 'Cerrar menú',
+    barrierColor: Colors.black26,
+    transitionDuration: const Duration(milliseconds: 320),
+    pageBuilder: (ctx, _, __) {
+      final size = MediaQuery.sizeOf(ctx);
+      const width = 260.0;
+      final height = items.length * 50.0 + 12;
+      final below = anchor.dy + height + 40 < size.height;
+      final left = (anchor.dx - width + 24).clamp(12.0, size.width - width - 12);
+      final top = (below ? anchor.dy + 18 : anchor.dy - height - 18).clamp(40.0, size.height - 80);
+      return Stack(children: [
+        Positioned(
+          left: left,
+          top: top,
+          width: width,
+          child: _MenuPop(
+            alignment: below ? Alignment.topRight : Alignment.bottomRight,
+            child: LiquidGlass(
+              borderRadius: BorderRadius.circular(26),
+              blur: 24,
+              child: Material(
+                color: const Color(0x991c1c22),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: size.height * .7),
+                  child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 6), children: [
+                    for (final item in items)
+                      InkWell(
                         onTap: () {
+                          HapticFeedback.selectionClick();
                           Navigator.pop(ctx);
                           item.onTap();
                         },
-                        child: IgnorePointer(child: ListTile(
-                        leading: Icon(
-                          item.icon,
-                          color: item.destructive
-                              ? const Color(0xfffc3c44)
-                              : Colors.white70,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                          child: Row(children: [
+                            Expanded(child: Text(item.label, style: TextStyle(fontSize: 15, color: item.destructive ? Colors.redAccent : Colors.white))),
+                            Icon(item.icon, size: 20, color: item.destructive ? Colors.redAccent : Colors.white70),
+                          ]),
                         ),
-                        title: Text(
-                          item.label,
-                          style: TextStyle(
-                            color: item.destructive
-                                ? const Color(0xfffc3c44)
-                                : Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      )),
                       ),
-                    );
-                  }),
-                  const SizedBox(height: 8),
-                ],
+                  ]),
+                ),
               ),
             ),
           ),
         ),
-      );
+      ]);
     },
   );
+}
+
+class _MenuPop extends StatelessWidget {
+  const _MenuPop({required this.alignment, required this.child});
+  final Alignment alignment;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = ModalRoute.of(context)!.animation!;
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeIn);
+    return FadeTransition(
+      opacity: animation,
+      child: ScaleTransition(scale: Tween(begin: .3, end: 1.0).animate(curved), alignment: alignment, child: child),
+    );
+  }
 }
