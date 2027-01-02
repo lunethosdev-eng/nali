@@ -1,3 +1,4 @@
+import 'package:nali/widgets/context_menu.dart';
 import 'package:nali/screens/onboarding_screen.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,6 +65,7 @@ late Future<void> _appBootstrap;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  trackMenuAnchor();
   LiquidGlassShader.load();
 
   _appBootstrap = _initializeAppServices();
@@ -554,7 +556,11 @@ class _NaliAppState extends State<NaliApp> {
             // Prefer native BitChord full player on Android when available.
             // Falls back to Flutter MusicPlayer if the activity cannot open.
             if (NativePlayerBridge.instance.supported) {
-              NativePlayerBridge.instance.invoke<bool>('openNativePlayer');
+              // Solo el reproductor nativo; el de Flutter queda de respaldo.
+              return PageRouteBuilder(
+                opaque: false,
+                pageBuilder: (_, __, ___) => _NativePlayerGate(song: song),
+              );
             }
             return MusicPlayer.route(song);
           }
@@ -565,6 +571,35 @@ class _NaliAppState extends State<NaliApp> {
   }
 }
 
+
+class _NativePlayerGate extends StatefulWidget {
+  const _NativePlayerGate({required this.song});
+  final Map<String, dynamic> song;
+  @override
+  State<_NativePlayerGate> createState() => _NativePlayerGateState();
+}
+
+class _NativePlayerGateState extends State<_NativePlayerGate> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      var opened = false;
+      try {
+        opened = await NativePlayerBridge.instance.invoke<bool>('openNativePlayer') == true;
+      } catch (_) {}
+      if (!mounted) return;
+      if (opened) {
+        Navigator.pop(context);
+      } else {
+        Navigator.pushReplacement(context, MusicPlayer.route(widget.song));
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
 
 class SlideUpPageRoute<T> extends PageRouteBuilder<T> {
   final Widget page;
