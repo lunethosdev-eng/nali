@@ -85,7 +85,8 @@ object LyricsTranslator {
             if (!resp.isSuccessful) return@use null
             val body = resp.body?.string().orEmpty()
             val tr = JSONObject(body).optJSONObject("responseData")?.optString("translatedText")
-            tr?.takeIf { it.isNotBlank() && !it.contains("MYMEMORY WARNING", true) }
+            if (tr?.contains("DISTINCT LANGUAGES", true) == true) q
+            else tr?.takeIf { it.isNotBlank() && !it.contains("MYMEMORY WARNING", true) }
         }
     }.getOrNull()
 
