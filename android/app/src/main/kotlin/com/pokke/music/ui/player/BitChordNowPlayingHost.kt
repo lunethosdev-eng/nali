@@ -353,6 +353,23 @@ fun BitChordNowPlayingHost(
         )
     }
 
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    // El contenido sigue al dedo y se desvanece con desenfoque progresivo.
+    fun follow(offset: Float) {
+        val progress = (offset / hostView.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+        hostView.translationY = offset
+        hostView.alpha = 1f - progress * 0.6f
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val radius = progress * 60f
+            hostView.setRenderEffect(
+                if (radius < 1f) null else android.graphics.RenderEffect.createBlurEffect(
+                    radius, radius, android.graphics.Shader.TileMode.CLAMP,
+                ),
+            )
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(hostView) { onDispose { follow(0f) } }
+
     // Small invisible top-edge drag target: it closes the native player with
     // the familiar pull-down gesture without intercepting lyrics/queue scrolling.
     Box(
@@ -362,19 +379,25 @@ fun BitChordNowPlayingHost(
         Box(
             modifier = Modifier
                 .padding(top = 8.dp)
-                .size(width = 190.dp, height = 42.dp)
+                .size(width = 240.dp, height = 72.dp)
                 .pointerInput(onClose) {
                     var drag = 0f
                     detectVerticalDragGestures(
                         onVerticalDrag = { change, amount ->
-                            if (amount > 0) drag += amount
+                            drag = (drag + amount).coerceAtLeast(0f)
+                            follow(drag)
                             change.consume()
                         },
                         onDragEnd = {
-                            if (drag > 64.dp.toPx()) onClose()
+                            if (drag > 120.dp.toPx()) {
+                                hostView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                onClose()
+                            } else {
+                                follow(0f)
+                            }
                             drag = 0f
                         },
-                        onDragCancel = { drag = 0f },
+                        onDragCancel = { drag = 0f; follow(0f) },
                     )
                 },
         )
