@@ -1,3 +1,5 @@
+import 'package:nali/services/unified_search_service.dart';
+import 'package:nali/services/youtube_stream_service.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
@@ -218,25 +220,58 @@ class _MixEditorScreenState extends State<MixEditorScreen>
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
         ),
-        builder: (ctx) => SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.6,
-          child: ListView.builder(
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final s = list[i];
-              return ListTile(
-                leading: _coverThumb(s, 40),
-                title: Text((s['title'] ?? '').toString(),
-                    style: const TextStyle(color: Colors.white)),
-                subtitle: Text((s['artist'] ?? '').toString(),
-                    style: const TextStyle(color: Colors.white54)),
-                onTap: () => Navigator.pop(ctx, s),
-              );
-            },
-          ),
-        ),
+        builder: (ctx) {
+          var results = list;
+          var busy = false;
+          return StatefulBuilder(builder: (ctx, refresh) => Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * .7,
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: TextField(
+                    textInputAction: TextInputAction.search,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(hintText: 'Buscar en tus proveedores', hintStyle: TextStyle(color: Colors.white38), prefixIcon: Icon(Icons.search, color: Colors.white38)),
+                    onSubmitted: (q) async {
+                      refresh(() => busy = true);
+                      try {
+                        final found = await UnifiedSearchService.instance.search(q);
+                        results = List<Map<String, dynamic>>.from(found.all);
+                      } catch (_) {}
+                      if (ctx.mounted) refresh(() => busy = false);
+                    },
+                  ),
+                ),
+                if (busy) const LinearProgressIndicator(minHeight: 2),
+                Expanded(child: ListView.builder(
+                  itemCount: results.length,
+                  itemBuilder: (_, i) {
+                    final s = results[i];
+                    return ListTile(
+                      leading: _coverThumb(s, 40),
+                      title: Text((s['title'] ?? '').toString(), style: const TextStyle(color: Colors.white)),
+                      subtitle: Text((s['artist'] ?? '').toString(), style: const TextStyle(color: Colors.white54)),
+                      onTap: () => Navigator.pop(ctx, s),
+                    );
+                  },
+                )),
+              ]),
+            ),
+          ));
+        },
       );
       if (picked == null) return;
+      // YouTube necesita resolver el audio antes de cargarlo.
+      final videoId = (picked['youtube_id'] ?? '').toString().isNotEmpty
+          ? picked['youtube_id'].toString()
+          : (picked['id'] ?? '').toString().startsWith('yt_') ? picked['id'].toString().substring(3) : '';
+      if (videoId.isNotEmpty) {
+        final resolved = await YoutubeStreamService.instance.resolveDetailed(videoId);
+        picked['audio_url'] = resolved.url;
+      }
+      if (!mounted) return;
       setState(() {
         if (isA) {
           trackA = picked;
