@@ -58,6 +58,18 @@
     }
     @keyframes nali-spin { to { transform: rotate(360deg); } }
     #nali-load-error { display: none; }
+    #nali-loading { background: radial-gradient(circle at 50% 35%, #3a1220, #09090d 65%) !important; }
+    #nali-bars { display: flex; gap: 7px; align-items: center; height: 72px; }
+    #nali-bars i { width: 9px; height: 100%; border-radius: 9px; background: linear-gradient(#ff6b74, #fc3c44);
+      animation: nali-eq 1.1s ease-in-out infinite; }
+    #nali-bars i:nth-child(2) { animation-delay: -.9s; }
+    #nali-bars i:nth-child(3) { animation-delay: -.6s; }
+    #nali-bars i:nth-child(4) { animation-delay: -.35s; }
+    #nali-bars i:nth-child(5) { animation-delay: -.15s; }
+    #nali-loading h2 { font-size: 34px; letter-spacing: -1px; animation: nali-in .8s ease-out both; }
+    @keyframes nali-eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+    @keyframes nali-in { from { opacity: 0; transform: translateY(14px); } }
+    @media (prefers-reduced-motion: reduce) { #nali-bars i, #nali-loading h2 { animation: none; } }
   </style>
 </head>
 <body>
@@ -85,7 +97,7 @@
     })();
   </script>
   <div id="nali-loading" role="status" aria-live="polite">
-    <div id="nali-spinner" aria-hidden="true"></div>
+    <div id="nali-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <h2>Nali</h2>
     <p>Iniciando la aplicación…</p>
   </div>
