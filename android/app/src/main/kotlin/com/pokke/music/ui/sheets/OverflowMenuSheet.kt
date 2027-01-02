@@ -144,8 +144,12 @@ fun OverflowMenuSheet(
 
 @Composable
 private fun MenuItem(icon: ImageVector, label: String, liquid: Boolean, onClick: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
+        Modifier.fillMaxWidth().clickable {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
             .background(if (liquid) Color.White.copy(alpha = .001f) else Color.Transparent)
             .padding(horizontal = 17.dp, vertical = if (liquid) 13.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically
