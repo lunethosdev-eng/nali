@@ -591,40 +591,90 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     );
   }
 
-  Future<void> _showFriendRequests() async {
-    await showModalBottomSheet<void>(
+  Future<void> _peopleSheet({
+    required String title,
+    required String empty,
+    required List<Map<String, dynamic>> items,
+    required Widget Function(BuildContext ctx, Map<String, dynamic> item) trailing,
+    void Function(BuildContext ctx, Map<String, dynamic> item)? onTap,
+  }) {
+    var query = '';
+    return showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xff191b22),
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(child: SizedBox(
-        height: MediaQuery.of(ctx).size.height * .55,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Solicitudes recibidas', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
-          if (_requests.isEmpty) const Padding(padding: EdgeInsets.all(18), child: Text('No tienes solicitudes pendientes.', style: TextStyle(color: Colors.white54))),
-          ..._requests.map((r) => _profileTile(r['profile'], trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(onPressed: () { Navigator.pop(ctx); _respond(r, true); }, icon: const Icon(Icons.check_circle, color: Colors.greenAccent)),
-            IconButton(onPressed: () { Navigator.pop(ctx); _respond(r, false); }, icon: const Icon(Icons.close, color: Colors.white54)),
-          ]))),
-        ]),
-      )),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        final shown = items.where((e) => '${e['profile']?['username']} ${e['profile']?['display_name']}'.toLowerCase().contains(query)).toList();
+        return Container(
+          height: MediaQuery.sizeOf(ctx).height * .72,
+          margin: EdgeInsets.fromLTRB(10, 0, 10, 10 + MediaQuery.viewInsetsOf(ctx).bottom),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: const Color(0xf217171f), borderRadius: BorderRadius.circular(34), border: Border.all(color: Colors.white12)),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(children: [
+              Container(width: 38, height: 4, margin: const EdgeInsets.only(top: 10, bottom: 14), decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(4))),
+              Text(title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: TextField(
+                  style: const TextStyle(color: Colors.white),
+                  onChanged: (v) => refresh(() => query = v.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    isDense: true, hintText: 'Buscar', hintStyle: const TextStyle(color: Colors.white38),
+                    prefixIcon: const Icon(Icons.search_rounded, color: Colors.white38),
+                    filled: true, fillColor: Colors.white10,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.people_outline_rounded, size: 52, color: Colors.white24),
+                        const SizedBox(height: 10),
+                        Text(empty, style: const TextStyle(color: Colors.white54)),
+                      ]))
+                    : ListView(padding: const EdgeInsets.symmetric(horizontal: 6), children: [
+                        for (final item in shown)
+                          _profileTile(item['profile'], trailing: trailing(ctx, item), onTap: onTap == null ? null : () => onTap(ctx, item)),
+                      ]),
+              ),
+            ]),
+          ),
+        );
+      }),
     );
   }
 
-  Future<void> _showFriendsForChat() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xff191b22),
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(child: ListView(padding: const EdgeInsets.all(14), shrinkWrap: true, children: [
-        const Text('Nuevo mensaje', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
-        ..._friends.map((f) {
-          final p = Map<String, dynamic>.from(f['profile']);
-          return _profileTile(p, trailing: const Icon(Icons.chat_bubble_outline, color: Colors.white70),
-            onTap: () { Navigator.pop(ctx); _openChat(f); });
-        }),
-      ])),
-    );
-  }
+  Future<void> _showFriendRequests() => _peopleSheet(
+        title: 'Solicitudes',
+        empty: 'No tienes solicitudes pendientes',
+        items: _requests,
+        trailing: (ctx, r) {
+          void answer(bool accept) {
+            HapticFeedback.mediumImpact();
+            Navigator.pop(ctx);
+            _respond(r, accept);
+          }
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            FilledButton(onPressed: () => answer(true), child: const Text('Aceptar')),
+            IconButton(onPressed: () => answer(false), icon: const Icon(Icons.close_rounded, color: Colors.white54)),
+          ]);
+        },
+      );
+
+  Future<void> _showFriendsForChat() => _peopleSheet(
+        title: 'Nuevo mensaje',
+        empty: 'Agrega amigos para escribirles',
+        items: _friends,
+        trailing: (_, __) => const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+        onTap: (ctx, f) {
+          HapticFeedback.selectionClick();
+          Navigator.pop(ctx);
+          _openChat(f);
+        },
+      );
 
   Widget _friendsTab() => ListView(padding: const EdgeInsets.all(16), children: [
     Row(children: [
@@ -663,8 +713,9 @@ class _SocialHubScreenState extends State<SocialHubScreen> {
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xff15151b),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      backgroundColor: const Color(0xf217171f),
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(34))),
       builder: (sheetContext) => StatefulBuilder(builder: (context, refresh) {
         final filtered = _friends.where((f) {
           final p = Map<String, dynamic>.from(f['profile']);
