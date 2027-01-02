@@ -33,7 +33,8 @@ class TopsService {
     }
     try {
       final now = DateTime.now().toUtc();
-      final monday = DateTime.utc(now.year, now.month, now.day - now.weekday + 1);
+      // La semana cierra cada viernes (00:00 UTC).
+      final monday = DateTime.utc(now.year, now.month, now.day - ((now.weekday - DateTime.friday) % 7));
       var rows = await _plays(monday.subtract(const Duration(days: 7)), monday);
       if (rows.isEmpty) rows = await _plays(monday, now);
 
